@@ -7,7 +7,7 @@ use axum::{
 };
 use log::debug;
 
-use crate::server::AppState;
+use crate::{api::handler::auth::auth_with_session, server::AppState};
 use axum_extra::extract::TypedHeader;
 use headers::Cookie;
 use uchat_model::{
@@ -36,26 +36,10 @@ pub async fn handle_get_session_message(
     Query(payload): Query<MessageRequest>,
 ) -> impl IntoResponse {
     debug!("处理获取私聊聊天记录请求: {:?}", payload);
-
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-
-    let request_lock = state.request.lock().await;
-    let user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => {
-            return RequestResponse::<()>::unauthorized().into_response();
-        }
-    };
-
-    request_lock
-        .get_messages(user_id, payload.id, payload.offset)
-        .await
-        .into_response()
+    auth_with_session(&state, &cookies, move | req, uid | async move {
+        let req = req.lock().await;
+        req.get_messages(uid, payload.id, payload.offset).await
+    }).await
 }
 
 /// 获取与某个用户的最后一条私聊消息时间戳
@@ -77,22 +61,14 @@ pub async fn handle_get_latest_timestamp_with_user(
     TypedHeader(cookies): TypedHeader<Cookie>,
     Path(friend_id): Path<u32>,
 ) -> impl IntoResponse {
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-    let request_lock = state.request.lock().await;
-    let my_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => return RequestResponse::<()>::unauthorized().into_response(),
-    };
-
-    request_lock
-        .get_latest_timestamp_with_user(my_id, friend_id)
-        .await
-        .into_response()
+    debug!(
+        "处理获取与用户 {} 的最后一条私聊消息时间戳请求",
+        friend_id
+    );
+    auth_with_session(&state, &cookies, move | req, my_id | async move {
+        let req = req.lock().await;
+        req.get_latest_timestamp_with_user(my_id, friend_id).await
+    }).await
 }
 
 /// 获取当前用户所有私聊的最后一条消息时间戳（按好友ID映射）
@@ -110,22 +86,11 @@ pub async fn handle_get_latest_timestamps_of_all_private_chats(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-    let request_lock = state.request.lock().await;
-    let user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => return RequestResponse::<()>::unauthorized().into_response(),
-    };
-
-    request_lock
-        .get_latest_timestamps_of_all_private_chats(user_id)
-        .await
-        .into_response()
+    debug!("处理获取所有私聊最新消息时间戳请求");
+    auth_with_session(&state, &cookies, move | req, uid | async move {
+        let req = req.lock().await;
+        req.get_latest_timestamps_of_all_private_chats(uid).await
+    }).await
 }
 
 /// 获取当前用户所有私聊中全局最新的一条消息时间戳
@@ -143,22 +108,11 @@ pub async fn handle_get_latest_timestamp_of_all_private_messages(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-    let request_lock = state.request.lock().await;
-    let user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => return RequestResponse::<()>::unauthorized().into_response(),
-    };
-
-    request_lock
-        .get_latest_timestamp_of_all_private_messages(user_id)
-        .await
-        .into_response()
+    debug!("处理获取所有私聊最新消息时间戳请求");
+    auth_with_session(&state, &cookies, move | req, user_id | async move {
+        let req = req.lock().await;
+        req.get_latest_timestamp_of_all_private_messages(user_id).await
+    }).await
 }
 
 /// 获取与某个用户某时间之后的聊天记录（时间递增）
@@ -182,22 +136,15 @@ pub async fn handle_get_private_messages_after_timestamp(
     Path(friend_id): Path<u32>,
     Query(AfterTimestampQuery { timestamp }): Query<AfterTimestampQuery>,
 ) -> impl IntoResponse {
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-    let request_lock = state.request.lock().await;
-    let my_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => return RequestResponse::<()>::unauthorized().into_response(),
-    };
-
-    request_lock
-        .get_private_messages_after_timestamp(my_id, friend_id, timestamp)
-        .await
-        .into_response()
+    debug!(
+        "处理获取与用户 {} 某时间之后的聊天记录请求: {}",
+        friend_id,
+        timestamp
+    );
+    auth_with_session(&state, &cookies, move | req, my_id | async move {
+        let req = req.lock().await;
+        req.get_private_messages_after_timestamp(my_id, friend_id, timestamp).await
+    }).await
 }
 
 /// 获取所有私聊中某时间之后的所有聊天记录（带对方 ID）
@@ -219,20 +166,14 @@ pub async fn handle_get_all_private_messages_after_timestamp(
     TypedHeader(cookies): TypedHeader<Cookie>,
     Query(AfterTimestampQuery { timestamp }): Query<AfterTimestampQuery>,
 ) -> impl IntoResponse {
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-    let request_lock = state.request.lock().await;
-    let user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => return RequestResponse::<()>::unauthorized().into_response(),
-    };
-
-    request_lock
-        .get_all_private_messages_after_timestamp(user_id, timestamp)
-        .await
-        .into_response()
+    debug!(
+        "处理获取所有私聊某时间之后的聊天记录请求: {}",
+        timestamp
+    );
+    auth_with_session(&state, &cookies, move | request_lock, user_id | async move {
+        let request_lock = request_lock.lock().await;
+        request_lock
+            .get_all_private_messages_after_timestamp(user_id, timestamp)
+            .await
+    }).await
 }

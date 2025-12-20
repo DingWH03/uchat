@@ -7,7 +7,7 @@ use axum::{
 };
 use log::debug;
 
-use crate::server::AppState;
+use crate::{api::handler::auth::auth_with_session, server::AppState};
 use axum_extra::extract::TypedHeader;
 use headers::Cookie;
 use uchat_model::{
@@ -37,25 +37,10 @@ pub async fn handle_get_group_message(
 ) -> impl IntoResponse {
     debug!("处理获取群聊聊天记录请求: {:?}", payload);
 
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-
-    let request_lock = state.request.lock().await;
-    let _user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => {
-            return RequestResponse::<()>::unauthorized().into_response();
-        }
-    };
-
-    request_lock
-        .get_group_messages(payload.id, payload.offset)
-        .await
-        .into_response()
+    auth_with_session(&state, &cookies, move | req, _uid | async move {
+        let req = req.lock().await;
+        req.get_group_messages(payload.id, payload.offset).await
+    }).await
 }
 
 /// 获取某个群聊的最后一条消息时间戳
@@ -78,22 +63,11 @@ pub async fn handle_get_latest_timestamp_of_group(
     TypedHeader(cookies): TypedHeader<Cookie>,
     Path(group_id): Path<u32>,
 ) -> impl IntoResponse {
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-    let request_lock = state.request.lock().await;
-    let _user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => return RequestResponse::<()>::unauthorized().into_response(),
-    };
-
-    request_lock
-        .get_latest_timestamp_of_group(group_id)
-        .await
-        .into_response()
+    debug!("处理获取群聊最后一条消息时间戳请求: {}", group_id);
+    auth_with_session(&state, &cookies, move | req, _uid | async move {
+        let req = req.lock().await;
+        req.get_latest_timestamp_of_group(group_id).await
+    }).await
 }
 
 /// 获取当前用户所在所有群的最后一条消息时间戳（Map）
@@ -111,22 +85,11 @@ pub async fn handle_get_latest_timestamps_of_all_groups(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-    let request_lock = state.request.lock().await;
-    let user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => return RequestResponse::<()>::unauthorized().into_response(),
-    };
-
-    request_lock
-        .get_latest_timestamps_of_all_groups(user_id)
-        .await
-        .into_response()
+    debug!("处理获取所有群聊最后一条消息时间戳请求");
+    auth_with_session(&state, &cookies, move | req, uid | async move {
+        let req = req.lock().await;
+        req.get_latest_timestamps_of_all_groups(uid).await
+    }).await
 }
 
 /// 获取当前用户所有群聊中最新的一条消息时间戳（全局最大）
@@ -144,22 +107,13 @@ pub async fn handle_get_latest_timestamp_of_all_group_messages(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-    let request_lock = state.request.lock().await;
-    let user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => return RequestResponse::<()>::unauthorized().into_response(),
-    };
-
-    request_lock
-        .get_latest_timestamp_of_all_group_messages(user_id)
-        .await
-        .into_response()
+    debug!("处理获取所有群聊最新消息时间戳请求");
+    auth_with_session(&state, &cookies, move | req, uid | async move {
+        let req = req.lock().await;
+        req
+            .get_latest_timestamp_of_all_group_messages(uid)
+            .await
+    }).await
 }
 
 /// 获取某个群某时间之后的消息
@@ -184,22 +138,17 @@ pub async fn handle_get_group_messages_after_timestamp(
     Path(group_id): Path<u32>,
     Query(AfterTimestampQuery { timestamp }): Query<AfterTimestampQuery>,
 ) -> impl IntoResponse {
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-    let request_lock = state.request.lock().await;
-    let _user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => return RequestResponse::<()>::unauthorized().into_response(),
-    };
-
-    request_lock
-        .get_group_messages_after_timestamp(group_id, timestamp)
-        .await
-        .into_response()
+    debug!(
+        "处理获取群聊 {} 某时间之后消息请求: {}",
+        group_id,
+        timestamp
+    );
+    auth_with_session(&state, &cookies, move | req, _uid | async move {
+        let req = req.lock().await;
+         req
+            .get_group_messages_after_timestamp(group_id, timestamp)
+            .await
+    }).await
 }
 
 /// 获取当前用户所有群中某时间之后的消息（带群 ID）
@@ -221,20 +170,14 @@ pub async fn handle_get_all_group_messages_after_timestamp(
     TypedHeader(cookies): TypedHeader<Cookie>,
     Query(AfterTimestampQuery { timestamp }): Query<AfterTimestampQuery>,
 ) -> impl IntoResponse {
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-    let request_lock = state.request.lock().await;
-    let user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => return RequestResponse::<()>::unauthorized().into_response(),
-    };
-
-    request_lock
-        .get_all_group_messages_after_timestamp(user_id, timestamp)
-        .await
-        .into_response()
+    debug!(
+        "处理获取所有群聊某时间之后消息请求: {}",
+        timestamp
+    );
+    auth_with_session(&state, &cookies, move | req, uid | async move {
+        let req = req.lock().await;
+        req
+            .get_all_group_messages_after_timestamp(uid, timestamp)
+            .await
+    }).await
 }

@@ -1,3 +1,4 @@
+use crate::api::handler::auth::auth_with_session;
 use crate::server::AppState;
 use axum::Extension;
 use axum::Json;
@@ -25,22 +26,10 @@ pub async fn handle_get_me(
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
     debug!("处理获取个人信息请求");
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-
-    let request_lock = state.request.lock().await;
-    let user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => {
-            return RequestResponse::<()>::unauthorized().into_response();
-        }
-    };
-
-    request_lock.get_userinfo(user_id).await.into_response()
+    auth_with_session(&state, &cookies, move | req, uid | async move {
+        let req = req.lock().await;
+        req.get_userinfo(uid).await
+    }).await
 }
 
 /// 完整更新个人资料
@@ -60,25 +49,10 @@ pub async fn handle_put_me(
     Json(payload): Json<UpdateUserRequest>,
 ) -> impl IntoResponse {
     debug!("处理完整更新个人信息请求{:?}", payload);
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-
-    let request_lock = state.request.lock().await;
-    let user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => {
-            return RequestResponse::<()>::unauthorized().into_response();
-        }
-    };
-
-    request_lock
-        .update_user_info_full(user_id, payload)
-        .await
-        .into_response()
+    auth_with_session(&state, &cookies, move | req, uid | async move {
+        let req = req.lock().await;
+        req.update_user_info_full(uid, payload).await
+    }).await
 }
 
 /// 部分修改个人资料
@@ -98,25 +72,10 @@ pub async fn handle_patch_me(
     Json(payload): Json<PatchUserRequest>,
 ) -> impl IntoResponse {
     debug!("处理部分更新个人信息请求{:?}", payload);
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-
-    let request_lock = state.request.lock().await;
-    let user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => {
-            return RequestResponse::<()>::unauthorized().into_response();
-        }
-    };
-
-    request_lock
-        .update_user_info_partial(user_id, payload)
-        .await
-        .into_response()
+    auth_with_session(&state, &cookies, move | req, uid | async move {
+        let req = req.lock().await;
+        req.update_user_info_partial(uid, payload).await
+    }).await
 }
 
 /// 删除自己账号
@@ -134,19 +93,8 @@ pub async fn handle_delete_me(
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
     debug!("处理删除用户账号请求");
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-
-    let request_lock = state.request.lock().await;
-    let user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => {
-            return RequestResponse::<()>::unauthorized().into_response();
-        }
-    };
-    request_lock.delete_user(user_id).await.into_response()
+    auth_with_session(&state, &cookies, move | request_lock, uid | async move {
+        let request_lock = request_lock.lock().await;
+         request_lock.delete_user(uid).await
+    }).await
 }

@@ -1,6 +1,7 @@
 pub mod manager;
 pub mod request;
 pub mod ws;
+mod auth;
 
 use crate::server::AppState;
 use axum::Extension;

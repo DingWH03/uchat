@@ -1,7 +1,7 @@
 use axum::{Extension, response::IntoResponse};
 use log::debug;
 
-use crate::server::AppState;
+use crate::{api::handler::auth::auth_with_session, server::AppState};
 use axum_extra::extract::TypedHeader;
 use headers::Cookie;
 use uchat_model::{Empty, GroupSimpleInfo, request::RequestResponse};
@@ -23,20 +23,8 @@ pub async fn handle_list_group(
 ) -> impl IntoResponse {
     debug!("处理获取群组列表请求");
 
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-
-    let request_lock = state.request.lock().await;
-    let user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => {
-            return RequestResponse::<()>::unauthorized().into_response();
-        }
-    };
-
-    request_lock.get_groups(user_id).await.into_response()
+    auth_with_session(&state, &cookies, move | req, uid | async move {
+        let req = req.lock().await;
+        req.get_groups(uid).await
+    }).await
 }

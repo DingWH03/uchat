@@ -1,7 +1,7 @@
 use axum::{Extension, Json, response::IntoResponse};
 use log::debug;
 
-use crate::server::AppState;
+use crate::{api::handler::auth::auth_with_session, server::AppState};
 use axum_extra::extract::TypedHeader;
 use headers::Cookie;
 use uchat_model::{
@@ -28,23 +28,8 @@ pub async fn handle_get_status_by_userid(
 ) -> impl IntoResponse {
     debug!("处理获取好友在线状态请求: {:?}", user_ids);
 
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-
-    let request_lock = state.request.lock().await;
-    let _user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => {
-            return RequestResponse::<()>::unauthorized().into_response();
-        }
-    };
-
-    request_lock
-        .get_status_by_userids(&user_ids.user_ids)
-        .await
-        .into_response()
+    auth_with_session(&state, &cookies, move | req, _uid | async move {
+        let req = req.lock().await;
+        req.get_status_by_userids(&user_ids.user_ids).await
+    }).await
 }

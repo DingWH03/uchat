@@ -1,4 +1,4 @@
-use crate::server::AppState;
+use crate::{api::handler::auth::auth_with_session, server::AppState};
 use axum::Extension;
 use axum::response::IntoResponse;
 use axum_extra::TypedHeader;
@@ -21,25 +21,11 @@ pub async fn handle_get_contact_timestamps(
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
     debug!("处理查询用户的好友和群组更新时间戳请求");
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
+    auth_with_session(&state, &cookies, move | req, uid | async move {
+        let req = req.lock().await;
+        req.get_update_timestamps(uid).await
+    }).await
 
-    let session_id = session_id.unwrap();
-
-    let request_lock = state.request.lock().await;
-    let user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => {
-            return RequestResponse::<()>::unauthorized().into_response();
-        }
-    };
-
-    request_lock
-        .get_update_timestamps(user_id)
-        .await
-        .into_response()
 }
 
 /// 查询用户的好友和群组列表，相当于同时调用list_friend和list_group
@@ -57,20 +43,8 @@ pub async fn handle_get_contact_list(
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
     debug!("处理查询用户的好友和群组列表");
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-
-    let request_lock = state.request.lock().await;
-    let user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => {
-            return RequestResponse::<()>::unauthorized().into_response();
-        }
-    };
-
-    request_lock.get_contact_list(user_id).await.into_response()
+    auth_with_session(&state, &cookies, move | req, uid | async move {
+        let req = req.lock().await;
+        req.get_contact_list(uid).await
+    }).await
 }

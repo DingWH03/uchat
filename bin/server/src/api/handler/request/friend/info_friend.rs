@@ -1,6 +1,7 @@
 use axum::{Extension, extract::Query, response::IntoResponse};
+use log::debug;
 
-use crate::server::AppState;
+use crate::{api::handler::auth::auth_with_session, server::AppState};
 use axum_extra::extract::TypedHeader;
 use headers::Cookie;
 use uchat_model::{
@@ -26,20 +27,10 @@ pub async fn handle_info_friend(
     TypedHeader(cookies): TypedHeader<Cookie>,
     Query(payload): Query<FriendRequest>,
 ) -> impl IntoResponse {
-    let session_id = cookies.get("session_id").map(str::to_string);
-    if session_id.is_none() {
-        return RequestResponse::<()>::unauthorized().into_response();
-    }
-
-    let session_id = session_id.unwrap();
-
-    let request_lock = state.request.lock().await;
-    let _user_id = match request_lock.check_session(&session_id).await {
-        Some(uid) => uid,
-        None => {
-            return RequestResponse::<()>::unauthorized().into_response();
-        }
-    };
-
-    request_lock.get_userinfo(payload.id).await.into_response()
+    debug!("处理查看好友信息请求: {:?}", payload);
+    auth_with_session(&state, &cookies, move |req, _uid| async move {
+        let req = req.lock().await;
+        req.get_userinfo(payload.id).await
+    })
+    .await
 }
