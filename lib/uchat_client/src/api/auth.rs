@@ -1,0 +1,63 @@
+use super::ApiClient;
+use uchat_model::{RoleType, request::LoginRequest};
+
+impl ApiClient {
+    pub async fn login(&self, userid: u32, password: &str) -> anyhow::Result<String> {
+        let body = LoginRequest {
+            userid,
+            password: password.to_string(),
+        };
+        let resp = self.client
+            .post(self.url("/auth/login"))
+            .json(&body)
+            .send()
+            .await?;
+        let session_id: String = self.handle_response(resp).await?;
+        Ok(session_id)
+    }
+
+    pub async fn logout(&self) -> anyhow::Result<()> {
+        let resp = self.client
+            .post(self.url("/auth/logout"))
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
+    }
+
+    pub async fn register(&self, username: &str, password: &str) -> anyhow::Result<u32> {
+        let body = uchat_model::request::RegisterRequest {
+            username: username.to_string(),
+            password: password.to_string(),
+        };
+        let resp = self.client
+            .post(self.url("/auth/register"))
+            .json(&body)
+            .send()
+            .await?;
+        let user_id: u32 = self.handle_response(resp).await?;
+        Ok(user_id)
+    }
+
+    pub async fn check_session(&self) -> anyhow::Result<RoleType> {
+        let resp = self.client
+            .get(self.url("/auth/check_session"))
+            .send()
+            .await?;
+        let role: RoleType = self.handle_response(resp).await?;
+        Ok(role)
+    }
+
+    pub async fn change_password(&self, user_id: u32, old_password: &str, new_password: &str) -> anyhow::Result<()> {
+        let body = uchat_model::request::PasswordRequest {
+            user_id,
+            old_password: old_password.to_string(),
+            new_password: new_password.to_string(),
+        };
+        let resp = self.client
+            .post(self.url("/auth/password"))
+            .json(&body)
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
+    }
+}

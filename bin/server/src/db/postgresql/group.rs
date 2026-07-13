@@ -1,7 +1,7 @@
 use crate::db::GroupDB;
 use crate::db::error::DBError;
 use crate::db::postgresql::PgSqlDB;
-use crate::protocol::{GroupDetailedInfo, GroupSimpleInfo, UserSimpleInfo};
+use uchat_model::{GroupDetailedInfo, GroupSimpleInfo, UserSimpleInfo};
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -27,16 +27,16 @@ impl GroupDB for PgSqlDB {
     async fn get_groups(&self, user_id: u32) -> Result<Vec<GroupSimpleInfo>, DBError> {
         let rows = sqlx::query!(
             "
-            SELECT 
-                gm.group_id, 
-                g.name AS title 
-            FROM 
+            SELECT
+                gm.group_id,
+                g.name AS title
+            FROM
                 group_members gm
-            JOIN 
-                ugroups g 
-            ON 
+            JOIN
+                ugroups g
+            ON
                 gm.group_id = g.id
-            WHERE 
+            WHERE
                 gm.user_id = $1
             ",
             user_id as i32
@@ -44,7 +44,6 @@ impl GroupDB for PgSqlDB {
         .fetch_all(&self.pool)
         .await?;
 
-        // 将查询结果映射到 GroupSimpleInfo 结构体
         Ok(rows
             .into_iter()
             .map(|r| GroupSimpleInfo {
@@ -58,16 +57,17 @@ impl GroupDB for PgSqlDB {
     async fn get_group_members(&self, group_id: u32) -> Result<Vec<UserSimpleInfo>, DBError> {
         let rows = sqlx::query!(
             "
-            SELECT 
-                gm.user_id, 
-                u.username 
-            FROM 
+            SELECT
+                gm.user_id,
+                u.username,
+                u.avatar_url
+            FROM
                 group_members gm
-            JOIN 
-                users u 
-            ON 
+            JOIN
+                users u
+            ON
                 gm.user_id = u.id
-            WHERE 
+            WHERE
                 gm.group_id = $1
             ",
             group_id as i32
@@ -75,12 +75,12 @@ impl GroupDB for PgSqlDB {
         .fetch_all(&self.pool)
         .await?;
 
-        // 将查询结果映射到 GroupMemberInfo 结构体
         Ok(rows
             .into_iter()
             .map(|r| UserSimpleInfo {
                 user_id: r.user_id as u32,
                 username: r.username,
+                avatar_url: r.avatar_url.unwrap_or_default(),
             })
             .collect())
     }
@@ -91,7 +91,6 @@ impl GroupDB for PgSqlDB {
         group_name: &str,
         members: Vec<u32>,
     ) -> Result<u32, DBError> {
-        // 创建群组
         let rec = sqlx::query!(
             "INSERT INTO ugroups (name, creator_id) VALUES ($1, $2) RETURNING id",
             group_name,
@@ -102,7 +101,6 @@ impl GroupDB for PgSqlDB {
 
         let group_id = rec.id as u32;
 
-        // 插入创建者
         sqlx::query!(
             "INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)",
             group_id as i32,
@@ -111,7 +109,6 @@ impl GroupDB for PgSqlDB {
         .execute(&self.pool)
         .await?;
 
-        // 排除创建者
         let members_to_add: Vec<u32> = members.into_iter().filter(|&id| id != user_id).collect();
 
         if !members_to_add.is_empty() {
@@ -129,7 +126,7 @@ impl GroupDB for PgSqlDB {
         Ok(group_id)
     }
 
-    /// 添加群组成员，user_id是发送者的id，group_id是接收者的id
+    /// 添加群组成员
     async fn join_group(&self, user_id: u32, group_id: u32) -> Result<(), DBError> {
         sqlx::query!(
             "INSERT INTO group_members (user_id, group_id) VALUES ($1, $2)",

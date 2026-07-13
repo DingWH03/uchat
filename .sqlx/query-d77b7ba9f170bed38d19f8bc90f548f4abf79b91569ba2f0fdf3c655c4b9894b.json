@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                gm.group_id,\n                g.name AS title\n            FROM\n                group_members gm\n            JOIN\n                ugroups g\n            ON\n                gm.group_id = g.id\n            WHERE\n                gm.user_id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "group_id",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Varchar"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d77b7ba9f170bed38d19f8bc90f548f4abf79b91569ba2f0fdf3c655c4b9894b"
+}

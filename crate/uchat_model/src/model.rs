@@ -13,21 +13,21 @@ pub type EventId = u64;
 pub type Ver = u32;
 pub type Timestamp = i64;
 
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UserSimpleInfo {
     pub user_id: UserId,
     pub username: String,
     pub avatar_url: String,
 }
 
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ManagerUserSimpleInfo {
     pub user_id: UserId,
     pub username: String,
     pub role: RoleType,
 }
 
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UserDetailedInfo {
     pub user_id: UserId,
     pub username: String,
@@ -35,37 +35,37 @@ pub struct UserDetailedInfo {
     pub avatar_url: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UserSimpleInfoWithStatus {
     pub base: UserSimpleInfo,
     pub online: bool,
 }
 
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct GroupSimpleInfo {
     pub group_id: GroupId,
     pub title: String,
 }
 
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct GroupDetailedInfo {
     pub group_id: GroupId,
     pub title: String,
 }
 
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct SessionMessage {
     pub message_id: MessageId,
-    pub message_type: MessageType, // enum 类型更安全
+    pub message_type: MessageType,
     pub sender_id: UserId,
     pub message: String,
     pub timestamp: Timestamp,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, ToSchema)]
 pub struct GroupSessionMessage {
     pub message_id: MessageId,
-    pub message_type: MessageType, // enum 类型更安全
+    pub message_type: MessageType,
     pub group_id: GroupId,
     pub sender_id: UserId,
     pub timestamp: Timestamp,
@@ -73,19 +73,19 @@ pub struct GroupSessionMessage {
 }
 
 /// 用于manager后台获取消息
-#[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, ToSchema)]
 pub struct PreviewPrivateMessage {
     pub id: MessageId,
     pub sender_id: UserId,
     pub sender_username: String,
     pub receiver_id: UserId,
     pub receiver_username: String,
-    pub message_type: MessageType, // 可改为 enum 类型（如 MessageType 枚举）更安全
-    pub message_preview: String,   // message 前 100 字符
+    pub message_type: MessageType,
+    pub message_preview: String,
     pub timestamp: Timestamp,
 }
 
-#[derive(Debug, Serialize, sqlx::FromRow, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, ToSchema)]
 pub struct FullPrivateMessage {
     pub id: MessageId,
     pub sender_id: UserId,
@@ -93,12 +93,14 @@ pub struct FullPrivateMessage {
     pub receiver_id: UserId,
     pub receiver_username: String,
     pub message_type: MessageType,
-    pub message: String, // 完整消息内容
+    pub message: String,
     pub timestamp: Timestamp,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Type, Serialize, Deserialize, ToSchema)]
-#[sqlx(type_name = "ENUM", rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(any(feature = "mysql", feature = "postgres"), derive(Type))]
+#[cfg_attr(feature = "mysql", sqlx(type_name = "ENUM", rename_all = "lowercase"))]
+#[cfg_attr(feature = "postgres", sqlx(type_name = "role_type", rename_all = "lowercase"))]
 #[serde(rename_all = "PascalCase")]
 pub enum RoleType {
     #[sqlx(rename = "user")]
@@ -139,10 +141,11 @@ impl RoleType {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Type, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(any(feature = "mysql", feature = "postgres"), derive(Type))]
 #[cfg_attr(feature = "mysql", sqlx(type_name = "text"))]
 #[cfg_attr(feature = "postgres", sqlx(type_name = "message_type"))]
-#[sqlx(rename_all = "lowercase")]
+#[cfg_attr(any(feature = "mysql", feature = "postgres"), sqlx(rename_all = "lowercase"))]
 pub enum MessageType {
     #[serde(rename = "text")]
     #[sqlx(rename = "text")]
@@ -189,30 +192,29 @@ impl fmt::Display for MessageType {
     }
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct Empty;
 
-#[derive(Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UpdateTimestamps {
     pub friends_updated_at: Timestamp,
     pub groups_updated_at: Timestamp,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct ContactList {
     pub friends: Vec<UserSimpleInfo>,
     pub groups: Vec<GroupSimpleInfo>,
 }
 
-#[derive(Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct UserStatus {
     pub user_id: UserId,
     pub online: bool,
 }
 
-#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct IdMessagePair {
-    /// 对方用户ID 或 群聊ID
     pub id: u32,
     pub message: SessionMessage,
 }

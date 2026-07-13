@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                m.group_id,\n                MAX(m.timestamp) as \"timestamp\"\n            FROM ugroup_messages m\n            JOIN group_members um ON um.group_id = m.group_id\n            WHERE um.user_id = $1\n            GROUP BY m.group_id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "group_id",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "timestamp",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "5a4f5fe99cd063fd29e1d02c535490db0a436dffd3709b2c330f3ec792ac7cd5"
+}

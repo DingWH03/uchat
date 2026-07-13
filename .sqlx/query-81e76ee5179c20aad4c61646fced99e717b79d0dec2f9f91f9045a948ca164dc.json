@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT MAX(m.timestamp)\n            FROM ugroup_messages m\n            JOIN group_members gm ON m.group_id = gm.group_id\n            WHERE gm.user_id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "max",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "81e76ee5179c20aad4c61646fced99e717b79d0dec2f9f91f9045a948ca164dc"
+}

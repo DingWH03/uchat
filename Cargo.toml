@@ -2,7 +2,7 @@
 resolver = "3"
 members = [
     "bin/server",            # 服务端
-    "bin/client",
-    "crate/uchat_model",
+    "lib/uchat_client",      # 客户端库（Flutter FFI）
+    "crate/uchat_model",     # 公共数据模型
 ]
 

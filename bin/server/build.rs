@@ -21,7 +21,10 @@ fn make_version_code(version: &str) -> u32 {
 }
 
 fn main() {
-    println!("cargo:rustc-env=SQLX_OFFLINE=true"); // sqlx本地化编译
+    // 默认离线编译加速；更新 .sqlx 时需显式 SQLX_OFFLINE=false
+    if env::var("SQLX_OFFLINE").as_deref() != Ok("false") {
+        println!("cargo:rustc-env=SQLX_OFFLINE=true");
+    }
     // 读取 Cargo.toml
     let manifest_path = Path::new("Cargo.toml");
     let content = fs::read_to_string(manifest_path).expect("无法读取 Cargo.toml");

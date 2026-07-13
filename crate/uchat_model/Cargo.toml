@@ -12,6 +12,6 @@ chrono = { version = "0.4.41", features = ["serde"] }
 byteorder = "1.5.0"
 
 [features]
-default = ["mysql"]
+default = []
 mysql = ["sqlx/mysql"]
 postgres = ["sqlx/postgres"]

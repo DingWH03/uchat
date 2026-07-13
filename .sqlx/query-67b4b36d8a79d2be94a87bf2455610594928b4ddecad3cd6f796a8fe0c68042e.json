@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                m.id as \"id!\",\n                m.sender_id as \"sender_id!\",\n                s.username AS \"sender_username!\",\n                m.receiver_id as \"receiver_id!\",\n                r.username AS \"receiver_username!\",\n                m.message_type as \"message_type: MessageType\",\n                m.message as \"message!\",\n                m.timestamp as \"timestamp!\"\n            FROM messages m\n            JOIN users s ON m.sender_id = s.id\n            JOIN users r ON m.receiver_id = r.id\n            WHERE m.id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "sender_id!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 2,
+        "name": "sender_username!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "receiver_id!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "receiver_username!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "message_type: MessageType",
+        "type_info": {
+          "Custom": {
+            "name": "message_type",
+            "kind": {
+              "Enum": [
+                "text",
+                "image",
+                "file",
+                "video",
+                "audio"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "message!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "timestamp!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "67b4b36d8a79d2be94a87bf2455610594928b4ddecad3cd6f796a8fe0c68042e"
+}

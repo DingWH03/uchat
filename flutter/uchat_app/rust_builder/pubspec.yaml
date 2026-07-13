@@ -1,0 +1,23 @@
+name: rust_lib_uchat_app
+description: Rust bridge builder for uchat_app
+version: 0.0.1
+publish_to: 'none'
+
+environment:
+  sdk: ^3.10.8
+  flutter: '>=3.3.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_rust_bridge: ^2.9.0
+
+flutter:
+  plugin:
+    platforms:
+      linux:
+        ffiPlugin: true
+      android:
+        ffiPlugin: true
+      ios:
+        ffiPlugin: true

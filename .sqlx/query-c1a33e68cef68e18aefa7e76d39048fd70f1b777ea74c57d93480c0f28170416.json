@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                CASE\n                    WHEN sender_id = $1 THEN receiver_id\n                    ELSE sender_id\n                END as \"peer_id!\",\n                MAX(timestamp) as \"timestamp\"\n            FROM messages\n            WHERE sender_id = $2 OR receiver_id = $3\n            GROUP BY CASE\n                WHEN sender_id = $1 THEN receiver_id\n                ELSE sender_id\n            END\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "peer_id!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "timestamp",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "c1a33e68cef68e18aefa7e76d39048fd70f1b777ea74c57d93480c0f28170416"
+}

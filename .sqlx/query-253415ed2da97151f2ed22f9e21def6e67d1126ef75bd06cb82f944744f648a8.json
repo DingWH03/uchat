@@ -1,0 +1,78 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                id as \"id!\",\n                sender_id as \"sender_id!\",\n                sender_username as \"sender_username!\",\n                receiver_id as \"receiver_id!\",\n                receiver_username as \"receiver_username!\",\n                message_type as \"message_type!: MessageType\",\n                message_preview as \"message_preview!\",\n                timestamp as \"timestamp!\"\n            FROM recent_private_messages_view\n            ORDER BY timestamp DESC\n            LIMIT $1 OFFSET $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "sender_id!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 2,
+        "name": "sender_username!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 3,
+        "name": "receiver_id!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "receiver_username!",
+        "type_info": "Varchar"
+      },
+      {
+        "ordinal": 5,
+        "name": "message_type!: MessageType",
+        "type_info": {
+          "Custom": {
+            "name": "message_type",
+            "kind": {
+              "Enum": [
+                "text",
+                "image",
+                "file",
+                "video",
+                "audio"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "message_preview!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "timestamp!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "253415ed2da97151f2ed22f9e21def6e67d1126ef75bd06cb82f944744f648a8"
+}

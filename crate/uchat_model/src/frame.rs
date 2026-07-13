@@ -25,10 +25,24 @@ pub enum FrameError {
     Truncated,
     Utf8(std::string::FromUtf8Error),
     Io(std::io::Error),
-    InvalidKind(u8), // 由各类型在 from_bytes 时决定是否使用
+    InvalidKind(u8),
 }
 impl From<std::io::Error> for FrameError { fn from(e: std::io::Error) -> Self { Self::Io(e) } }
 impl From<std::string::FromUtf8Error> for FrameError { fn from(e: std::string::FromUtf8Error) -> Self { Self::Utf8(e) } }
+
+impl std::fmt::Display for FrameError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FrameError::InvalidMagic(m) => write!(f, "invalid magic: {:?}", m),
+            FrameError::InvalidVersion(v) => write!(f, "invalid version: {}", v),
+            FrameError::InvalidDirection(d) => write!(f, "invalid direction: {}", d),
+            FrameError::Truncated => write!(f, "truncated frame"),
+            FrameError::Utf8(e) => write!(f, "utf8 error: {}", e),
+            FrameError::Io(e) => write!(f, "io error: {}", e),
+            FrameError::InvalidKind(k) => write!(f, "invalid kind: {}", k),
+        }
+    }
+}
 
 /// 帧头（固定）：
 /// [ magic(2)="IM" | version(1)=1 | dir(1) | kind(1) | flags(2) | payload_len(4) | payload ... ]

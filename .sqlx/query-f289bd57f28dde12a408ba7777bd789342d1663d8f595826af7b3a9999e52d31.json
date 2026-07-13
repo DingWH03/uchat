@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT MAX(timestamp)\n            FROM messages\n            WHERE (sender_id = $1 AND receiver_id = $2)\n               OR (sender_id = $3 AND receiver_id = $4)\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "max",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f289bd57f28dde12a408ba7777bd789342d1663d8f595826af7b3a9999e52d31"
+}

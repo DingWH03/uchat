@@ -1,15 +1,15 @@
 use axum::{Json, http::StatusCode, response::IntoResponse};
 use chrono::DateTime;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use utoipa::ToSchema;
 
-#[derive(Serialize, Debug, ToSchema)]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
 pub struct ManagerResponse<T> {
     pub status: bool,
     pub code: u16,
-    pub message: String, // 提示信息统一为 String
-    pub data: Option<T>, // 仅在成功时存在数据
+    pub message: String,
+    pub data: Option<T>,
 }
 
 impl<T> ManagerResponse<T> {

@@ -1,45 +1,89 @@
-import psycopg
-from dotenv import load_dotenv
 import os
 
-# 加载环境变量
-load_dotenv(".env")
+import psycopg
 
-# 从 .env 文件读取 DATABASE_URL
-DATABASE_URL = os.getenv("DATABASE_URL")
+# --- 读取 config.toml ---
+try:
+    import tomllib  # Python 3.11+
+except ModuleNotFoundError:
+    import tomli as tomllib  # pip install tomli
 
-if not DATABASE_URL:
-    raise ValueError("DATABASE_URL 环境变量未设置")
+CONFIG_PATH = os.getenv("CONFIG_PATH", "config.toml")
 
-# 解析 DATABASE_URL
-db_config = {}
-if DATABASE_URL.startswith("postgresql://"):
-    parts = DATABASE_URL.replace("postgresql://", "").split("@")
-    credentials, host_db = parts[0], parts[1]
-    user, password = credentials.split(":")
-    host_port, db = host_db.split("/")
+
+def load_config(path: str) -> dict:
+    with open(path, "rb") as f:
+        cfg = tomllib.load(f)
+    return cfg
+
+
+def parse_postgres_url(url: str) -> dict:
+    """
+    解析形如 postgresql://user:pass@host:port/db 的连接串
+    """
+    if not url.startswith("postgresql://"):
+        raise ValueError("DATABASE.url 必须以 postgresql:// 开头")
+
+    body = url.replace("postgresql://", "", 1)
+    if "@" not in body or "/" not in body:
+        raise ValueError(
+            "DATABASE.url 格式错误，应为 postgresql://user:pass@host:port/db"
+        )
+
+    credentials, host_db = body.split("@", 1)
+    if ":" not in credentials:
+        raise ValueError("DATABASE.url 缺少密码部分，应为 user:password")
+    user, password = credentials.split(":", 1)
+
+    host_port, db = host_db.split("/", 1)
     if ":" in host_port:
-        host, port = host_port.split(":")
+        host, port = host_port.split(":", 1)
+        port = int(port)
     else:
-        host, port = host_port, 3306  # 默认端口 3306
-    db_config = {
+        host, port = host_port, 5432
+
+    return {
         "user": user,
         "password": password,
         "host": host,
-        "port": int(port),
+        "port": port,
         "database": db,
     }
-    print("解析成功：", db_config)
-else:
-    raise ValueError("DATABASE_URL 格式不正确")
 
-# 数据库表创建 SQL
-SQL_QUERIES = [
-    # 用户身份枚举类型
+
+cfg = load_config(CONFIG_PATH)
+
+# --- 数据库配置 ---
+db_type = (cfg.get("database", {}).get("type") or "").lower()
+db_url = cfg.get("database", {}).get("url")
+if db_type != "postgres":
+    raise ValueError('仅支持 PostgreSQL：请在 [database] 中设置 type = "postgres"')
+if not db_url:
+    raise ValueError("[database].url 未设置")
+
+db_config = parse_postgres_url(db_url)
+print("解析成功：", db_config)
+
+# --- SQL 定义 ---
+SQL_CREATE_TYPES = [
     """
-    CREATE TYPE role_type AS ENUM ('user', 'admin');
+    DO $$ BEGIN
+        CREATE TYPE role_type AS ENUM ('admin', 'user');
+    EXCEPTION
+        WHEN duplicate_object THEN NULL;
+    END $$;
     """,
-    # 用户表
+    """
+    DO $$ BEGIN
+        CREATE TYPE message_type AS ENUM ('text', 'image', 'file', 'video', 'audio');
+    EXCEPTION
+        WHEN duplicate_object THEN NULL;
+    END $$;
+    """,
+]
+
+SQL_CREATE_TABLES = [
+    # users
     """
     CREATE TABLE IF NOT EXISTS users (
         id SERIAL PRIMARY KEY,
@@ -47,30 +91,25 @@ SQL_QUERIES = [
         password_hash VARCHAR(255) NOT NULL,
         role role_type NOT NULL DEFAULT 'user',
         bio VARCHAR(256),
-        avatar_url VARCHAR(255)
+        avatar_url VARCHAR(255),
+        friends_updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        groups_updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     );
     """,
-    
-    # message_type枚举类型
-    """
-    CREATE TYPE message_type AS ENUM ('text', 'image', 'file', 'video', 'audio');
-    """,
-
-    # 消息表（私聊）
+    # messages (private)
     """
     CREATE TABLE IF NOT EXISTS messages (
-        id SERIAL PRIMARY KEY,
+        id BIGSERIAL PRIMARY KEY,
         sender_id INTEGER NOT NULL,
         receiver_id INTEGER NOT NULL,
         message_type message_type NOT NULL,
         message TEXT NOT NULL,
-        timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        timestamp BIGINT NOT NULL DEFAULT 0,
         FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
         FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE
     );
     """,
-
-    # 好友关系表
+    # friendships
     """
     CREATE TABLE IF NOT EXISTS friendships (
         user_id INTEGER NOT NULL,
@@ -81,8 +120,7 @@ SQL_QUERIES = [
         FOREIGN KEY (friend_id) REFERENCES users(id) ON DELETE CASCADE
     );
     """,
-
-    # 群聊表
+    # ugroups
     """
     CREATE TABLE IF NOT EXISTS ugroups (
         id SERIAL PRIMARY KEY,
@@ -94,8 +132,7 @@ SQL_QUERIES = [
         FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE
     );
     """,
-
-    # 群聊成员表
+    # group_members
     """
     CREATE TABLE IF NOT EXISTS group_members (
         group_id INTEGER NOT NULL,
@@ -106,44 +143,23 @@ SQL_QUERIES = [
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
     """,
-
-    # 群聊消息表
+    # ugroup_messages
     """
     CREATE TABLE IF NOT EXISTS ugroup_messages (
-        id SERIAL PRIMARY KEY,
+        id BIGSERIAL PRIMARY KEY,
         group_id INTEGER NOT NULL,
         sender_id INTEGER NOT NULL,
+        message_type message_type NOT NULL DEFAULT 'text',
         message TEXT NOT NULL,
-        timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        timestamp BIGINT NOT NULL DEFAULT 0,
         FOREIGN KEY (group_id) REFERENCES ugroups(id) ON DELETE CASCADE,
         FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE
     );
     """,
-
-    # 离线消息表
-    """
-    CREATE TABLE IF NOT EXISTS offline_messages (
-        id SERIAL PRIMARY KEY,
-        receiver_id INTEGER NOT NULL,
-        is_group BOOLEAN NOT NULL DEFAULT FALSE,
-        message_id INTEGER,
-        group_message_id INTEGER,
-        delivered BOOLEAN DEFAULT FALSE,
-        timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE,
-        FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE,
-        FOREIGN KEY (group_message_id) REFERENCES ugroup_messages(id) ON DELETE CASCADE,
-        CHECK (
-            (is_group = FALSE AND message_id IS NOT NULL AND group_message_id IS NULL) OR
-            (is_group = TRUE AND group_message_id IS NOT NULL AND message_id IS NULL)
-        )
-    );
-    """,
-
-    # 近期聊天记录视图
+    # view
     """
     CREATE OR REPLACE VIEW recent_private_messages_view AS
-    SELECT 
+    SELECT
         m.id,
         m.sender_id,
         sender.username AS sender_username,
@@ -152,68 +168,148 @@ SQL_QUERIES = [
         m.message_type,
         LEFT(m.message, 100) AS message_preview,
         m.timestamp
-    FROM 
+    FROM
         messages AS m
     JOIN users AS sender ON m.sender_id = sender.id
     JOIN users AS receiver ON m.receiver_id = receiver.id;
-"""
+    """,
 ]
 
-INDEX_QUERIES = [
+SQL_INDEXES = [
     "CREATE INDEX IF NOT EXISTS idx_sender_receiver_time ON messages (sender_id, receiver_id, timestamp);",
     "CREATE INDEX IF NOT EXISTS idx_receiver_time ON messages (receiver_id, timestamp);",
     "CREATE INDEX IF NOT EXISTS idx_user_id ON group_members (user_id);",
     "CREATE INDEX IF NOT EXISTS idx_group_time ON ugroup_messages (group_id, timestamp);",
     "CREATE INDEX IF NOT EXISTS idx_sender_group_time ON ugroup_messages (sender_id, group_id, timestamp);",
-    "CREATE INDEX IF NOT EXISTS idx_receiver_undelivered ON offline_messages (receiver_id, delivered, is_group, timestamp);"
+]
+
+SQL_TRIGGER_FUNCTIONS = [
+    """
+    CREATE OR REPLACE FUNCTION trg_friendships_insert_fn()
+    RETURNS TRIGGER AS $$
+    BEGIN
+        UPDATE users SET friends_updated_at = NOW() WHERE id = NEW.user_id;
+        UPDATE users SET friends_updated_at = NOW() WHERE id = NEW.friend_id;
+        RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+    """,
+    """
+    CREATE OR REPLACE FUNCTION trg_friendships_delete_fn()
+    RETURNS TRIGGER AS $$
+    BEGIN
+        UPDATE users SET friends_updated_at = NOW() WHERE id = OLD.user_id;
+        UPDATE users SET friends_updated_at = NOW() WHERE id = OLD.friend_id;
+        RETURN OLD;
+    END;
+    $$ LANGUAGE plpgsql;
+    """,
+    """
+    CREATE OR REPLACE FUNCTION trg_group_members_insert_fn()
+    RETURNS TRIGGER AS $$
+    BEGIN
+        UPDATE users SET groups_updated_at = NOW() WHERE id = NEW.user_id;
+        RETURN NEW;
+    END;
+    $$ LANGUAGE plpgsql;
+    """,
+    """
+    CREATE OR REPLACE FUNCTION trg_group_members_delete_fn()
+    RETURNS TRIGGER AS $$
+    BEGIN
+        UPDATE users SET groups_updated_at = NOW() WHERE id = OLD.user_id;
+        RETURN OLD;
+    END;
+    $$ LANGUAGE plpgsql;
+    """,
+]
+
+SQL_TRIGGERS = [
+    "DROP TRIGGER IF EXISTS trg_friendships_insert ON friendships;",
+    """
+    CREATE TRIGGER trg_friendships_insert
+    AFTER INSERT ON friendships
+    FOR EACH ROW
+    EXECUTE FUNCTION trg_friendships_insert_fn();
+    """,
+    "DROP TRIGGER IF EXISTS trg_friendships_delete ON friendships;",
+    """
+    CREATE TRIGGER trg_friendships_delete
+    AFTER DELETE ON friendships
+    FOR EACH ROW
+    EXECUTE FUNCTION trg_friendships_delete_fn();
+    """,
+    "DROP TRIGGER IF EXISTS trg_group_members_insert ON group_members;",
+    """
+    CREATE TRIGGER trg_group_members_insert
+    AFTER INSERT ON group_members
+    FOR EACH ROW
+    EXECUTE FUNCTION trg_group_members_insert_fn();
+    """,
+    "DROP TRIGGER IF EXISTS trg_group_members_delete ON group_members;",
+    """
+    CREATE TRIGGER trg_group_members_delete
+    AFTER DELETE ON group_members
+    FOR EACH ROW
+    EXECUTE FUNCTION trg_group_members_delete_fn();
+    """,
 ]
 
 
-
-
 def connect_db():
-    """
-    连接 PostgreSQL 数据库并返回连接对象
-    """
     return psycopg.connect(
         host=db_config["host"],
         user=db_config["user"],
         password=db_config["password"],
         dbname=db_config["database"],
         port=db_config["port"],
-        row_factory=psycopg.rows.dict_row  # 返回 dict 类型结果
+        autocommit=False,
     )
 
 
-
 def create_tables():
-    """
-    执行 SQL_QUERIES 中的建表语句与索引创建语句
-    """
+    connection = None
     try:
         connection = connect_db()
         print("成功连接到数据库")
-
         with connection.cursor() as cursor:
-            for query in SQL_QUERIES:
-                cursor.execute(query)
-                print(f"执行成功：{query.strip().splitlines()[0]}")
+            for q in SQL_CREATE_TYPES:
+                cursor.execute(q)
+                print(f"执行成功：{q.strip().splitlines()[0]}")
 
-            for idx_query in INDEX_QUERIES:
-                cursor.execute(idx_query)
-                print(f"索引创建成功：{idx_query.strip().split()[2]}")
+            for q in SQL_CREATE_TABLES:
+                cursor.execute(q)
+                print(f"执行成功：{q.strip().splitlines()[0]}")
 
-            # 设置自增起始值
+            for q in SQL_INDEXES:
+                cursor.execute(q)
+                print(f"执行成功：{q.strip()}")
+
             cursor.execute("ALTER SEQUENCE IF EXISTS users_id_seq RESTART WITH 10000000;")
             cursor.execute("ALTER SEQUENCE IF EXISTS ugroups_id_seq RESTART WITH 10000000;")
+            print("执行成功：序列起始值已设置")
+
+            for q in SQL_TRIGGER_FUNCTIONS:
+                cursor.execute(q)
+                print(f"执行成功：{q.strip().splitlines()[0]}")
+
+            for q in SQL_TRIGGERS:
+                cursor.execute(q)
+                print(f"执行成功：{q.strip().splitlines()[0]}")
 
             connection.commit()
-        print("所有表与索引已成功创建")
+        print("所有表、索引与触发器已创建/更新完成")
     except Exception as e:
         print("发生错误：", e)
+        if connection is not None:
+            try:
+                connection.rollback()
+            except Exception:
+                pass
+        raise
     finally:
-        connection.close()
-
+        if connection is not None:
+            connection.close()
 
 
 if __name__ == "__main__":
