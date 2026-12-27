@@ -215,6 +215,7 @@ impl MessageDB for PgSqlDB {
         &self,
         group_id: u32,
         after: i64,
+        limit: u32,
     ) -> Result<Vec<SessionMessage>, DBError> {
         let rows = sqlx::query!(
             r#"
@@ -228,9 +229,11 @@ impl MessageDB for PgSqlDB {
             WHERE group_id = $1
             AND timestamp > $2
             ORDER BY timestamp ASC
+            LIMIT $3
             "#,
             group_id as i32,
-            after
+            after,
+            limit as i64
         )
         .fetch_all(&self.pool)
         .await?;
@@ -251,6 +254,7 @@ impl MessageDB for PgSqlDB {
         &self,
         user_id: u32,
         after: i64,
+        limit: u32,
     ) -> Result<Vec<IdMessagePair>, DBError> {
         let rows = sqlx::query!(
             r#"
@@ -266,9 +270,11 @@ impl MessageDB for PgSqlDB {
             WHERE um.user_id = $1
             AND m.timestamp > $2
             ORDER BY m.timestamp ASC
+            LIMIT $3
             "#,
             user_id as i32,
-            after
+            after,
+            limit as i64
         )
         .fetch_all(&self.pool)
         .await?;
@@ -369,6 +375,7 @@ impl MessageDB for PgSqlDB {
         user1_id: u32,
         user2_id: u32,
         after: i64,
+        limit: u32,
     ) -> Result<Vec<SessionMessage>, DBError> {
         let rows = sqlx::query!(
             r#"
@@ -382,12 +389,14 @@ impl MessageDB for PgSqlDB {
             WHERE ((sender_id = $1 AND receiver_id = $2) OR (sender_id = $3 AND receiver_id = $4))
               AND timestamp > $5
             ORDER BY timestamp ASC
+            LIMIT $6
             "#,
             user1_id as i32,
             user2_id as i32,
             user2_id as i32,
             user1_id as i32,
-            after
+            after,
+            limit as i64
         )
         .fetch_all(&self.pool)
         .await?;
@@ -408,6 +417,7 @@ impl MessageDB for PgSqlDB {
         &self,
         user_id: u32,
         after: i64,
+        limit: u32,
     ) -> Result<Vec<IdMessagePair>, DBError> {
         let rows = sqlx::query!(
             r#"
@@ -424,11 +434,13 @@ impl MessageDB for PgSqlDB {
             FROM messages
             WHERE (sender_id = $2 OR receiver_id = $3) AND timestamp > $4
             ORDER BY timestamp ASC
+            LIMIT $5
             "#,
             user_id as i32,
             user_id as i32,
             user_id as i32,
-            after
+            after,
+            limit as i64
         )
         .fetch_all(&self.pool)
         .await?;

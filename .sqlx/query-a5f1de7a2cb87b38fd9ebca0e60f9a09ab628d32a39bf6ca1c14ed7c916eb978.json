@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT\n                id,\n                sender_id,\n                timestamp,\n                message_type as \"message_type: MessageType\",\n                message\n            FROM messages\n            WHERE ((sender_id = $1 AND receiver_id = $2) OR (sender_id = $3 AND receiver_id = $4))\n              AND timestamp > $5\n            ORDER BY timestamp ASC\n            ",
+  "query": "\n            SELECT\n                id,\n                sender_id,\n                timestamp,\n                message_type as \"message_type: MessageType\",\n                message\n            FROM ugroup_messages\n            WHERE group_id = $1\n            AND timestamp > $2\n            ORDER BY timestamp ASC\n            LIMIT $3\n            ",
   "describe": {
     "columns": [
       {
@@ -45,9 +45,7 @@
     "parameters": {
       "Left": [
         "Int4",
-        "Int4",
-        "Int4",
-        "Int4",
+        "Int8",
         "Int8"
       ]
     },
@@ -59,5 +57,5 @@
       false
     ]
   },
-  "hash": "4c249107833887718af4ca75c90b6d93e91b499242a22fe9393bd45ec2738ade"
+  "hash": "a5f1de7a2cb87b38fd9ebca0e60f9a09ab628d32a39bf6ca1c14ed7c916eb978"
 }

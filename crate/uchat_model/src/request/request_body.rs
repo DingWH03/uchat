@@ -60,4 +60,10 @@ pub struct CheckStatusRequest {
 #[derive(Debug, Serialize, Deserialize, IntoParams)]
 pub struct AfterTimestampQuery {
     pub timestamp: i64,
+    #[serde(default = "default_after_limit")]
+    pub limit: u32,
+}
+
+fn default_after_limit() -> u32 {
+    500
 }

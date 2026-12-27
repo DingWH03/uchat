@@ -1,26 +1,26 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT\n                CASE\n                    WHEN sender_id = $1 THEN receiver_id\n                    ELSE sender_id\n                END as \"peer_id!\",\n                id as \"id!\",\n                sender_id as \"sender_id!\",\n                timestamp as \"timestamp!\",\n                message_type as \"message_type: MessageType\",\n                message as \"message!\"\n            FROM messages\n            WHERE (sender_id = $2 OR receiver_id = $3) AND timestamp > $4\n            ORDER BY timestamp ASC\n            ",
+  "query": "\n            SELECT\n                m.id,\n                m.group_id,\n                m.sender_id,\n                m.timestamp,\n                m.message_type as \"message_type: MessageType\",\n                m.message\n            FROM ugroup_messages m\n            JOIN group_members um ON m.group_id = um.group_id\n            WHERE um.user_id = $1\n            AND m.timestamp > $2\n            ORDER BY m.timestamp ASC\n            LIMIT $3\n            ",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "peer_id!",
-        "type_info": "Int4"
-      },
-      {
-        "ordinal": 1,
-        "name": "id!",
+        "name": "id",
         "type_info": "Int8"
       },
       {
+        "ordinal": 1,
+        "name": "group_id",
+        "type_info": "Int4"
+      },
+      {
         "ordinal": 2,
-        "name": "sender_id!",
+        "name": "sender_id",
         "type_info": "Int4"
       },
       {
         "ordinal": 3,
-        "name": "timestamp!",
+        "name": "timestamp",
         "type_info": "Int8"
       },
       {
@@ -43,20 +43,19 @@
       },
       {
         "ordinal": 5,
-        "name": "message!",
+        "name": "message",
         "type_info": "Text"
       }
     ],
     "parameters": {
       "Left": [
         "Int4",
-        "Int4",
-        "Int4",
+        "Int8",
         "Int8"
       ]
     },
     "nullable": [
-      null,
+      false,
       false,
       false,
       false,
@@ -64,5 +63,5 @@
       false
     ]
   },
-  "hash": "ee6281dcc3e7e68df7d6fb2038878c8fdf574570760e1deafd855e233539cc99"
+  "hash": "b4a9910ea6b55d5899dcca43cf9726894fb297124543522ca8db36fd73d73880"
 }

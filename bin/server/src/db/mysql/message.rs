@@ -216,6 +216,7 @@ impl MessageDB for MysqlDB {
         &self,
         group_id: u32,
         after: i64,
+        limit: u32,
     ) -> Result<Vec<SessionMessage>, DBError> {
         let msgs = sqlx::query_as!(
             SessionMessage,
@@ -230,13 +231,14 @@ impl MessageDB for MysqlDB {
             WHERE group_id = ?
             AND `timestamp` > ?
             ORDER BY `timestamp` ASC
+            LIMIT ?
             "#,
             group_id,
-            after
+            after,
+            limit
         )
         .fetch_all(&self.pool)
         .await?;
-
         Ok(msgs)
     }
     // 当前用户所有群某时间之后的消息
@@ -244,6 +246,7 @@ impl MessageDB for MysqlDB {
         &self,
         user_id: u32,
         after: i64,
+        limit: u32,
     ) -> Result<Vec<IdMessagePair>, DBError> {
         let rows = sqlx::query_as!(
             GroupSessionMessage,
@@ -260,9 +263,11 @@ impl MessageDB for MysqlDB {
             WHERE um.user_id = ?
             AND m.`timestamp` > ?
             ORDER BY m.`timestamp` ASC
+            LIMIT ?
             "#,
             user_id,
-            after
+            after,
+            limit
         )
         .fetch_all(&self.pool)
         .await?;
@@ -360,6 +365,7 @@ impl MessageDB for MysqlDB {
         user1_id: u32,
         user2_id: u32,
         after: i64,
+        limit: u32,
     ) -> Result<Vec<SessionMessage>, DBError> {
         let rows = sqlx::query_as!(
             SessionMessage,
@@ -374,16 +380,17 @@ impl MessageDB for MysqlDB {
         WHERE ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
           AND `timestamp` > ?
         ORDER BY `timestamp` ASC
+        LIMIT ?
         "#,
             user1_id,
             user2_id,
             user2_id,
             user1_id,
-            after
+            after,
+            limit
         )
         .fetch_all(&self.pool)
         .await?;
-
         Ok(rows)
     }
     /// 获取所有私聊消息中某时间之后的所有聊天记录（带对方 ID）
@@ -391,6 +398,7 @@ impl MessageDB for MysqlDB {
         &self,
         user_id: u32,
         after: i64,
+        limit: u32,
     ) -> Result<Vec<IdMessagePair>, DBError> {
         let rows = sqlx::query!(
             r#"
@@ -407,11 +415,13 @@ impl MessageDB for MysqlDB {
         FROM messages
         WHERE (sender_id = ? OR receiver_id = ?) AND `timestamp` > ?
         ORDER BY `timestamp` ASC
+        LIMIT ?
         "#,
             user_id,
             user_id,
             user_id,
-            after
+            after,
+            limit
         )
         .fetch_all(&self.pool)
         .await?;

@@ -144,12 +144,14 @@ pub trait MessageDB: Send + Sync {
         &self,
         group_id: u32,
         after: i64,
+        limit: u32,
     ) -> Result<Vec<SessionMessage>, DBError>;
     // 当前用户所有群某时间之后的消息
     async fn get_all_group_messages_after_timestamp(
         &self,
         user_id: u32,
         after: i64,
+        limit: u32,
     ) -> Result<Vec<IdMessagePair>, DBError>;
     /// 获取与某个用户的最后一条私聊消息时间戳
     async fn get_latest_timestamp_with_user(
@@ -173,12 +175,14 @@ pub trait MessageDB: Send + Sync {
         user1_id: u32,
         user2_id: u32,
         after: i64,
+        limit: u32,
     ) -> Result<Vec<SessionMessage>, DBError>;
     /// 获取所有私聊消息中某时间之后的所有聊天记录（带对方 ID）
     async fn get_all_private_messages_after_timestamp(
         &self,
         user_id: u32,
         after: i64,
+        limit: u32,
     ) -> Result<Vec<IdMessagePair>, DBError>;
 }
 

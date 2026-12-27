@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n                CASE\n                    WHEN sender_id = $1 THEN receiver_id\n                    ELSE sender_id\n                END as \"peer_id!\",\n                id as \"id!\",\n                sender_id as \"sender_id!\",\n                timestamp as \"timestamp!\",\n                message_type as \"message_type: MessageType\",\n                message as \"message!\"\n            FROM messages\n            WHERE (sender_id = $2 OR receiver_id = $3) AND timestamp > $4\n            ORDER BY timestamp ASC\n            LIMIT $5\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "peer_id!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 1,
+        "name": "id!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "sender_id!",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 3,
+        "name": "timestamp!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "message_type: MessageType",
+        "type_info": {
+          "Custom": {
+            "name": "message_type",
+            "kind": {
+              "Enum": [
+                "text",
+                "image",
+                "file",
+                "video",
+                "audio"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "message!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "284ac3f2c212aff6313bcf9e8efa7618a5877972c716c0b01f16821167528b9c"
+}

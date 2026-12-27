@@ -134,7 +134,7 @@ pub async fn handle_get_private_messages_after_timestamp(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
     Path(friend_id): Path<u32>,
-    Query(AfterTimestampQuery { timestamp }): Query<AfterTimestampQuery>,
+    Query(AfterTimestampQuery { timestamp, limit }): Query<AfterTimestampQuery>,
 ) -> impl IntoResponse {
     debug!(
         "处理获取与用户 {} 某时间之后的聊天记录请求: {}",
@@ -143,7 +143,7 @@ pub async fn handle_get_private_messages_after_timestamp(
     );
     auth_with_session(&state, &cookies, move | req, my_id | async move {
         let req = req.lock().await;
-        req.get_private_messages_after_timestamp(my_id, friend_id, timestamp).await
+        req.get_private_messages_after_timestamp(my_id, friend_id, timestamp, limit).await
     }).await
 }
 
@@ -164,7 +164,7 @@ pub async fn handle_get_private_messages_after_timestamp(
 pub async fn handle_get_all_private_messages_after_timestamp(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
-    Query(AfterTimestampQuery { timestamp }): Query<AfterTimestampQuery>,
+    Query(AfterTimestampQuery { timestamp, limit }): Query<AfterTimestampQuery>,
 ) -> impl IntoResponse {
     debug!(
         "处理获取所有私聊某时间之后的聊天记录请求: {}",
@@ -173,7 +173,7 @@ pub async fn handle_get_all_private_messages_after_timestamp(
     auth_with_session(&state, &cookies, move | request_lock, user_id | async move {
         let request_lock = request_lock.lock().await;
         request_lock
-            .get_all_private_messages_after_timestamp(user_id, timestamp)
+            .get_all_private_messages_after_timestamp(user_id, timestamp, limit)
             .await
     }).await
 }

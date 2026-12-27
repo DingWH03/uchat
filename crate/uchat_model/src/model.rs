@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+#[cfg(any(feature = "mysql", feature = "postgres"))]
 use sqlx::Type;
 use std::{
     fmt::{self},
@@ -103,11 +104,11 @@ pub struct FullPrivateMessage {
 #[cfg_attr(feature = "postgres", sqlx(type_name = "role_type", rename_all = "lowercase"))]
 #[serde(rename_all = "PascalCase")]
 pub enum RoleType {
-    #[sqlx(rename = "user")]
+    #[cfg_attr(any(feature = "mysql", feature = "postgres"), sqlx(rename = "user"))]
     User,
-    #[sqlx(rename = "admin")]
+    #[cfg_attr(any(feature = "mysql", feature = "postgres"), sqlx(rename = "admin"))]
     Admin,
-    #[sqlx(rename = "invalid")]
+    #[cfg_attr(any(feature = "mysql", feature = "postgres"), sqlx(rename = "invalid"))]
     Invalid,
 }
 
@@ -148,19 +149,19 @@ impl RoleType {
 #[cfg_attr(any(feature = "mysql", feature = "postgres"), sqlx(rename_all = "lowercase"))]
 pub enum MessageType {
     #[serde(rename = "text")]
-    #[sqlx(rename = "text")]
+    #[cfg_attr(any(feature = "mysql", feature = "postgres"), sqlx(rename = "text"))]
     Text,
     #[serde(rename = "image")]
-    #[sqlx(rename = "image")]
+    #[cfg_attr(any(feature = "mysql", feature = "postgres"), sqlx(rename = "image"))]
     Image,
     #[serde(rename = "file")]
-    #[sqlx(rename = "file")]
+    #[cfg_attr(any(feature = "mysql", feature = "postgres"), sqlx(rename = "file"))]
     File,
     #[serde(rename = "video")]
-    #[sqlx(rename = "video")]
+    #[cfg_attr(any(feature = "mysql", feature = "postgres"), sqlx(rename = "video"))]
     Video,
     #[serde(rename = "audio")]
-    #[sqlx(rename = "audio")]
+    #[cfg_attr(any(feature = "mysql", feature = "postgres"), sqlx(rename = "audio"))]
     Audio,
 }
 

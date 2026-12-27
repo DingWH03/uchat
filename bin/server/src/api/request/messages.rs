@@ -87,10 +87,11 @@ impl Request {
         &self,
         group_id: u32,
         after: i64,
+        limit: u32,
     ) -> RequestResponse<Vec<SessionMessage>> {
         match self
             .db
-            .get_group_messages_after_timestamp(group_id, after)
+            .get_group_messages_after_timestamp(group_id, after, limit)
             .await
         {
             Ok(messages) => RequestResponse::ok("获取成功", messages),
@@ -105,10 +106,11 @@ impl Request {
         &self,
         user_id: u32,
         after: i64,
+        limit: u32,
     ) -> RequestResponse<Vec<IdMessagePair>> {
         match self
             .db
-            .get_all_group_messages_after_timestamp(user_id, after)
+            .get_all_group_messages_after_timestamp(user_id, after, limit)
             .await
         {
             Ok(messages) => RequestResponse::ok("获取成功", messages),
@@ -188,10 +190,11 @@ impl Request {
         my_id: u32,
         friend_id: u32,
         after: i64,
+        limit: u32,
     ) -> RequestResponse<Vec<SessionMessage>> {
         match self
             .db
-            .get_private_messages_after_timestamp(my_id, friend_id, after)
+            .get_private_messages_after_timestamp(my_id, friend_id, after, limit)
             .await
         {
             Ok(messages) => RequestResponse::ok("获取成功", messages),
@@ -209,10 +212,11 @@ impl Request {
         &self,
         user_id: u32,
         after: i64,
+        limit: u32,
     ) -> RequestResponse<Vec<IdMessagePair>> {
         match self
             .db
-            .get_all_private_messages_after_timestamp(user_id, after)
+            .get_all_private_messages_after_timestamp(user_id, after, limit)
             .await
         {
             Ok(messages) => RequestResponse::ok("获取成功", messages),
