@@ -1,6 +1,7 @@
 use super::ApiClient;
 use uchat_model::{
-    GroupDetailedInfo, GroupSimpleInfo, UserSimpleInfo,
+    GroupDetailedInfo, GroupMemberInfo, GroupMemberRemoval, GroupNameUpdate, GroupRoleUpdate,
+    GroupSimpleInfo, UserSimpleInfo,
     request::{CreateGroupRequest, GroupRequest},
 };
 
@@ -63,5 +64,55 @@ impl ApiClient {
             .send()
             .await?;
         self.handle_response(resp).await
+    }
+
+    pub async fn get_group_members_detail(&self, group_id: u32) -> anyhow::Result<Vec<GroupMemberInfo>> {
+        let resp = self
+            .client
+            .get(self.url("/group/members/detail"))
+            .query(&GroupRequest { id: group_id })
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
+    pub async fn update_group_name(&self, group_id: u32, title: &str) -> anyhow::Result<()> {
+        let body = GroupNameUpdate {
+            group_id,
+            title: title.to_string(),
+        };
+        let resp = self
+            .client
+            .patch(self.url("/group/info"))
+            .json(&body)
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
+    }
+
+    pub async fn remove_group_member(&self, group_id: u32, user_id: u32) -> anyhow::Result<()> {
+        let body = GroupMemberRemoval { group_id, user_id };
+        let resp = self
+            .client
+            .post(self.url("/group/member/remove"))
+            .json(&body)
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
+    }
+
+    pub async fn set_group_role(&self, group_id: u32, user_id: u32, role: &str) -> anyhow::Result<()> {
+        let body = GroupRoleUpdate {
+            group_id,
+            user_id,
+            role: role.to_string(),
+        };
+        let resp = self
+            .client
+            .post(self.url("/group/role"))
+            .json(&body)
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
     }
 }

@@ -16,6 +16,7 @@
       overview: document.getElementById('tab-overview'),
       users: document.getElementById('tab-users'),
       messages: document.getElementById('tab-messages'),
+      'group-messages': document.getElementById('tab-group-messages'),
     },
     toast: document.getElementById('toast'),
     statUserCount: document.getElementById('stat-user-count'),
@@ -32,6 +33,10 @@
     messageLimit: document.getElementById('message-limit'),
     messagesBody: document.getElementById('messages-body'),
     messageDetail: document.getElementById('message-detail'),
+    groupMessageLimit: document.getElementById('group-message-limit'),
+    groupMessageFilter: document.getElementById('group-message-filter'),
+    groupMessagesBody: document.getElementById('group-messages-body'),
+    groupMessageDetail: document.getElementById('group-message-detail'),
   };
 
   const state = {
@@ -178,6 +183,7 @@
     if (state.tab === 'overview') loadOverview();
     else if (state.tab === 'users') loadUsers();
     else if (state.tab === 'messages') loadMessages();
+    else if (state.tab === 'group-messages') loadGroupMessages();
   }
 
   async function loadOverview() {
@@ -462,6 +468,83 @@
     }
   }
 
+
+  async function loadGroupMessages() {
+    const limit = Math.min(200, Math.max(1, Number(el.groupMessageLimit.value) || 50));
+    el.groupMessageLimit.value = String(limit);
+    el.groupMessagesBody.innerHTML = loadingRow(7);
+    try {
+      const messages = await request(`/manager/message/group/recent?count=${limit}&offset=0`);
+      renderGroupMessages(Array.isArray(messages) ? messages : []);
+    } catch (error) {
+      el.groupMessagesBody.innerHTML = '';
+      handleApiError(error, '加载群聊消息失败');
+    }
+  }
+
+  function renderGroupMessages(messages) {
+    if (!messages.length) {
+      el.groupMessagesBody.innerHTML = '<tr><td colspan="7" class="empty">暂无群聊消息</td></tr>';
+      return;
+    }
+    el.groupMessagesBody.innerHTML = messages.map((message) => `
+      <tr>
+        <td>${esc(message.id)}</td>
+        <td>${esc(message.group_name)} <span class="muted">#${esc(message.group_id)}</span></td>
+        <td>${esc(message.sender_username)} <span class="muted">#${esc(message.sender_id)}</span></td>
+        <td>${esc(message.message_type)}</td>
+        <td class="cell-preview" title="${esc(message.message_preview)}">${esc(message.message_preview)}</td>
+        <td>${esc(formatTime(message.timestamp))}</td>
+        <td>
+          <div class="cell-actions">
+            <button class="btn btn-sm" type="button" data-action="group-message-detail"
+              data-message-id="${esc(message.id)}">查看</button>
+            <button class="btn btn-danger btn-sm" type="button" data-action="delete-group-message"
+              data-message-id="${esc(message.id)}">删除</button>
+          </div>
+        </td>
+      </tr>`).join('');
+  }
+
+  async function loadGroupMessageDetail(messageId) {
+    el.groupMessageDetail.classList.remove('hidden');
+    el.groupMessageDetail.innerHTML = '<div class="loading">加载中…</div>';
+    try {
+      const message = await request(
+        `/manager/message/group?message_id=${encodeURIComponent(messageId)}`,
+      );
+      el.groupMessageDetail.innerHTML = `
+        <div class="online-head">
+          <h3>群聊消息详情 #${esc(message.id)}</h3>
+          <button class="btn btn-sm" type="button" data-action="close-card" data-target="group-message-detail">关闭</button>
+        </div>
+        <div class="detail-grid">
+          <div><span>群组</span>${esc(message.group_name)} (#${esc(message.group_id)})</div>
+          <div><span>发送者</span>${esc(message.sender_username)} (#${esc(message.sender_id)})</div>
+          <div><span>类型</span>${esc(message.message_type)}</div>
+          <div><span>时间</span>${esc(formatTime(message.timestamp))}</div>
+        </div>
+        <pre class="detail-pre">${esc(message.message)}</pre>`;
+    } catch (error) {
+      el.groupMessageDetail.classList.add('hidden');
+      handleApiError(error, '加载群聊消息详情失败');
+    }
+  }
+
+  async function deleteGroupMessage(messageId) {
+    if (!window.confirm(`确认删除群聊消息 #${messageId}？`)) return;
+    try {
+      await request(`/manager/message/group?message_id=${encodeURIComponent(messageId)}`, {
+        method: 'DELETE',
+      });
+      showToast(`群聊消息 #${messageId} 已删除`, 'success');
+      el.groupMessageDetail.classList.add('hidden');
+      await loadGroupMessages();
+    } catch (error) {
+      handleApiError(error, '删除群聊消息失败');
+    }
+  }
+
   el.loginForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     const rawUserId = el.loginUserid.value.trim();
@@ -507,6 +590,10 @@
     event.preventDefault();
     loadMessages();
   });
+  el.groupMessageFilter.addEventListener('submit', (event) => {
+    event.preventDefault();
+    loadGroupMessages();
+  });
 
   document.addEventListener('click', async (event) => {
     const button = event.target.closest('button[data-action]');
@@ -534,10 +621,17 @@
       case 'delete-message':
         await deleteMessage(Number(button.dataset.messageId));
         break;
+      case 'group-message-detail':
+        await loadGroupMessageDetail(Number(button.dataset.messageId));
+        break;
+      case 'delete-group-message':
+        await deleteGroupMessage(Number(button.dataset.messageId));
+        break;
       case 'close-card': {
         const target = button.dataset.target;
         if (target === 'user-detail') el.userDetail.classList.add('hidden');
         if (target === 'message-detail') el.messageDetail.classList.add('hidden');
+        if (target === 'group-message-detail') el.groupMessageDetail.classList.add('hidden');
         break;
       }
       default:

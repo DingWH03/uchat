@@ -103,6 +103,19 @@ impl ObjectStorage for MinioStorage {
 
         Ok(())
     }
+
+    async fn read(&self, object_path: &str) -> anyhow::Result<Vec<u8>> {
+        let resp = self
+            .client
+            .get_object()
+            .bucket(&self.bucket)
+            .key(object_path)
+            .send()
+            .await
+            .context("failed to read object from MinIO")?;
+        let data = resp.body.collect().await.context("failed to collect object body")?;
+        Ok(data.to_vec())
+    }
 }
 
 impl MinioStorage {

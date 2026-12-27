@@ -1,3 +1,4 @@
+pub mod manage;
 pub mod creat_group;
 pub mod info_group;
 pub mod join_group;

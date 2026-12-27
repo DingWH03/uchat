@@ -1,6 +1,6 @@
 [package]
 name = "uchat_client"
-version = "0.1.0"
+version = "1.0.2"
 edition = "2024"
 
 [lib]

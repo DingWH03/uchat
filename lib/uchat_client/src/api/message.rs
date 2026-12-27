@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use super::ApiClient;
 use uchat_model::{
-    IdMessagePair, SessionMessage,
-    request::{AfterTimestampQuery, MessageRequest},
+    ConversationReadCursor, IdMessagePair, MarkConversationRead, SessionMessage,
+    request::{AfterTimestampQuery, ConversationReadQuery, MessageRequest},
 };
 
 impl ApiClient {
@@ -130,6 +130,66 @@ impl ApiClient {
             .client
             .get(self.url("/message/group/after"))
             .query(&AfterTimestampQuery { timestamp, after_id, limit })
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
+    /// 上传媒体文件并发送媒体消息（multipart: peer_id / is_group / file）。
+    pub async fn send_media(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+        file_name: &str,
+        bytes: Vec<u8>,
+    ) -> anyhow::Result<SessionMessage> {
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name(file_name.to_string())
+            .mime_str("application/octet-stream")?;
+        let form = reqwest::multipart::Form::new()
+            .text("peer_id", peer_id.to_string())
+            .text("is_group", if is_group { "true" } else { "false" })
+            .part("file", part);
+        let resp = self
+            .client
+            .post(self.url("/message/media"))
+            .multipart(form)
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
+    pub async fn mark_conversation_read(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+        message_id: u64,
+        timestamp: i64,
+    ) -> anyhow::Result<()> {
+        let body = MarkConversationRead {
+            peer_id,
+            is_group,
+            message_id,
+            timestamp,
+        };
+        let resp = self
+            .client
+            .post(self.url("/message/read"))
+            .json(&body)
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
+    }
+
+    pub async fn get_conversation_read(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+    ) -> anyhow::Result<Option<ConversationReadCursor>> {
+        let resp = self
+            .client
+            .get(self.url("/message/read"))
+            .query(&ConversationReadQuery { peer_id, is_group })
             .send()
             .await?;
         self.handle_response(resp).await

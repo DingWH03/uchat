@@ -180,6 +180,29 @@ impl FromStr for MessageType {
     }
 }
 
+impl MessageType {
+    pub fn to_u8(self) -> u8 {
+        match self {
+            MessageType::Text => 0,
+            MessageType::Image => 1,
+            MessageType::File => 2,
+            MessageType::Video => 3,
+            MessageType::Audio => 4,
+        }
+    }
+
+    pub fn from_u8(value: u8) -> Option<Self> {
+        match value {
+            0 => Some(MessageType::Text),
+            1 => Some(MessageType::Image),
+            2 => Some(MessageType::File),
+            3 => Some(MessageType::Video),
+            4 => Some(MessageType::Audio),
+            _ => None,
+        }
+    }
+}
+
 impl fmt::Display for MessageType {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let s = match self {
@@ -218,4 +241,78 @@ pub struct UserStatus {
 pub struct IdMessagePair {
     pub id: u32,
     pub message: SessionMessage,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct FriendRequestInfo {
+    pub from_user_id: UserId,
+    pub username: String,
+    pub avatar_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct GroupMemberInfo {
+    pub user_id: UserId,
+    pub username: String,
+    pub avatar_url: String,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct GroupRoleUpdate {
+    pub group_id: GroupId,
+    pub user_id: UserId,
+    pub role: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct GroupMemberRemoval {
+    pub group_id: GroupId,
+    pub user_id: UserId,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct GroupNameUpdate {
+    pub group_id: GroupId,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct MarkConversationRead {
+    pub peer_id: u32,
+    pub is_group: bool,
+    pub message_id: MessageId,
+    pub timestamp: Timestamp,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ConversationReadCursor {
+    pub peer_id: u32,
+    pub is_group: bool,
+    pub last_read_message_id: MessageId,
+    pub last_read_timestamp: Timestamp,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PreviewGroupMessage {
+    pub id: MessageId,
+    pub group_id: GroupId,
+    pub group_name: String,
+    pub sender_id: UserId,
+    pub sender_username: String,
+    pub message_type: MessageType,
+    pub message_preview: String,
+    pub timestamp: Timestamp,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct FullGroupMessage {
+    pub id: MessageId,
+    pub group_id: GroupId,
+    pub group_name: String,
+    pub sender_id: UserId,
+    pub sender_username: String,
+    pub message_type: MessageType,
+    pub message: String,
+    pub timestamp: Timestamp,
 }

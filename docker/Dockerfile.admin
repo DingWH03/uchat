@@ -1,0 +1,17 @@
+FROM rust:1.85-bookworm AS builder
+WORKDIR /app
+COPY Cargo.toml Cargo.lock ./
+COPY crate ./crate
+COPY lib ./lib
+COPY bin ./bin
+COPY admin ./admin
+RUN cargo build --release -p uchat-admin
+
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /app/target/release/uchat-admin /usr/local/bin/uchat-admin
+ENV UCHAT_ADMIN_LISTEN=127.0.0.1:25600 \
+    UCHAT_ADMIN_UPSTREAM=http://127.0.0.1:25598 \
+    RUST_LOG=info
+EXPOSE 25600
+ENTRYPOINT ["uchat-admin"]

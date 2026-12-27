@@ -83,6 +83,9 @@ async fn live_private_group_ws_events_and_cursor() {
     c2.login(id2, password).await.unwrap();
 
     c1.api.add_friend(id2).await.unwrap();
+    let requests = c2.api.list_friend_requests().await.unwrap();
+    assert!(requests.iter().any(|r| r.from_user_id == id1));
+    c2.api.accept_friend_request(id1).await.unwrap();
     c1.refresh_contacts().await.unwrap();
     c2.refresh_contacts().await.unwrap();
     let group_id = c1
@@ -139,6 +142,56 @@ async fn live_private_group_ws_events_and_cursor() {
     .await;
     let local_group = c2.query_local_messages(group_id, true, None, None, 10).await.unwrap();
     assert!(local_group.iter().any(|m| m.message == "hello group"));
+
+    // 媒体消息：REST 上传 + 广播到接收端，包含 message_type 并落库
+    let png_bytes = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3];
+    let media_msg = c1
+        .api
+        .send_media(id2, false, "test.png", png_bytes)
+        .await
+        .unwrap();
+    assert_eq!(media_msg.message_type, uchat_model::MessageType::Image);
+    wait_for_event(&mut events2, |event| {
+        matches!(
+            event,
+            ClientEvent::NewMessage {
+                peer_id,
+                is_group: false,
+                message,
+            } if *peer_id == id1
+                && message.message_type == uchat_model::MessageType::Image
+                && message.message_id == media_msg.message_id
+        )
+    })
+    .await;
+    let local_media = c2
+        .query_local_messages(id1, false, None, None, 20)
+        .await
+        .unwrap();
+    assert!(local_media.iter().any(|m| {
+        m.message_id == media_msg.message_id && m.message_type == uchat_model::MessageType::Image
+    }));
+
+    // 打开会话时上报服务端已读游标
+    let _ = c2.open_conversation(id1, false).await.unwrap();
+    let read_cursor = c2
+        .api
+        .get_conversation_read(id1, false)
+        .await
+        .unwrap()
+        .expect("应存在已读游标");
+    assert!(read_cursor.last_read_message_id >= media_msg.message_id);
+
+    // 群管理：改名、角色、踢人权限
+    c1.api.update_group_name(group_id, "renamed_group").await.unwrap();
+    assert!(c2.api.update_group_name(group_id, "hack").await.is_err());
+    c1.api.set_group_role(group_id, id2, "admin").await.unwrap();
+    c2.api.update_group_name(group_id, "renamed_by_admin").await.unwrap();
+    let members = c1.api.get_group_members_detail(group_id).await.unwrap();
+    assert!(members.iter().any(|m| m.user_id == id1 && m.role == "owner"));
+    assert!(members.iter().any(|m| m.user_id == id2 && m.role == "admin"));
+    c1.api.remove_group_member(group_id, id2).await.unwrap();
+    assert!(c2.api.get_group_messages(group_id, 0).await.is_err());
 
     // HTTP 增量接口 keyset：同一时间戳下 after_id 可区分已读边界
     let pairs = c1

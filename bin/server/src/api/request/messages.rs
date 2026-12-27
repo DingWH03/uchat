@@ -266,4 +266,47 @@ impl Request {
             }
         }
     }
+
+    /// 标记会话已读位置（服务端单调保存，用于多设备未读/已读同步）。
+    pub async fn mark_conversation_read(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+        message_id: u64,
+        timestamp: i64,
+    ) -> RequestResponse<()> {
+        if is_group && !self.is_group_member(peer_id, user_id).await {
+            return RequestResponse::forbidden();
+        }
+        match self
+            .db
+            .mark_conversation_read(user_id, peer_id, is_group, message_id, timestamp)
+            .await
+        {
+            Ok(()) => RequestResponse::ok("已标记已读", ()),
+            Err(e) => {
+                error!("保存已读游标失败: {}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
+    }
+
+    pub async fn get_conversation_read(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+    ) -> RequestResponse<Option<uchat_model::ConversationReadCursor>> {
+        if is_group && !self.is_group_member(peer_id, user_id).await {
+            return RequestResponse::forbidden();
+        }
+        match self.db.get_conversation_read(user_id, peer_id, is_group).await {
+            Ok(cursor) => RequestResponse::ok("获取成功", cursor),
+            Err(e) => {
+                error!("查询已读游标失败: {}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
+    }
 }

@@ -43,7 +43,8 @@
       <nav class="tabs" aria-label="管理功能">
         <button class="tab active" type="button" data-tab="overview">概览</button>
         <button class="tab" type="button" data-tab="users">用户管理</button>
-        <button class="tab" type="button" data-tab="messages">聊天记录</button>
+        <button class="tab" type="button" data-tab="messages">私聊记录</button>
+        <button class="tab" type="button" data-tab="group-messages">群聊记录</button>
       </nav>
 
       <section id="tab-overview" class="tab-panel">
@@ -130,6 +131,36 @@
           </table>
         </div>
         <div id="message-detail" class="card detail-card hidden"></div>
+      </section>
+
+      <section id="tab-group-messages" class="tab-panel hidden">
+        <div class="panel-head">
+          <div>
+            <h2>群聊消息管理</h2>
+            <p class="muted">查看服务器近期群聊消息，支持查看详情与删除。</p>
+          </div>
+          <form id="group-message-filter" class="toolbar">
+            <input id="group-message-limit" type="number" min="1" max="200" value="50" aria-label="条数">
+            <button class="btn btn-primary" type="submit">查询</button>
+          </form>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>消息 ID</th>
+                <th>群组</th>
+                <th>发送者</th>
+                <th>类型</th>
+                <th>预览</th>
+                <th>时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="group-messages-body"></tbody>
+          </table>
+        </div>
+        <div id="group-message-detail" class="card detail-card hidden"></div>
       </section>
     </section>
   </main>

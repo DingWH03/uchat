@@ -34,6 +34,22 @@ pub enum ServerMessage {
         message: String,
         timestamp: Timestamp, // 毫秒级 Unix 时间戳
     },
+    MediaMessage {
+        message_id: MessageId,
+        sender: UserId,
+        receiver: UserId,
+        message_type: crate::MessageType,
+        message: String,
+        timestamp: Timestamp,
+    },
+    GroupMediaMessage {
+        message_id: MessageId,
+        sender: UserId,
+        group_id: UserId,
+        message_type: crate::MessageType,
+        message: String,
+        timestamp: Timestamp,
+    },
     Event(PublicEvent),
 }
 
@@ -122,6 +138,8 @@ impl ServerMessage {
             ServerMessage::SendMessage { .. } => 0,
             ServerMessage::SendGroupMessage { .. } => 1,
             ServerMessage::Event(_) => 2,
+            ServerMessage::MediaMessage { .. } => 3,
+            ServerMessage::GroupMediaMessage { .. } => 4,
         }
     }
 
@@ -141,6 +159,26 @@ impl ServerMessage {
                 out.write_u32::<BigEndian>(*sender).unwrap();
                 out.write_u32::<BigEndian>(*group_id).unwrap();
                 out.write_i64::<BigEndian>(*timestamp).unwrap();
+                let m = message.as_bytes();
+                out.write_u32::<BigEndian>(m.len() as u32).unwrap();
+                out.extend_from_slice(m);
+            }
+            ServerMessage::MediaMessage { message_id, sender, receiver, message_type, message, timestamp } => {
+                out.write_u64::<BigEndian>(*message_id).unwrap();
+                out.write_u32::<BigEndian>(*sender).unwrap();
+                out.write_u32::<BigEndian>(*receiver).unwrap();
+                out.write_i64::<BigEndian>(*timestamp).unwrap();
+                out.write_u8(message_type.to_u8()).unwrap();
+                let m = message.as_bytes();
+                out.write_u32::<BigEndian>(m.len() as u32).unwrap();
+                out.extend_from_slice(m);
+            }
+            ServerMessage::GroupMediaMessage { message_id, sender, group_id, message_type, message, timestamp } => {
+                out.write_u64::<BigEndian>(*message_id).unwrap();
+                out.write_u32::<BigEndian>(*sender).unwrap();
+                out.write_u32::<BigEndian>(*group_id).unwrap();
+                out.write_i64::<BigEndian>(*timestamp).unwrap();
+                out.write_u8(message_type.to_u8()).unwrap();
                 let m = message.as_bytes();
                 out.write_u32::<BigEndian>(m.len() as u32).unwrap();
                 out.extend_from_slice(m);
@@ -185,6 +223,43 @@ impl ServerMessage {
                 ensure_consumed(&c)?;
                 let message = String::from_utf8(buf)?;
                 Ok(ServerMessage::SendGroupMessage { message_id, sender, group_id, message, timestamp })
+            }
+            3 | 4 => {
+                let message_id = c.read_u64::<BigEndian>()?;
+                let sender = c.read_u32::<BigEndian>()?;
+                let target = c.read_u32::<BigEndian>()?;
+                let timestamp = c.read_i64::<BigEndian>()?;
+                let type_code = c.read_u8()?;
+                let message_type = crate::MessageType::from_u8(type_code)
+                    .ok_or(FrameError::InvalidKind(type_code))?;
+                let len = c.read_u32::<BigEndian>()? as usize;
+                if len > MAX_MESSAGE_BYTES {
+                    return Err(FrameError::PayloadTooLarge(len));
+                }
+                ensure_remaining(&c, len)?;
+                let mut buf = vec![0u8; len];
+                c.read_exact(&mut buf)?;
+                ensure_consumed(&c)?;
+                let message = String::from_utf8(buf)?;
+                if kind == 3 {
+                    Ok(ServerMessage::MediaMessage {
+                        message_id,
+                        sender,
+                        receiver: target,
+                        message_type,
+                        message,
+                        timestamp,
+                    })
+                } else {
+                    Ok(ServerMessage::GroupMediaMessage {
+                        message_id,
+                        sender,
+                        group_id: target,
+                        message_type,
+                        message,
+                        timestamp,
+                    })
+                }
             }
             2 => {
                 // 剩余 payload 全部属于 PublicEvent

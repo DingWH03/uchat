@@ -177,4 +177,80 @@ impl ManagerDB for PgSqlDB {
             None => Err(DBError::NotFound),
         }
     }
+
+    async fn get_recent_group_messages(
+        &self,
+        count: u32,
+        offset: u32,
+    ) -> Result<Vec<uchat_model::PreviewGroupMessage>, DBError> {
+        let rows = sqlx::query(
+            "SELECT m.id, m.group_id, g.name, m.sender_id, s.username,
+                    m.message_type::text, LEFT(m.message, 100), m.timestamp
+             FROM ugroup_messages m
+             JOIN ugroups g ON m.group_id = g.id
+             JOIN users s ON m.sender_id = s.id
+             ORDER BY m.timestamp DESC LIMIT $1 OFFSET $2",
+        )
+        .bind(count as i64)
+        .bind(offset as i64)
+        .fetch_all(&self.pool)
+        .await?;
+        use sqlx::Row;
+        Ok(rows
+            .into_iter()
+            .map(|r| uchat_model::PreviewGroupMessage {
+                id: r.get::<i64, _>(0) as u64,
+                group_id: r.get::<i32, _>(1) as u32,
+                group_name: r.get::<String, _>(2),
+                sender_id: r.get::<i32, _>(3) as u32,
+                sender_username: r.get::<String, _>(4),
+                message_type: r
+                    .get::<String, _>(5)
+                    .parse()
+                    .unwrap_or(MessageType::Text),
+                message_preview: r.get::<String, _>(6),
+                timestamp: r.get::<i64, _>(7),
+            })
+            .collect())
+    }
+    async fn get_group_message(
+        &self,
+        message_id: u64,
+    ) -> Result<uchat_model::FullGroupMessage, DBError> {
+        let row = sqlx::query(
+            "SELECT m.id, m.group_id, g.name, m.sender_id, s.username,
+                    m.message_type::text, m.message, m.timestamp
+             FROM ugroup_messages m
+             JOIN ugroups g ON m.group_id = g.id
+             JOIN users s ON m.sender_id = s.id
+             WHERE m.id = $1",
+        )
+        .bind(message_id as i64)
+        .fetch_optional(&self.pool)
+        .await?;
+        use sqlx::Row;
+        match row {
+            Some(r) => Ok(uchat_model::FullGroupMessage {
+                id: r.get::<i64, _>(0) as u64,
+                group_id: r.get::<i32, _>(1) as u32,
+                group_name: r.get::<String, _>(2),
+                sender_id: r.get::<i32, _>(3) as u32,
+                sender_username: r.get::<String, _>(4),
+                message_type: r
+                    .get::<String, _>(5)
+                    .parse()
+                    .unwrap_or(MessageType::Text),
+                message: r.get::<String, _>(6),
+                timestamp: r.get::<i64, _>(7),
+            }),
+            None => Err(DBError::NotFound),
+        }
+    }
+    async fn delete_group_message(&self, message_id: u64) -> Result<u64, DBError> {
+        let result = sqlx::query("DELETE FROM ugroup_messages WHERE id = $1")
+            .bind(message_id as i64)
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected())
+    }
 }

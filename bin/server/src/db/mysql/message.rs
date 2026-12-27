@@ -5,6 +5,7 @@ use async_trait::async_trait;
 use chrono::Utc;
 use std::collections::HashMap;
 use uchat_model::{IdMessagePair, MessageType, SessionMessage};
+use sqlx::Row;
 
 #[derive(sqlx::FromRow)]
 struct MySqlMessageRow {
@@ -68,17 +69,17 @@ impl MessageDB for MysqlDB {
     ) -> Result<(i64, u64), DBError> {
         let now_ts = Utc::now().timestamp_millis(); // 毫秒级时间戳
 
-        let result = sqlx::query!(
+        let result = sqlx::query(
             r#"
         INSERT INTO messages (sender_id, receiver_id, message_type, message, timestamp)
         VALUES (?, ?, ?, ?, ?)
         "#,
-            sender,
-            receiver,
-            message_type as MessageType,
-            message,
-            now_ts
         )
+        .bind(sender)
+        .bind(receiver)
+        .bind(message_type.to_string())
+        .bind(message)
+        .bind(now_ts)
         .execute(&self.pool)
         .await?;
 
@@ -92,20 +93,22 @@ impl MessageDB for MysqlDB {
         &self,
         group_id: u32,
         sender: u32,
+        message_type: MessageType,
         message: &str,
     ) -> Result<(i64, u64), DBError> {
         let timestamp = Utc::now().timestamp_millis(); // 毫秒级时间戳
 
-        let result = sqlx::query!(
+        let result = sqlx::query(
             r#"
-        INSERT INTO ugroup_messages (group_id, sender_id, message, timestamp)
-        VALUES (?, ?, ?, ?)
+        INSERT INTO ugroup_messages (group_id, sender_id, message_type, message, timestamp)
+        VALUES (?, ?, ?, ?, ?)
         "#,
-            group_id,
-            sender,
-            message,
-            timestamp
         )
+        .bind(group_id)
+        .bind(sender)
+        .bind(message_type.to_string())
+        .bind(message)
+        .bind(timestamp)
         .execute(&self.pool)
         .await?;
 
@@ -126,36 +129,25 @@ impl MessageDB for MysqlDB {
         // 计算要偏移的数量
         let offset_rows = offset * limit;
 
-        // 不再使用 DATE_FORMAT，而是直接查询原始 timestamp 列
-        let messages = sqlx::query_as!(
-            SessionMessage,
+        let rows = sqlx::query_as::<_, MySqlMessageRow>(
             r#"
-            SELECT
-                id as `message_id!`,
-                sender_id AS `sender_id!`,
-                `timestamp`,
-                message_type as `message_type: MessageType`,
-                message AS `message!`
+            SELECT id, sender_id, `timestamp`, message_type, message
             FROM messages
-            WHERE
-                (sender_id = ? AND receiver_id = ?)
-                OR
-                (sender_id = ? AND receiver_id = ?)
+            WHERE (sender_id = ? AND receiver_id = ?)
+               OR (sender_id = ? AND receiver_id = ?)
             ORDER BY `timestamp` ASC
-            LIMIT ?
-            OFFSET ?
+            LIMIT ? OFFSET ?
             "#,
-            sender,
-            receiver,
-            receiver,
-            sender,
-            limit,
-            offset_rows
         )
+        .bind(sender)
+        .bind(receiver)
+        .bind(receiver)
+        .bind(sender)
+        .bind(limit)
+        .bind(offset_rows)
         .fetch_all(&self.pool)
         .await?;
-
-        Ok(messages)
+        Ok(rows.into_iter().map(MySqlMessageRow::into_session).collect())
     }
 
     /// 获取群聊聊天记录
@@ -169,46 +161,30 @@ impl MessageDB for MysqlDB {
         let limit = 30;
         let offset_rows = offset * limit;
 
-        // 使用 query_as! 时，需要把表里的 `timestamp` 原样返回
-        let messages = sqlx::query_as!(
-            SessionMessage,
+        let rows = sqlx::query_as::<_, MySqlMessageRow>(
             r#"
-            SELECT
-                id as `message_id!`,
-                sender_id as `sender_id!`,
-                `timestamp`,
-                message_type as `message_type: MessageType`,
-                message     as `message!`
+            SELECT id, sender_id, `timestamp`, message_type, message
             FROM ugroup_messages
             WHERE group_id = ?
             ORDER BY `timestamp` ASC
-            LIMIT ?
-            OFFSET ?
+            LIMIT ? OFFSET ?
             "#,
-            group_id,
-            limit,
-            offset_rows
         )
+        .bind(group_id)
+        .bind(limit)
+        .bind(offset_rows)
         .fetch_all(&self.pool)
         .await?;
-        // 这里 messages 就已经是 Vec<Message>，无需再手动解析
-        Ok(messages)
+        Ok(rows.into_iter().map(MySqlMessageRow::into_session).collect())
     }
     /// 获取某群聊最新一条消息时间戳
     async fn get_latest_timestamp_of_group(&self, group_id: u32) -> Result<Option<i64>, DBError> {
-        let ts: Option<i64> = sqlx::query_scalar!(
-            r#"
-            SELECT `timestamp`
-            FROM ugroup_messages
-            WHERE group_id = ?
-            ORDER BY `timestamp` DESC
-            LIMIT 1
-            "#,
-            group_id
+        let ts: Option<i64> = sqlx::query_scalar(
+            "SELECT `timestamp` FROM ugroup_messages WHERE group_id = ? ORDER BY `timestamp` DESC LIMIT 1",
         )
+        .bind(group_id)
         .fetch_optional(&self.pool)
         .await?;
-
         Ok(ts)
     }
 
@@ -217,44 +193,37 @@ impl MessageDB for MysqlDB {
         &self,
         user_id: u32,
     ) -> Result<HashMap<u32, i64>, DBError> {
-        let result = sqlx::query!(
-            r#"
-            SELECT
-                m.group_id,
-                MAX(m.`timestamp`) as `timestamp`
-            FROM ugroup_messages m
-            JOIN group_members um ON um.group_id = m.group_id
-            WHERE um.user_id = ?
-            GROUP BY m.group_id
-            "#,
-            user_id
+        let rows = sqlx::query(
+            "SELECT m.group_id, MAX(m.`timestamp`) FROM ugroup_messages m
+             JOIN group_members um ON um.group_id = m.group_id
+             WHERE um.user_id = ? GROUP BY m.group_id",
         )
+        .bind(user_id)
         .fetch_all(&self.pool)
         .await?;
-
-        Ok(result
-            .into_iter()
-            .filter_map(|row| row.timestamp.map(|ts| (row.group_id, ts)))
-            .collect())
+        let mut result = HashMap::new();
+        for row in rows {
+            let group_id: u32 = row.get(0);
+            let ts: Option<i64> = row.get(1);
+            if let Some(ts) = ts {
+                result.insert(group_id, ts);
+            }
+        }
+        Ok(result)
     }
     /// 当前用户所有群聊中最新的一条消息的时间戳（全局最大）
     async fn get_latest_timestamp_of_all_group_messages(
         &self,
         user_id: u32,
     ) -> Result<Option<i64>, DBError> {
-        let ts = sqlx::query_scalar!(
-            r#"
-            SELECT MAX(m.`timestamp`)
-            FROM ugroup_messages m
-            JOIN group_members gm ON m.group_id = gm.group_id
-            WHERE gm.user_id = ?
-            "#,
-            user_id
+        let ts: Option<i64> = sqlx::query_scalar(
+            "SELECT MAX(m.`timestamp`) FROM ugroup_messages m
+             JOIN group_members gm ON m.group_id = gm.group_id
+             WHERE gm.user_id = ?",
         )
-        .fetch_optional(&self.pool)
-        .await?
-        .flatten();
-
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(ts)
     }
     /// 某个群某时间之后的消息
@@ -368,22 +337,17 @@ impl MessageDB for MysqlDB {
         user1_id: u32,
         user2_id: u32,
     ) -> Result<Option<i64>, DBError> {
-        let ts = sqlx::query_scalar!(
-            r#"
-        SELECT MAX(`timestamp`)
-        FROM messages
-        WHERE (sender_id = ? AND receiver_id = ?)
-           OR (sender_id = ? AND receiver_id = ?)
-        "#,
-            user1_id,
-            user2_id,
-            user2_id,
-            user1_id
+        let ts: Option<i64> = sqlx::query_scalar(
+            "SELECT MAX(`timestamp`) FROM messages
+             WHERE (sender_id = ? AND receiver_id = ?)
+                OR (sender_id = ? AND receiver_id = ?)",
         )
-        .fetch_optional(&self.pool)
-        .await?
-        .flatten();
-
+        .bind(user1_id)
+        .bind(user2_id)
+        .bind(user2_id)
+        .bind(user1_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(ts)
     }
     /// 获取当前用户所有私聊会话的最后时间戳（按对方用户 ID 映射）
@@ -391,48 +355,39 @@ impl MessageDB for MysqlDB {
         &self,
         user_id: u32,
     ) -> Result<HashMap<u32, i64>, DBError> {
-        let rows = sqlx::query!(
-            r#"
-        SELECT
-            CASE
-                WHEN sender_id = ? THEN receiver_id
-                ELSE sender_id
-            END as peer_id,
-            MAX(`timestamp`) as `timestamp`
-        FROM messages
-        WHERE sender_id = ? OR receiver_id = ?
-        GROUP BY peer_id
-        "#,
-            user_id,
-            user_id,
-            user_id
+        let rows = sqlx::query(
+            "SELECT CASE WHEN sender_id = ? THEN receiver_id ELSE sender_id END AS peer_id,
+                    MAX(`timestamp`)
+             FROM messages WHERE sender_id = ? OR receiver_id = ?
+             GROUP BY peer_id",
         )
+        .bind(user_id)
+        .bind(user_id)
+        .bind(user_id)
         .fetch_all(&self.pool)
         .await?;
-
-        Ok(rows
-            .into_iter()
-            .filter_map(|row| row.timestamp.map(|ts| (row.peer_id, ts)))
-            .collect())
+        let mut result = HashMap::new();
+        for row in rows {
+            let peer_id: u32 = row.get(0);
+            let ts: Option<i64> = row.get(1);
+            if let Some(ts) = ts {
+                result.insert(peer_id, ts);
+            }
+        }
+        Ok(result)
     }
     /// 获取当前用户所有私聊中最新的一条消息时间戳（全局最大）
     async fn get_latest_timestamp_of_all_private_messages(
         &self,
         user_id: u32,
     ) -> Result<Option<i64>, DBError> {
-        let ts = sqlx::query_scalar!(
-            r#"
-        SELECT MAX(`timestamp`) as `timestamp`
-        FROM messages
-        WHERE sender_id = ? OR receiver_id = ?
-        "#,
-            user_id,
-            user_id
+        let ts: Option<i64> = sqlx::query_scalar(
+            "SELECT MAX(`timestamp`) FROM messages WHERE sender_id = ? OR receiver_id = ?",
         )
-        .fetch_optional(&self.pool)
-        .await?
-        .flatten();
-
+        .bind(user_id)
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await?;
         Ok(ts)
     }
     /// 获取与某个用户某时间之后的聊天记录（时间递增）
@@ -554,5 +509,55 @@ impl MessageDB for MysqlDB {
         };
 
         Ok(rows.into_iter().map(MySqlPeerMessageRow::into_pair).collect())
+    }
+
+    async fn mark_conversation_read(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+        message_id: u64,
+        timestamp: i64,
+    ) -> Result<(), DBError> {
+        sqlx::query(
+            "INSERT INTO conversation_read_cursors
+                (user_id, peer_id, is_group, last_read_message_id, last_read_timestamp)
+             VALUES (?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                last_read_message_id = GREATEST(last_read_message_id, VALUES(last_read_message_id)),
+                last_read_timestamp = GREATEST(last_read_timestamp, VALUES(last_read_timestamp)),
+                updated_at = CURRENT_TIMESTAMP",
+        )
+        .bind(user_id)
+        .bind(peer_id)
+        .bind(is_group)
+        .bind(message_id)
+        .bind(timestamp)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+    async fn get_conversation_read(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+    ) -> Result<Option<uchat_model::ConversationReadCursor>, DBError> {
+        let row = sqlx::query(
+            "SELECT peer_id, is_group, last_read_message_id, last_read_timestamp
+             FROM conversation_read_cursors
+             WHERE user_id = ? AND peer_id = ? AND is_group = ?",
+        )
+        .bind(user_id)
+        .bind(peer_id)
+        .bind(is_group)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| uchat_model::ConversationReadCursor {
+            peer_id: r.get::<u32, _>(0),
+            is_group: r.get::<bool, _>(1),
+            last_read_message_id: r.get::<u64, _>(2),
+            last_read_timestamp: r.get::<i64, _>(3),
+        }))
     }
 }

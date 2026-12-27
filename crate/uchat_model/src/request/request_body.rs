@@ -79,3 +79,9 @@ fn default_after_limit() -> u32 {
 pub fn clamp_after_limit(limit: u32) -> u32 {
     limit.clamp(1, MAX_AFTER_LIMIT)
 }
+
+#[derive(Debug, Serialize, Deserialize, IntoParams)]
+pub struct ConversationReadQuery {
+    pub peer_id: u32,
+    pub is_group: bool,
+}

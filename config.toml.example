@@ -37,5 +37,7 @@ bucket = "uchat"
 base_url = "http://public-access-url:9000"
 
 [local]
-# 本地存储目录预留项（当前 MinIO 为默认对象存储后端）
+# 设为 true 时使用本地文件存储（开发/单机部署），否则使用 MinIO/S3
+enabled = false
+# 本地存储目录；base_url 复用 [minio].base_url（例如 http://127.0.0.1:25597/files）
 storage_dir = "./data"

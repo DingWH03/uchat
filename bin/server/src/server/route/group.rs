@@ -12,7 +12,8 @@ pub fn router() -> Router {
         )
         .route(
             "/info",
-            get(handler::request::group::info_group::handle_info_group),
+            get(handler::request::group::info_group::handle_info_group)
+                .patch(handler::request::group::manage::handle_update_group_name),
         )
         .route(
             "/new",
@@ -29,5 +30,17 @@ pub fn router() -> Router {
         .route(
             "/members",
             get(handler::request::group::members_group::handle_members_group),
+        )
+        .route(
+            "/members/detail",
+            get(handler::request::group::manage::handle_group_members_detail),
+        )
+        .route(
+            "/member/remove",
+            post(handler::request::group::manage::handle_remove_group_member),
+        )
+        .route(
+            "/role",
+            post(handler::request::group::manage::handle_set_group_role),
         )
 }

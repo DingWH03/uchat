@@ -91,21 +91,21 @@ impl GroupDB for PgSqlDB {
         group_name: &str,
         members: Vec<u32>,
     ) -> Result<u32, DBError> {
-        let rec = sqlx::query!(
+        let rec: (i32,) = sqlx::query_as(
             "INSERT INTO ugroups (name, creator_id) VALUES ($1, $2) RETURNING id",
-            group_name,
-            user_id as i32
         )
+        .bind(group_name)
+        .bind(user_id as i32)
         .fetch_one(&self.pool)
         .await?;
 
-        let group_id = rec.id as u32;
+        let group_id = rec.0 as u32;
 
-        sqlx::query!(
-            "INSERT INTO group_members (group_id, user_id) VALUES ($1, $2)",
-            group_id as i32,
-            user_id as i32
+        sqlx::query(
+            "INSERT INTO group_members (group_id, user_id, role) VALUES ($1, $2, 'owner')",
         )
+        .bind(group_id as i32)
+        .bind(user_id as i32)
         .execute(&self.pool)
         .await?;
 
@@ -149,6 +149,72 @@ impl GroupDB for PgSqlDB {
         .execute(&self.pool)
         .await?;
 
+        Ok(())
+    }
+
+    async fn get_group_member_role(&self, group_id: u32, user_id: u32) -> Result<Option<String>, DBError> {
+        let role: Option<String> = sqlx::query_scalar(
+            "SELECT role FROM group_members WHERE group_id = $1 AND user_id = $2",
+        )
+        .bind(group_id as i32)
+        .bind(user_id as i32)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(role)
+    }
+    async fn get_group_members_with_roles(&self, group_id: u32) -> Result<Vec<uchat_model::GroupMemberInfo>, DBError> {
+        let rows = sqlx::query(
+            "SELECT gm.user_id, u.username, COALESCE(u.avatar_url, '') AS avatar_url, gm.role
+             FROM group_members gm JOIN users u ON u.id = gm.user_id
+             WHERE gm.group_id = $1 ORDER BY gm.joined_at, gm.user_id",
+        )
+        .bind(group_id as i32)
+        .fetch_all(&self.pool)
+        .await?;
+        use sqlx::Row;
+        Ok(rows
+            .into_iter()
+            .map(|r| uchat_model::GroupMemberInfo {
+                user_id: r.get::<i32, _>(0) as u32,
+                username: r.get::<String, _>(1),
+                avatar_url: r.get::<String, _>(2),
+                role: r.get::<String, _>(3),
+            })
+            .collect())
+    }
+    async fn update_group_name(&self, group_id: u32, title: &str) -> Result<(), DBError> {
+        let result = sqlx::query("UPDATE ugroups SET name = $1 WHERE id = $2")
+            .bind(title)
+            .bind(group_id as i32)
+            .execute(&self.pool)
+            .await?;
+        if result.rows_affected() == 0 {
+            return Err(DBError::NotFound);
+        }
+        sqlx::query(
+            "UPDATE users SET groups_updated_at = NOW()
+             WHERE id IN (SELECT user_id FROM group_members WHERE group_id = $1)",
+        )
+        .bind(group_id as i32)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+    async fn remove_group_member(&self, group_id: u32, user_id: u32) -> Result<(), DBError> {
+        sqlx::query("DELETE FROM group_members WHERE group_id = $1 AND user_id = $2 AND role != 'owner'")
+            .bind(group_id as i32)
+            .bind(user_id as i32)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+    async fn set_group_member_role(&self, group_id: u32, user_id: u32, role: &str) -> Result<(), DBError> {
+        sqlx::query("UPDATE group_members SET role = $1 WHERE group_id = $2 AND user_id = $3")
+            .bind(role)
+            .bind(group_id as i32)
+            .bind(user_id as i32)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 }

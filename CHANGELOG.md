@@ -12,6 +12,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Features (2026-12-27)
+- 好友请求/同意/拒绝/删除流程；群成员角色（owner/admin/member）、群改名、移出成员与群主自动转让。
+- 媒体消息：`POST /message/media` 上传并发送图片/文件/视频/音频，WebSocket `ServerMessage` 新增媒体私聊/群聊帧，客户端落库并按 `message_type` 分发。
+- 服务端已读游标表与 `/message/read` 查询/写入接口，客户端打开会话时上报已读；SQLite 存储与群成员名、媒体展示、发送失败回滚。
+- Flutter：启动自动登录、好友申请与资料/删除好友、创建群成员多选、群管理、头像上传、媒体发送/展示、连接状态横幅、默认端口改为 25597。
+- 管理面板：统一管理员鉴权中间件与审计日志；新增群聊消息查看/详情/删除 API 与页面。
+- 运维：主服务 `/healthz`、`/readyz`、请求 ID/耗时日志、优雅关闭；本地对象存储后端与 `/files/{path}`；内存 SessionManager 过期清理；新增 Dockerfile 与管理服务部署说明。
+
+### Data / Build (2026-12-27)
+- 启动自动版本化数据库迁移（PostgreSQL/MySQL v1 基线 + v2 社交/媒体/已读 schema），旧 PostgreSQL 库升级实测通过。
+- MySQL 数据层全部改为运行时 SQL，离线编译检查通过（实库运行验证待补）。
+- 引入根 `VERSION` 单一版本来源（1.0.2）、`tools/check_version.py` 与 GitHub Actions CI。
+
 ### Events / Realtime (2026-12-27)
 - 事件协议增加 `actor_user_id`，客户端可消费好友上下线并发出 `OnlineStatusChanged`。
 - 服务端事件广播扩展到好友与同群成员，并通过 `redis.events` Pub/Sub 支持跨实例投递（消息广播同样走总线）。

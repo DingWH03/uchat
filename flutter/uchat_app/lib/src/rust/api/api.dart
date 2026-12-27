@@ -3,6 +3,8 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
+import 'dart:typed_data';
+
 import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -112,6 +114,63 @@ Future<String?> getLocalAvatarPath({required int userId}) =>
 
 Stream<ClientEventDto> registerEventListener() =>
     RustLib.instance.api.crateApiRegisterEventListener();
+
+
+Future<String> uploadAvatar({
+  required String fileName,
+  required Uint8List data,
+}) => RustLib.instance.api.crateApiUploadAvatar(fileName: fileName, data: data);
+
+Future<String> sendMediaMessage({
+  required int peerId,
+  required bool isGroup,
+  required String fileName,
+  required Uint8List data,
+}) => RustLib.instance.api.crateApiSendMediaMessage(
+  peerId: peerId,
+  isGroup: isGroup,
+  fileName: fileName,
+  data: data,
+);
+
+Future<String> getFriendRequestsJson() =>
+    RustLib.instance.api.crateApiGetFriendRequestsJson();
+
+Future<void> acceptFriendRequest({required int fromUserId}) =>
+    RustLib.instance.api.crateApiAcceptFriendRequest(fromUserId: fromUserId);
+
+Future<void> rejectFriendRequest({required int fromUserId}) =>
+    RustLib.instance.api.crateApiRejectFriendRequest(fromUserId: fromUserId);
+
+Future<void> removeFriend({required int friendId}) =>
+    RustLib.instance.api.crateApiRemoveFriend(friendId: friendId);
+
+Future<String> getFriendInfoJson({required int userId}) =>
+    RustLib.instance.api.crateApiGetFriendInfoJson(userId: userId);
+
+Future<String> getGroupMembersDetailJson({required int groupId}) =>
+    RustLib.instance.api.crateApiGetGroupMembersDetailJson(groupId: groupId);
+
+Future<void> renameGroup({required int groupId, required String title}) =>
+    RustLib.instance.api.crateApiRenameGroup(groupId: groupId, title: title);
+
+Future<void> removeGroupMember({
+  required int groupId,
+  required int userId,
+}) => RustLib.instance.api.crateApiRemoveGroupMember(
+  groupId: groupId,
+  userId: userId,
+);
+
+Future<void> setGroupRole({
+  required int groupId,
+  required int userId,
+  required String role,
+}) => RustLib.instance.api.crateApiSetGroupRole(
+  groupId: groupId,
+  userId: userId,
+  role: role,
+);
 
 class ChatMessageDto {
   final BigInt messageId;

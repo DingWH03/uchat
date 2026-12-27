@@ -85,4 +85,8 @@ impl CacheManagerTrait for RedisCacheManager {
         let key = format!("user:{}:friends", user_id);
         let _ = self.redis.del(&key).await;
     }
+
+    async fn health_check(&self) -> bool {
+        self.redis.ping().await.is_ok()
+    }
 }

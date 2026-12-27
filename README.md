@@ -6,14 +6,16 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 
 ## 主要能力（当前代码）
 
-- REST 用户/好友/群组/消息接口，基于 `session_id` Cookie 的身份认证
-- WebSocket 实时消息与在线事件模型（协议对齐修复中，见 `ISSUE-001`）
-- 数据层支持 PostgreSQL 或 MySQL（通过 Cargo feature 选择，SQLx 查询）
-- 会话与缓存支持 Redis 或内存实现（通过 Cargo feature 选择）
-- MinIO 对象存储（头像上传）
-- Rust 客户端核心：HTTP/WS、增量同步、事件广播、SQLite 本地缓存
-- Flutter 应用：登录/注册、会话列表、通讯录、聊天页、个人页、服务器地址设置
-- 独立 Web 管理面板（`admin/` + `bin/admin` Rust 服务，内网 `/admin/` 访问）：管理员登录、在线会话、用户/好友/消息管理；管理 API 独立内部监听
+- REST 用户/好友/群组/消息接口：好友申请/同意/拒绝/删除、群主/管理员角色与改名/踢人、群成员详情
+- 媒体消息：图片/文件/视频/音频上传与发送（`/message/media`），二进制 WebSocket 帧携带 `message_type`
+- 服务端已读游标（`/message/read`）与跨实例事件/消息广播（Redis Pub/Sub）
+- WebSocket 统一二进制帧、rustls `ws/wss`、客户端自动重连与增量补偿；事件带 `actor_user_id` 并驱动在线状态
+- 数据层支持 PostgreSQL 或 MySQL（Cargo feature 选择）；启动自动执行版本化迁移（含旧库升级）
+- 会话与缓存支持 Redis 或内存实现；对象存储支持 MinIO/S3 或本地文件存储
+- Rust 客户端核心：启动自动登录、HTTP/WS、密钥/会话 Cookie 恢复、SQLite `user_version` 迁移、异步阻塞隔离、头像安全缓存
+- Flutter 应用：登录/注册、会话、通讯录（好友/群组/好友申请）、聊天（文本/媒体/错误重试/群成员名）、个人页（头像/资料/改密）、重连状态横幅、服务器设置
+- 独立 Web 管理面板（`admin/` + `bin/admin` Rust 服务，内网 `/admin/` 访问）：管理员鉴权中间件、在线会话、用户/好友/私聊/群聊消息管理；管理 API 独立内部监听
+- 运维基础：主服务 `/healthz`、`/readyz`、请求/管理审计日志、优雅关闭；管理服务与主服务 Dockerfile
 
 ## 仓库结构
 
@@ -46,7 +48,7 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 - Flutter 3.50.3 / Dart 3.14.3 与 `flutter_rust_bridge` 2.11.1（用于构建客户端）
 - PostgreSQL 或 MySQL
 - Redis（默认 feature 启用）
-- S3 兼容对象存储（当前服务端启动时强制初始化；本地开发 compose 使用社区兼容分支 `pgsty/silo` 替代已下架的 MinIO 镜像）
+- S3 兼容对象存储（默认）或本地文件存储（`[local].enabled = true`）；本地开发 compose 使用社区兼容分支 `pgsty/silo` 替代已下架的 MinIO 镜像
 - Python 3.11+（运行数据库初始化脚本）
 
 当前宿主机可直接使用 Docker 镜像进行 Rust/Flutter 构建，例如 `flutter-rust-env:ubuntu24.04-3.50.3`；具体容器命令与已知环境限制（OpenSSL 版本、swagger 下载、SQLx 离线缓存）见 [docs/development.md](docs/development.md)。
@@ -60,21 +62,13 @@ cp config.toml.example config.toml
 cp .env.example .env
 ```
 
-- `config.toml.example` 包含完整的 `[database]`、`[server]`、`[redis.sessions/events/cache]`、`[minio]`、`[local]` 配置项。
+- `config.toml.example` 包含完整的 `[database]`、`[server]`、`[admin]`、`[redis.sessions/events/cache]`、`[minio]`、`[local]` 配置项；`[local].enabled = true` 时使用本地存储（文件通过 `/files/{path}` 提供下载）。
 - 默认配置读取路径为 `config.toml`，可用环境变量 `CONFIG_PATH` 覆盖。
 - `.env` 仅保存 `CONFIG_PATH` 与 `RUST_LOG` 等非敏感项；真实密码只放在未跟踪的 `config.toml` 或部署环境中。
 
 ### 初始化数据库
 
-```bash
-# PostgreSQL（需要 psycopg）
-python3 tools/init_postgresql.py
-
-# 或 MySQL（需要 pymysql）
-python3 tools/init_mysql.py
-```
-
-初始化脚本与配置格式说明见 [tools/README.md](tools/README.md)。当前尚无版本化数据库迁移，相关改造计划见 `docs/iteration-plan.md` 的 `ISSUE-010`。
+服务端启动时会自动执行 `bin/server/migrations/{postgres,mysql}` 下的版本化迁移（记录在 `_uchat_migrations` 表）：空库自动建表，已有旧库自动升级（含好友申请表、群角色列、已读游标表）。`tools/init_postgresql.py` / `tools/init_mysql.py` 仍保留为手工初始化脚本；详见 [tools/README.md](tools/README.md)。
 
 ### 启动服务端
 
@@ -86,7 +80,7 @@ RUST_LOG=debug cargo run -p uchat-server
 
 ### 启动管理面板服务
 
-管理面板是独立的 Rust 服务 `bin/admin`，默认监听 `127.0.0.1:25600`，通过同源代理访问内部管理 API：
+管理面板是独立的 Rust 服务 `bin/admin`，默认监听 `127.0.0.1:25600`，通过同源代理访问内部管理 API（`docker/Dockerfile.admin` 提供镜像构建）：
 
 ```bash
 UCHAT_ADMIN_LISTEN=127.0.0.1:25600 \
@@ -104,8 +98,8 @@ flutter pub get
 flutter run -d linux    # 或目标平台
 ```
 
-- 修改 `flutter/uchat_app/rust/src/api.rs` 等 FRB 契约后，在 `flutter/uchat_app` 目录执行 `flutter_rust_bridge_codegen generate` 更新生成绑定（不要手改生成文件）。
-- 客户端默认服务器地址当前为 `http://127.0.0.1:8080`，服务端示例端口为 `25597`；请在设置页修改为实际地址（不一致问题登记在 `ISSUE-014`）。
+- 修改 `flutter/uchat_app/rust/src/api.rs` 等 FRB 契约后，应使用匹配的 `flutter_rust_bridge_codegen` 2.11.1 更新生成绑定；当前容器生成器为 2.13.0，本轮新增绑定已按 2.11.1 格式同步并验证 Flutter analyze/test（后续工具链固定见 `docs/development.md`）。
+- 客户端默认服务器地址为 `http://127.0.0.1:25597`，与 `config.toml.example` 默认端口一致；可在设置页修改。应用启动时会使用本地保存的会话自动恢复登录（失效会话自动清理）。
 
 ## API 文档
 

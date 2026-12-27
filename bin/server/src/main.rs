@@ -48,7 +48,7 @@ async fn start() -> Result<(), Box<dyn std::error::Error>> {
     let server_url = config::get_config().server.address.clone();
     let addr = server_url.parse::<SocketAddr>()?;
 
-    let server = server::Server::new(addr).await;
+    let server = server::Server::new(addr).await?;
 
     server.run().await?;
 

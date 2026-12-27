@@ -71,7 +71,7 @@ class MessageBubble extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: alignment,
                     children: [
-                      Text(message.message),
+                      _buildContent(context, colorScheme),
                       const SizedBox(height: 4),
                       Text(
                         timeStr,
@@ -89,5 +89,52 @@ class MessageBubble extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Widget _buildContent(BuildContext context, ColorScheme colorScheme) {
+    final type = message.messageType;
+    final value = message.message;
+    final isHttp = value.startsWith('http://') || value.startsWith('https://');
+    if (type == 'image' && isHttp) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.network(
+          value,
+          width: 220,
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.broken_image),
+              const SizedBox(width: 6),
+              Flexible(child: Text(value)),
+            ],
+          ),
+        ),
+      );
+    }
+    if (type != 'text' && type.isNotEmpty) {
+      final icon = switch (type) {
+        'video' => Icons.video_file,
+        'audio' => Icons.audio_file,
+        'image' => Icons.image,
+        _ => Icons.insert_drive_file,
+      };
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 28),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              type == 'file' ? '文件: $value' : value,
+              overflow: TextOverflow.ellipsis,
+              maxLines: 3,
+            ),
+          ),
+        ],
+      );
+    }
+    return Text(value);
   }
 }

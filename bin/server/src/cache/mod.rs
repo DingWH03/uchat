@@ -28,6 +28,9 @@ pub trait CacheManagerTrait: Send + Sync {
     async fn get_friends(&self, user_id: u32) -> Option<Vec<u32>>;
     async fn set_friends(&self, user_id: u32, friends: Vec<u32>);
     async fn invalidate_friends(&self, user_id: u32);
+    async fn health_check(&self) -> bool {
+        true
+    }
 }
 
 /// 工厂函数，根据 feature 选择 CacheManager 实现

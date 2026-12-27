@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
 
 import '../src/rust/api/api.dart';
 import '../src/rust/api/api.dart' as rust_api;
+import '../models/social_models.dart';
 
 class ChatRepository {
   Future<String> getDataDir() async {
@@ -96,6 +98,70 @@ class ChatRepository {
       rust_api.getLocalAvatarPath(userId: userId);
 
   Stream<ClientEventDto> eventStream() => rust_api.registerEventListener();
+
+
+  Future<Uint8List> readLocalFile(String path) async {
+    final file = File(path);
+    return file.readAsBytes();
+  }
+
+  Future<void> uploadAvatar(String fileName, List<int> bytes) =>
+      rust_api.uploadAvatar(
+        fileName: fileName,
+        data: Uint8List.fromList(bytes),
+      );
+
+  Future<void> sendMediaMessage({
+    required int peerId,
+    required bool isGroup,
+    required String fileName,
+    required List<int> bytes,
+  }) =>
+      rust_api.sendMediaMessage(
+        peerId: peerId,
+        isGroup: isGroup,
+        fileName: fileName,
+        data: Uint8List.fromList(bytes),
+      );
+
+  Future<List<FriendRequestItem>> getFriendRequests() async {
+    final raw = await rust_api.getFriendRequestsJson();
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => FriendRequestItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> acceptFriendRequest(int fromUserId) =>
+      rust_api.acceptFriendRequest(fromUserId: fromUserId);
+
+  Future<void> rejectFriendRequest(int fromUserId) =>
+      rust_api.rejectFriendRequest(fromUserId: fromUserId);
+
+  Future<void> removeFriend(int friendId) =>
+      rust_api.removeFriend(friendId: friendId);
+
+  Future<UserDetailItem> getFriendInfo(int userId) async {
+    final raw = await rust_api.getFriendInfoJson(userId: userId);
+    return UserDetailItem.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
+
+  Future<List<GroupMemberItem>> getGroupMembersDetail(int groupId) async {
+    final raw = await rust_api.getGroupMembersDetailJson(groupId: groupId);
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => GroupMemberItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> renameGroup(int groupId, String title) =>
+      rust_api.renameGroup(groupId: groupId, title: title);
+
+  Future<void> removeGroupMember(int groupId, int userId) =>
+      rust_api.removeGroupMember(groupId: groupId, userId: userId);
+
+  Future<void> setGroupRole(int groupId, int userId, String role) =>
+      rust_api.setGroupRole(groupId: groupId, userId: userId, role: role);
 
   ChatMessageDto? parseEventMessage(ClientEventDto event) {
     if (event.messageJson == null) return null;

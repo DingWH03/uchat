@@ -12,7 +12,9 @@ python3 tools/init_postgresql.py
 python3 tools/init_mysql.py
 ```
 
-`config.toml` 的 `[database]` 需同时设置 `type` 与 `url`，且 `type` 与服务端编译 feature/启动配置一致。当前脚本直接建表/索引/视图/触发器，没有版本化迁移表（计划见 `docs/iteration-plan.md` 的 `ISSUE-010`）。
+`config.toml` 的 `[database]` 需同时设置 `type` 与 `url`，且 `type` 与服务端编译 feature/启动配置一致。
+
+服务端启动时会自动执行 `bin/server/migrations/{postgres,mysql}` 的版本化迁移并记录到 `_uchat_migrations`（空库自动建表、旧库自动升级）。上述 Python 脚本保留用于手工初始化/兼容旧流程，不是启动必需步骤。
 
 ## 2. 更新 SQLx 离线缓存
 
@@ -31,9 +33,24 @@ SQLX_OFFLINE=true cargo check --workspace --all-targets \
   --no-default-features --features postgres,session-redis,cache-redis
 ```
 
-MySQL feature 的离线构建/缓存策略尚未确定（`ISSUE-010`）。
+MySQL 侧查询已全部改为运行时 `sqlx::query*`，无需 MySQL 离线缓存；离线验证：
 
-## 3. OpenAPI 转 Markdown
+```bash
+SQLX_OFFLINE=true cargo check -p uchat-server --no-default-features \
+  --features mysql,session-redis,cache-redis
+```
+
+MySQL 实库运行验证仍待提供 MySQL 环境。
+
+## 3. 版本一致性检查
+
+```bash
+python3 tools/check_version.py
+```
+
+校验根 `VERSION` 与各 Cargo package、Flutter `pubspec.yaml` 版本一致。
+
+## 4. OpenAPI 转 Markdown
 
 仓库根目录执行：
 

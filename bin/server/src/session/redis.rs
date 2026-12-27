@@ -209,4 +209,8 @@ impl SessionManagerTrait for RedisSessionManager {
 
         result
     }
+
+    async fn health_check(&self) -> bool {
+        self.redis.ping().await.is_ok()
+    }
 }

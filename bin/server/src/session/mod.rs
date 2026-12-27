@@ -114,6 +114,9 @@ pub trait SessionManagerTrait: Send + Sync {
     async fn send_to_session(&self, session_id: &str, msg: Message);
     async fn get_all_online_users_tree(&self) -> HashMap<u32, Vec<(String, SessionInfo)>>;
     async fn clear_all_sessions(&self);
+    async fn health_check(&self) -> bool {
+        true
+    }
 }
 
 /// 工厂函数，根据 feature 选择 SessionManager 实现

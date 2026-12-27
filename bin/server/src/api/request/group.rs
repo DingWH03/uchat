@@ -1,4 +1,4 @@
-use uchat_model::{request::RequestResponse, GroupDetailedInfo, GroupSimpleInfo, UserSimpleInfo};
+use uchat_model::{request::RequestResponse, GroupDetailedInfo, GroupMemberInfo, GroupSimpleInfo, UserSimpleInfo};
 use log::{error, warn};
 
 use super::utils::{
@@ -58,8 +58,30 @@ impl Request {
             }
         }
     }
-    /// 用户退出群聊
+    /// 用户退出群聊；群主退出时自动把群主转让给最早加入的其他成员。
     pub async fn leave_group(&self, user_id: u32, group_id: u32) -> RequestResponse<()> {
+        if !self.is_group_member(group_id, user_id).await {
+            return RequestResponse::bad_request("你不在该群聊中");
+        }
+        if let Ok(Some(role)) = self.db.get_group_member_role(group_id, user_id).await {
+            if role == "owner" {
+                if let Ok(members) = self.db.get_group_members_with_roles(group_id).await {
+                    if let Some(next) = members
+                        .into_iter()
+                        .find(|m| m.user_id != user_id && m.role != "owner")
+                    {
+                        if let Err(e) = self
+                            .db
+                            .set_group_member_role(group_id, next.user_id, "owner")
+                            .await
+                        {
+                            error!("转让群主失败: {}", e);
+                            return RequestResponse::err("服务器内部错误");
+                        }
+                    }
+                }
+            }
+        }
         match self.db.leave_group(user_id, group_id).await {
             Ok(_) => {
                 self.cache.invalidate_group_members(group_id).await;
@@ -68,6 +90,136 @@ impl Request {
             Err(e) => {
                 error!("退出群聊失败：{}", e);
                 RequestResponse::bad_request("群聊不存在或服务器错误")
+            }
+        }
+    }
+
+    /// 群成员及角色列表（仅成员可见）
+    pub async fn get_group_members_detailed(
+        &self,
+        user_id: u32,
+        group_id: u32,
+    ) -> RequestResponse<Vec<GroupMemberInfo>> {
+        if !self.is_group_member(group_id, user_id).await {
+            return RequestResponse::forbidden();
+        }
+        match self.db.get_group_members_with_roles(group_id).await {
+            Ok(list) => RequestResponse::ok("获取成功", list),
+            Err(e) => {
+                error!("获取群成员角色失败: {}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
+    }
+
+    /// 修改群名称（仅群主/管理员）
+    pub async fn update_group_name(
+        &self,
+        user_id: u32,
+        group_id: u32,
+        title: &str,
+    ) -> RequestResponse<()> {
+        if let Err(message) = validate_group_name(title) {
+            return RequestResponse::bad_request(message);
+        }
+        match self.db.get_group_member_role(group_id, user_id).await {
+            Ok(Some(role)) if role == "owner" || role == "admin" => {}
+            Ok(_) => return RequestResponse::forbidden(),
+            Err(e) => {
+                error!("查询群成员角色失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        }
+        match self.db.update_group_name(group_id, title.trim()).await {
+            Ok(()) => RequestResponse::ok("修改成功", ()),
+            Err(crate::db::error::DBError::NotFound) => RequestResponse::not_found(),
+            Err(e) => {
+                error!("修改群名称失败: {}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
+    }
+
+    /// 移除群成员（仅群主/管理员，不能移除群主）
+    pub async fn remove_group_member(
+        &self,
+        user_id: u32,
+        group_id: u32,
+        target_id: u32,
+    ) -> RequestResponse<()> {
+        match self.db.get_group_member_role(group_id, user_id).await {
+            Ok(Some(role)) if role == "owner" || role == "admin" => {}
+            Ok(_) => return RequestResponse::forbidden(),
+            Err(e) => {
+                error!("查询群成员角色失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        }
+        match self.db.get_group_member_role(group_id, target_id).await {
+            Ok(None) => return RequestResponse::not_found(),
+            Ok(Some(role)) if role == "owner" => {
+                return RequestResponse::bad_request("不能移除群主");
+            }
+            Ok(Some(target_role)) if target_role == "admin" => {
+                let requester_role = self.db.get_group_member_role(group_id, user_id).await.ok().flatten();
+                if requester_role.as_deref() != Some("owner") {
+                    return RequestResponse::forbidden();
+                }
+            }
+            Ok(Some(_)) => {}
+            Err(e) => {
+                error!("查询目标成员角色失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        }
+        match self.db.remove_group_member(group_id, target_id).await {
+            Ok(()) => {
+                self.cache.invalidate_group_members(group_id).await;
+                RequestResponse::ok("已移出群聊", ())
+            }
+            Err(e) => {
+                error!("移除群成员失败: {}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
+    }
+
+    /// 设置群管理员/成员角色（仅群主）
+    pub async fn set_group_role(
+        &self,
+        user_id: u32,
+        group_id: u32,
+        target_id: u32,
+        role: &str,
+    ) -> RequestResponse<()> {
+        if !matches!(role, "admin" | "member") {
+            return RequestResponse::bad_request("不支持的角色");
+        }
+        match self.db.get_group_member_role(group_id, user_id).await {
+            Ok(Some(role)) if role == "owner" => {}
+            Ok(_) => return RequestResponse::forbidden(),
+            Err(e) => {
+                error!("查询群主角色失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        }
+        if user_id == target_id {
+            return RequestResponse::bad_request("不能修改自己的群主角色");
+        }
+        match self.db.get_group_member_role(group_id, target_id).await {
+            Ok(None) => return RequestResponse::not_found(),
+            Ok(Some(role)) if role == "owner" => return RequestResponse::bad_request("不能修改群主角色"),
+            Ok(Some(_)) => {}
+            Err(e) => {
+                error!("查询目标成员角色失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        }
+        match self.db.set_group_member_role(group_id, target_id, role).await {
+            Ok(()) => RequestResponse::ok("设置成功", ()),
+            Err(e) => {
+                error!("设置群成员角色失败: {}", e);
+                RequestResponse::err("服务器内部错误")
             }
         }
     }

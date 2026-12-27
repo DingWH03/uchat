@@ -26,7 +26,15 @@ impl InitDB for PgSqlDB {
             .max_connections(20)
             .connect(&database_url)
             .await?;
+        crate::db::migrations::run_postgres(&pool).await?;
 
         Ok(Self { pool })
+    }
+
+    async fn health_check(&self) -> Result<(), crate::db::error::DBError> {
+        sqlx::query_scalar::<_, i32>("SELECT 1")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(())
     }
 }

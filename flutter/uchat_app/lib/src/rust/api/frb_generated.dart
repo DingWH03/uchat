@@ -153,6 +153,27 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiSyncAll();
 
   Future<void> crateApiUpdateProfile({required String username});
+  Future<String> crateApiUploadAvatar({required String fileName, required Uint8List data});
+
+  Future<String> crateApiSendMediaMessage({required int peerId, required bool isGroup, required String fileName, required Uint8List data});
+
+  Future<String> crateApiGetFriendRequestsJson();
+
+  Future<void> crateApiAcceptFriendRequest({required int fromUserId});
+
+  Future<void> crateApiRejectFriendRequest({required int fromUserId});
+
+  Future<void> crateApiRemoveFriend({required int friendId});
+
+  Future<String> crateApiGetFriendInfoJson({required int userId});
+
+  Future<String> crateApiGetGroupMembersDetailJson({required int groupId});
+
+  Future<void> crateApiRenameGroup({required int groupId, required String title});
+
+  Future<void> crateApiRemoveGroupMember({required int groupId, required int userId});
+
+  Future<void> crateApiSetGroupRole({required int groupId, required int userId, required String role});
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -872,6 +893,344 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiUpdateProfileConstMeta =>
       const TaskConstMeta(debugName: "update_profile", argNames: ["username"]);
+
+  @override
+  Future<String> crateApiUploadAvatar({required String fileName, required Uint8List data}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(fileName, serializer);
+          sse_encode_list_prim_u_8_strict(data, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 24,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiUploadAvatarConstMeta,
+        argValues: [fileName, data],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiUploadAvatarConstMeta => const TaskConstMeta(
+    debugName: "upload_avatar",
+    argNames: ["fileName", "data"],
+  );
+
+  @override
+  Future<String> crateApiSendMediaMessage({required int peerId, required bool isGroup, required String fileName, required Uint8List data}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(peerId, serializer);
+          sse_encode_bool(isGroup, serializer);
+          sse_encode_String(fileName, serializer);
+          sse_encode_list_prim_u_8_strict(data, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 25,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSendMediaMessageConstMeta,
+        argValues: [peerId, isGroup, fileName, data],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSendMediaMessageConstMeta => const TaskConstMeta(
+    debugName: "send_media_message",
+    argNames: ["peerId", "isGroup", "fileName", "data"],
+  );
+
+  @override
+  Future<String> crateApiGetFriendRequestsJson() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 26,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGetFriendRequestsJsonConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetFriendRequestsJsonConstMeta => const TaskConstMeta(
+    debugName: "get_friend_requests_json",
+    argNames: [],
+  );
+
+  @override
+  Future<void> crateApiAcceptFriendRequest({required int fromUserId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(fromUserId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 27,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiAcceptFriendRequestConstMeta,
+        argValues: [fromUserId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiAcceptFriendRequestConstMeta => const TaskConstMeta(
+    debugName: "accept_friend_request",
+    argNames: ["fromUserId"],
+  );
+
+  @override
+  Future<void> crateApiRejectFriendRequest({required int fromUserId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(fromUserId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 28,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiRejectFriendRequestConstMeta,
+        argValues: [fromUserId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiRejectFriendRequestConstMeta => const TaskConstMeta(
+    debugName: "reject_friend_request",
+    argNames: ["fromUserId"],
+  );
+
+  @override
+  Future<void> crateApiRemoveFriend({required int friendId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(friendId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 29,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiRemoveFriendConstMeta,
+        argValues: [friendId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiRemoveFriendConstMeta => const TaskConstMeta(
+    debugName: "remove_friend",
+    argNames: ["friendId"],
+  );
+
+  @override
+  Future<String> crateApiGetFriendInfoJson({required int userId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(userId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 30,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGetFriendInfoJsonConstMeta,
+        argValues: [userId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetFriendInfoJsonConstMeta => const TaskConstMeta(
+    debugName: "get_friend_info_json",
+    argNames: ["userId"],
+  );
+
+  @override
+  Future<String> crateApiGetGroupMembersDetailJson({required int groupId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(groupId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 31,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGetGroupMembersDetailJsonConstMeta,
+        argValues: [groupId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetGroupMembersDetailJsonConstMeta => const TaskConstMeta(
+    debugName: "get_group_members_detail_json",
+    argNames: ["groupId"],
+  );
+
+  @override
+  Future<void> crateApiRenameGroup({required int groupId, required String title}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(groupId, serializer);
+          sse_encode_String(title, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 32,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiRenameGroupConstMeta,
+        argValues: [groupId, title],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiRenameGroupConstMeta => const TaskConstMeta(
+    debugName: "rename_group",
+    argNames: ["groupId", "title"],
+  );
+
+  @override
+  Future<void> crateApiRemoveGroupMember({required int groupId, required int userId}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(groupId, serializer);
+          sse_encode_u_32(userId, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 33,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiRemoveGroupMemberConstMeta,
+        argValues: [groupId, userId],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiRemoveGroupMemberConstMeta => const TaskConstMeta(
+    debugName: "remove_group_member",
+    argNames: ["groupId", "userId"],
+  );
+
+  @override
+  Future<void> crateApiSetGroupRole({required int groupId, required int userId, required String role}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(groupId, serializer);
+          sse_encode_u_32(userId, serializer);
+          sse_encode_String(role, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 34,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetGroupRoleConstMeta,
+        argValues: [groupId, userId, role],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetGroupRoleConstMeta => const TaskConstMeta(
+    debugName: "set_group_role",
+    argNames: ["groupId", "userId", "role"],
+  );
 
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw) {

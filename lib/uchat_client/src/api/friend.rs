@@ -1,6 +1,6 @@
 use super::ApiClient;
 use uchat_model::{
-    UserDetailedInfo, UserSimpleInfo, UserSimpleInfoWithStatus, UserStatus,
+    FriendRequestInfo, UserDetailedInfo, UserSimpleInfo, UserSimpleInfoWithStatus, UserStatus,
     request::{CheckStatusRequest, FriendRequest},
 };
 
@@ -48,5 +48,43 @@ impl ApiClient {
             .send()
             .await?;
         self.handle_response(resp).await
+    }
+
+    pub async fn list_friend_requests(&self) -> anyhow::Result<Vec<FriendRequestInfo>> {
+        let resp = self.client.get(self.url("/friend/requests")).send().await?;
+        self.handle_response(resp).await
+    }
+
+    pub async fn accept_friend_request(&self, from_user_id: u32) -> anyhow::Result<()> {
+        let body = FriendRequest { id: from_user_id };
+        let resp = self
+            .client
+            .post(self.url("/friend/request/accept"))
+            .json(&body)
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
+    }
+
+    pub async fn reject_friend_request(&self, from_user_id: u32) -> anyhow::Result<()> {
+        let body = FriendRequest { id: from_user_id };
+        let resp = self
+            .client
+            .post(self.url("/friend/request/reject"))
+            .json(&body)
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
+    }
+
+    pub async fn delete_friend(&self, friend_id: u32) -> anyhow::Result<()> {
+        let body = FriendRequest { id: friend_id };
+        let resp = self
+            .client
+            .post(self.url("/friend/remove"))
+            .json(&body)
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
     }
 }

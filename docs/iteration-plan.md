@@ -57,19 +57,19 @@
 | ID | 优先级 | 状态 | 领域 | 概述 |
 |----|--------|------|------|------|
 | [ISSUE-001](#issue-001) | P0 | 待验收 | 协议/实时消息 | WebSocket 统一二进制帧并加固解码边界；待 WS handler 级与真实集成验证 |
-| [ISSUE-002](#issue-002) | P0 | 待验收 | 安全/管理后台 | 管理 API 仅内部监听 + 独立 `uchat-admin` 面板（同源代理/Origin 校验/安全头）；待完整自动化代理/浏览器 E2E |
+| [ISSUE-002](#issue-002) | P0 | 待验收 | 安全/管理后台 | 管理 API 内部监听 + 独立 `uchat-admin` + 统一管理员中间件/审计日志/群聊管理；待浏览器 E2E |
 | [ISSUE-003](#issue-003) | P0 | 待验收 | 安全/配置 | 配置 Debug 脱敏、示例配置/文档对齐、`.env` 移出跟踪；待完整日志审计验证 |
 | [ISSUE-004](#issue-004) | P0 | 待验收 | 认证/会话 | bcrypt cost 12 透明升级、256-bit 令牌、Cookie 属性/清除、登录限速；待完整集成测试 |
 | [ISSUE-005](#issue-005) | P0 | 待验收 | 同步/数据一致性 | 毫秒统一、keyset 游标、limit 裁剪、事务游标、SQLite 复合主键迁移；待 DB/Flutter 验证 |
-| [ISSUE-006](#issue-006) | P1 | 待验收 | 服务端并发 | 移除全局业务互斥锁并迁移 bcrypt 到阻塞线程池；待并发基准记录 |
+| [ISSUE-006](#issue-006) | P1 | 待验收 | 服务端并发 | 移除全局业务互斥锁并迁移 bcrypt 到阻塞线程池；本地接口并发可用 |
 | [ISSUE-007](#issue-007) | P1 | 待验收 | 服务端校验/授权 | 群成员授权、输入校验、头像魔数/大小与错误脱敏已完成；待补大规模自动化测试 |
-| [ISSUE-008](#issue-008) | P1 | 待验收 | 客户端存储 | SQLite user_version 迁移/一次性 JSON 导入/异步阻塞隔离；头像限时限流/魔数/缓存清理已完成 |
-| [ISSUE-009](#issue-009) | P1 | 待验收 | 客户端生命周期 | 自动登录、WS rustls/自动退避重连/状态事件/彻底清理、Lagged 补偿已落地 |
-| [ISSUE-010](#issue-010) | P1 | 待办 | 数据层 | 双数据库 SQL 重复；SQLx 缓存仅 PostgreSQL；无版本化迁移；索引不足 |
-| [ISSUE-011](#issue-011) | P1 | 进行中 | 测试/CI/构建 | 已新增 19 个 Rust 单测；仍无 CI、工具链未固定、Flutter 覆盖少、swagger 依赖外网、fmt/clippy 未过 |
-| [ISSUE-012](#issue-012) | P1 | 进行中 | 仓库/文档/依赖 | 已移除 `bin/client`、重复 FFI/未用依赖与空模块；版本号多源、OpenAPI 预生成文档同步仍待完成 |
-| [ISSUE-013](#issue-013) | P2 | 进行中 | 运维/可观测性 | 已补 compose；health/ready、优雅关闭、本地存储待做 |
-| [ISSUE-014](#issue-014) | P2 | 待办 | Flutter 体验 | 中文硬编码、默认端口不一致、资料/密码错误处理、缺少头像上传/群成员选择等 |
+| [ISSUE-008](#issue-008) | P1 | 待验收 | 客户端存储 | SQLite user_version 迁移/一次性 JSON 导入/spawn_blocking；头像限时限流/魔数/缓存清理已完成 |
+| [ISSUE-009](#issue-009) | P1 | 待验收 | 客户端生命周期 | 自动登录、WS rustls/退避重连/状态事件/清理、Lagged 补偿已落地 |
+| [ISSUE-010](#issue-010) | P1 | 待验收 | 数据层 | 启动自动版本化迁移（PostgreSQL/MySQL）；MySQL 全部运行时 SQL 离线编译通过，实库运行待补 |
+| [ISSUE-011](#issue-011) | P1 | 进行中 | 测试/CI/构建 | GitHub Actions CI、版本校验、更多测试已加；fmt 未统一、clippy 为 advisory |
+| [ISSUE-012](#issue-012) | P1 | 进行中 | 仓库/文档/依赖 | 清理完成、根 VERSION 单一来源与校验脚本已加；OpenAPI 预生成文档同步仍待完成 |
+| [ISSUE-013](#issue-013) | P2 | 待验收 | 运维/可观测性 | health/ready、请求/审计日志、优雅关闭、本地存储、Compose/Dockerfile 已完成 |
+| [ISSUE-014](#issue-014) | P2 | 进行中 | Flutter 体验 | 自动登录、端口对齐、好友申请、群成员选择/管理、头像上传、媒体收发/展示、错误反馈已落地；i18n/material 迁移待做 |
 
 ## 3. 执行批次与实施记录
 
@@ -135,7 +135,7 @@
 - **优先级**：P0
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-004`
-- **进展**：已按 ADR-0003 完成管理面拆分。主服务公网路由移除 `/manager/**` 与 `/admin/**`；新增 `[admin]` 内部管理监听（默认 `127.0.0.1:25598`，可 `enabled=false` 关闭），仅内部管理监听器通过中间件信任 `X-Forwarded-For` 还原客户端 IP；公网与内部路由分别由 `public_router` / `admin_router` 构建。新增独立 Rust 服务 `bin/admin`（`uchat-admin`，默认 `127.0.0.1:25600`，上游 `UCHAT_ADMIN_UPSTREAM`）：内嵌 `admin/` 静态面板，/admin/ 提供页面；同源代理白名单 `/auth/{login,logout,check_session}`、`/manager`、`/manager/**`；对 POST/DELETE 等校验 `Origin`/`Referer` 与 `Host` 同源；所有响应添加 CSP、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`；代理覆盖写 `X-Forwarded-For`。原有 dashboard 只读脱敏与鉴权保留在内部管理路由。本地实测：公网 `/manager`、`/manager/`、`/admin/` 均 404；内部管理端口匿名 `/manager` 401；经 `uchat-admin` 用同源 Origin 登录 200 并透传 Cookie，无/错误 Origin 返回 403；代理后 `/auth/check_session` 返回 Admin、`/manager/user/count/list` 与角色修改正常；退出透传清除 Cookie；伪造 `X-Forwarded-For` 被代理覆盖，主服务日志记录真实对端 IP；管理服务 4 个单元测试通过。剩余：管理 API 统一鉴权中间件（目前各 handler 仍各自重复校验）、多级可信代理配置、面板自动化浏览器/代理 E2E 测试。
+- **进展**：已按 ADR-0003 完成管理面拆分。主服务公网路由移除 `/manager/**` 与 `/admin/**`；新增 `[admin]` 内部管理监听（默认 `127.0.0.1:25598`，可 `enabled=false` 关闭），仅内部管理监听器通过中间件信任 `X-Forwarded-For` 还原客户端 IP；公网与内部路由分别由 `public_router` / `admin_router` 构建。新增独立 Rust 服务 `bin/admin`（`uchat-admin`，默认 `127.0.0.1:25600`，上游 `UCHAT_ADMIN_UPSTREAM`）：内嵌 `admin/` 静态面板，/admin/ 提供页面；同源代理白名单 `/auth/{login,logout,check_session}`、`/manager`、`/manager/**`；对 POST/DELETE 等校验 `Origin`/`Referer` 与 `Host` 同源；所有响应添加 CSP、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`；代理覆盖写 `X-Forwarded-For`。原有 dashboard 只读脱敏与鉴权保留在内部管理路由。本地实测：公网 `/manager`、`/manager/`、`/admin/` 均 404；内部管理端口匿名 `/manager` 401；经 `uchat-admin` 用同源 Origin 登录 200 并透传 Cookie，无/错误 Origin 返回 403；代理后 `/auth/check_session` 返回 Admin、`/manager/user/count/list` 与角色修改正常；退出透传清除 Cookie；伪造 `X-Forwarded-For` 被代理覆盖，主服务日志记录真实对端 IP；管理服务 4 个单元测试通过。后续已统一 `require_admin` 中间件与 `audit` 审计日志、补充管理端群聊消息 API 与面板；剩余多级可信代理配置、真实浏览器 E2E（当前以 node --check/curl 与单元测试验证）。
 
 - **现状**：
   - `bin/server/src/api/handler/manager/dashboard.rs` 的 `handle_admin_dashboard` 未检查 Cookie/session，也没有校验管理员角色。
@@ -284,7 +284,7 @@
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-004`、`ISSUE-005`、`ISSUE-009`
-- **进展（2026-12-27）**：引入 `PRAGMA user_version` schema 迁移（v1 基线并兼容旧单列主键 messages 表）；旧 JSON 导入在单事务内一次性执行并写入 `legacy_json_migrated` 标记，解析失败回滚、保留原文件并可在下次启动重试。所有 SQLite 公共读写改为 `spawn_blocking` 访问，Mutex 中毒改为恢复 guard，去掉 `unwrap` 崩溃路径。头像下载限制 10s 超时、2 MiB 上限、Content-Type 与魔数双重校验（PNG/JPEG/WebP）、拒绝公网 API 下访问内网/回环 URL，写入改为临时文件+rename 原子替换，限制扩展名白名单并按 64 MiB 上限淘汰最旧缓存；同步缓存头像改为最多 4 并发，并包含当前用户头像；任一缓存更新后发送 `ContactsUpdated`。新增 7 个客户端单测覆盖版本号、JSON 只迁移一次、失败重试、头像缓存/非法类型等并通过。
+- **进展（2026-12-27）**：引入 `PRAGMA user_version` schema 迁移（v1 基线并兼容旧单列主键 messages 表）；旧 JSON 导入在单事务内一次性执行并写入 `legacy_json_migrated` 标记，解析失败回滚、保留原文件并可在下次启动重试。所有 SQLite 公共读写改为 `spawn_blocking` 访问，Mutex 中毒改为恢复 guard，去掉 `unwrap` 崩溃路径。头像下载限制 10s 超时、2 MiB 上限、Content-Type 与魔数双重校验（PNG/JPEG/WebP）、拒绝公网 API 下访问内网/回环 URL，写入改为临时文件+rename 原子替换，限制扩展名白名单并按 64 MiB 上限淘汰最旧缓存；同步缓存头像改为最多 4 并发，并包含当前用户头像；任一缓存更新后发送 `ContactsUpdated`。新增 8 个客户端单测覆盖版本号、JSON 只迁移一次、失败重试、旧 schema、分页与头像缓存/非法类型等并通过。
 - **现状**：
   - `lib/uchat_client/src/storage/mod.rs` 使用 `Arc<std::sync::Mutex<Connection>>`，在 async/FFI 调用路径中同步锁与同步 SQLite 操作可能阻塞运行时线程；错误处理中还有 `lock().unwrap()` 潜在中毒 panic。
   - SQLite 建表仅 `CREATE TABLE IF NOT EXISTS`，无 schema 版本表/迁移流程；旧 JSON 迁移（`contacts.json`、`msg_u_*.json`、`msg_g_*.json`）每次启动都会重新扫描导入，无完成标记/清理策略。
@@ -332,7 +332,7 @@
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-005`、`ISSUE-007`、`ISSUE-011`
-
+- **进展（2026-12-27）**：新增 `bin/server/src/db/migrations.rs` 与 `bin/server/migrations/{postgres,mysql}` 版本化迁移（v1 基线 + v2 社交/媒体/已读表及群角色列）；服务端启动自动建 `_uchat_migrations` 并顺序应用，已有 PostgreSQL 本地库从旧 schema 升级成功（`role` 列、好友申请/群申请/已读游标表均创建）。MySQL 侧 35 处 `query!` 宏全部转换为运行时 `sqlx::query*`，`SQLX_OFFLINE=true cargo check -p uchat-server --no-default-features --features mysql,session-redis,cache-redis` 通过；MySQL 实库运行验证仍缺环境。PostgreSQL 真实集成（迁移、分页、媒体、群管理、已读游标）通过本地 compose。
 - **现状**：
   - `bin/server/src/db/mysql/**` 与 `postgresql/**` 手工维护两套 SQL/trait 实现，字段类型转换（i32/u32/i64/u64、timestamp 毫秒）分散且易漂移；`MessageDB` 新加 `limit` 两套都需同步改。
   - `.sqlx/` 40 个离线缓存全部 `db_name: PostgreSQL`；`tools/README.md` 准备命令也只覆盖 PostgreSQL；启用 `mysql` feature 在离线模式无法编译。
@@ -357,7 +357,7 @@
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-001`、`ISSUE-005`、`ISSUE-010`
-
+- **进展（2026-12-27）**：新增 `.github/workflows/ci.yml`（版本校验、PostgreSQL check/test、MySQL feature check、管理 JS 语法检查、Flutter analyze/test，clippy 为 advisory）；新增 `tools/check_version.py` 与根 `VERSION`；Rust 测试扩展到模型/客户端/服务端/管理服务及真实 live_e2e；Flutter 侧新增好友/群/媒体 FFI 并验证 analyze/test。仍待：`cargo fmt` 统一、clippy 清零、OpenAPI 预生成文档同步与真实浏览器自动化。
 - **现状**：
   - 阶段 1 P0 已新增 19 个 Rust 单测（协议 5、服务端配置/安全/授权 8、客户端存储/同步 6），`cargo test --workspace --no-default-features --features postgres,session-redis,cache-redis` 在容器内通过；Flutter 侧仍主要是 smoke test，且容器内 `flutter_rust_bridge_codegen` 版本（2.13.0）与项目锁定（2.11.1）不一致，生成器自动升级失败，本轮已按 2.11.1 格式补全一参数绑定。
   - 仓库没有 `.github/` CI、`rust-toolchain.toml`、clippy/deny 配置；历史提交直接进入 `master`，无自动门禁。
@@ -409,7 +409,7 @@
 - **优先级**：P2
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-010`、`ISSUE-011`
-
+- **进展（2026-12-27）**：主服务新增 `/healthz`（进程/版本）与 `/readyz`（数据库/会话/缓存），本地实测 200；`Server::new` 改为返回 `anyhow::Result` 去 panic，支持 SIGINT/SIGTERM 优雅关闭；新增请求 ID/耗时日志与管理审计日志；实现本地对象存储后端（`[local].enabled`）及 `/files/{path}` 读取，启动仍支持 MinIO/S3；`docker-compose.yml` 与 `docker/Dockerfile.{server,admin}` 已提供。内存 SessionManager 增加过期清理。
 - **现状**：
   - 无 `/healthz`/`/readyz` 或版本/指标端点；日志仅 env_logger 文本，缺请求 ID/用户/会话/耗时等结构化字段；无优雅关闭；配置/启动失败已改为非零退出码，但 Server 初始化内部仍有多处 panic。
   - 默认启动强依赖 Redis + MinIO（`StorageBackend::Minio` 硬编码并在启动时 `test_connection` panic），MinIO 不可用/本地开发未配置时无法启动；`[local]` 配置项存在但本地存储仅注释。
@@ -430,7 +430,7 @@
 - **优先级**：P2
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-008`、`ISSUE-009`、feature-roadmap
-
+- **进展（2026-12-27）**：已修复默认服务器端口为 25597；启动自动登录并跳转主框架；主界面显示重连/断开/认证失效横幅；资料修改/改密/头像上传增加错误提示与成功反馈并刷新状态；通讯录新增好友申请 Tab、删除好友/查看资料、创建群成员多选、群成员角色管理/改名/踢人；聊天页新增群成员名称映射、媒体消息发送（本地路径）与图片/文件展示、发送失败回滚与重试提示；新增 `lib/models/social_models.dart` 与好友/群/媒体/头像 FFI 封装；Flutter analyze（仅 info）与 test 通过。仍待：i18n 资源与语言切换、`material_ui`/版本固定策略、消息搜索与主题令牌完善。
 - **现状**：
   - `settings_service.dart` 默认服务器地址为 `http://127.0.0.1:8080`，服务端默认端口为 `25597`；设置页提示同样为 8080，用户按默认配置无法连接。
   - 所有界面文案为硬编码中文（`intl` 仅用于日期格式化），无 Flutter l10n 资源与语言切换；主题仅 Material 默认种子色。

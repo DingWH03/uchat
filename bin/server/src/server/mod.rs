@@ -56,7 +56,7 @@ async fn trust_forwarded_ip(mut req: AxumRequest, next: Next) -> Response {
 }
 
 impl Server {
-    pub async fn new(addr: SocketAddr) -> Self {
+    pub async fn new(addr: SocketAddr) -> anyhow::Result<Self> {
         // 从全局配置文件中获取数据库连接字符串，完成初始化数据库操作
         let config= get_config();
         let database_url = config.database.url.clone();
@@ -66,16 +66,15 @@ impl Server {
             Ok(db_type) => db_type,
             Err(e) => {
                 error!("未识别的数据库类型: {}", e);
-                panic!("未识别的数据库类型: {}", e);
+                return Err(anyhow::anyhow!("未识别的数据库类型: {}", e));
             }
         };
-        let db = match create_database(db_type, &database_url).await {
-            Ok(db) => db,
-            Err(e) => {
+        let db = create_database(db_type, &database_url)
+            .await
+            .map_err(|e| {
                 error!("数据库连接失败: {}", e);
-                panic!("数据库连接失败: {}", e);
-            }
-        };
+                anyhow::anyhow!("数据库连接失败: {}", e)
+            })?;
 
         // 初始化redis连接池
         #[cfg(feature = "session-redis")]
@@ -85,7 +84,7 @@ impl Server {
             match redis_client {
                 Err(e) => {
                     error!("[Session] Redis连接失败: {}", e);
-                    panic!("[Session] Redis连接失败: {}", e);
+                    return Err(anyhow::anyhow!("[Session] Redis连接失败: {}", e));
                 }
                 Ok(client) => {
                     info!("[Session] Redis连接成功");
@@ -100,7 +99,7 @@ impl Server {
             match redis_client {
                 Err(e) => {
                     error!("[Cache] Redis连接失败: {}", e);
-                    panic!("[Cache] Redis连接失败: {}", e);
+                    return Err(anyhow::anyhow!("[Cache] Redis连接失败: {}", e));
                 }
                 Ok(client) => {
                     info!("[Cache] Redis连接成功");
@@ -110,7 +109,11 @@ impl Server {
         };
         // 选择会话存储配置
         #[cfg(not(feature = "session-redis"))]
-        let session_config = { SessionConfig {} };
+        let session_config = {
+            SessionConfig {
+                expire_secs: config.server.session_expire_secs.max(60),
+            }
+        };
         #[cfg(feature = "session-redis")]
         let session_config = {
             SessionConfig {
@@ -138,9 +141,18 @@ impl Server {
             local_dir: config.local.storage_dir.clone(), // 这个你可以选用默认
         };
         // 选用 MinIO 作为存储后端（以后可用环境变量或配置动态切换）
-        let storage_backend = StorageBackend::Minio;
+        let storage_backend = if config.local.enabled {
+            StorageBackend::Local
+        } else {
+            StorageBackend::Minio
+        };
         // 初始化存储
-        let storage = init_storage(storage_backend, &storage_config).await;
+        let storage = init_storage(storage_backend, &storage_config)
+            .await
+            .map_err(|e| {
+                error!("对象存储初始化失败: {}", e);
+                anyhow::anyhow!("对象存储初始化失败: {}", e)
+            })?;
         let sessions = create_session_manager(session_config).await;
         let cache = create_cache_manager(cache_config).await;
         let event_bus = if config.redis.events.url.is_empty() {
@@ -150,7 +162,7 @@ impl Server {
                 Ok(bus) => bus,
                 Err(e) => {
                     error!("事件广播总线连接失败: {}", e);
-                    panic!("事件广播总线连接失败");
+                    return Err(anyhow::anyhow!("事件广播总线连接失败: {}", e));
                 }
             }
         };
@@ -166,13 +178,13 @@ impl Server {
         let state = AppState { request, manager };
 
         let admin_addr = if config.admin.enabled {
-            let parsed = config.admin.address.parse::<SocketAddr>().unwrap_or_else(|e| {
+            let parsed = config.admin.address.parse::<SocketAddr>().map_err(|e| {
                 error!("无效的管理 API 监听地址 {}: {}", config.admin.address, e);
-                panic!("无效的管理 API 监听地址");
-            });
+                anyhow::anyhow!("无效的管理 API 监听地址")
+            })?;
             if parsed == addr {
                 error!("管理 API 监听地址不能与公网监听地址相同: {}", addr);
-                panic!("管理 API 监听地址不能与公网监听地址相同");
+                return Err(anyhow::anyhow!("管理 API 监听地址不能与公网监听地址相同"));
             }
             Some(parsed)
         } else {
@@ -181,6 +193,7 @@ impl Server {
         };
 
         // 公网路由：不挂载 /manager/** 与管理面板
+        #[allow(unused_mut)]
         let mut app = public_router().layer(Extension(state.clone()));
 
         // 条件编译：仅在启用 swagger 特性时添加
@@ -199,12 +212,12 @@ impl Server {
                 .layer(middleware::from_fn(trust_forwarded_ip))
         });
 
-        Server {
+        Ok(Server {
             addr,
             admin_addr,
             app,
             admin_app,
-        }
+        })
     }
 
     pub async fn run(self) -> Result<(), Box<dyn std::error::Error>> {
@@ -239,33 +252,73 @@ impl Server {
         println!("启动时间     : {}\n", now.format("%Y-%m-%d %H:%M:%S"));
 
         let listener = tokio::net::TcpListener::bind(addr).await?;
+        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+        tokio::spawn(async move {
+            shutdown_signal().await;
+            info!("收到关闭信号，开始优雅关闭");
+            let _ = shutdown_tx.send(true);
+        });
         match (admin_addr, admin_app) {
             (Some(admin_addr), Some(admin_app)) => {
                 let admin_listener = tokio::net::TcpListener::bind(admin_addr).await?;
+                let mut public_rx = shutdown_rx.clone();
                 let public_service = async move {
                     axum::serve(
                         listener,
                         app.into_make_service_with_connect_info::<SocketAddr>(),
                     )
+                    .with_graceful_shutdown(async move {
+                        let _ = public_rx.wait_for(|v| *v).await;
+                    })
                     .await
                 };
+                let mut admin_rx = shutdown_rx;
                 let admin_service = async move {
                     axum::serve(
                         admin_listener,
                         admin_app.into_make_service_with_connect_info::<SocketAddr>(),
                     )
+                    .with_graceful_shutdown(async move {
+                        let _ = admin_rx.wait_for(|v| *v).await;
+                    })
                     .await
                 };
                 tokio::try_join!(public_service, admin_service)?;
             }
             _ => {
+                let mut rx = shutdown_rx;
                 axum::serve(
                     listener,
                     app.into_make_service_with_connect_info::<SocketAddr>(),
                 )
+                .with_graceful_shutdown(async move {
+                    let _ = rx.wait_for(|v| *v).await;
+                })
                 .await?;
             }
         }
+        info!("服务已退出");
         Ok(())
+    }
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
     }
 }

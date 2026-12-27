@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use log::info;
+mod local;
 mod minio;
 
 use std::sync::Arc;
@@ -15,13 +16,13 @@ pub struct StorageConfig {
 
 pub enum StorageBackend {
     Minio,
-    // Local,
+    Local,
 }
 
 pub async fn init_storage(
     backend: StorageBackend,
     config: &StorageConfig,
-) -> Arc<dyn ObjectStorage> {
+) -> anyhow::Result<Arc<dyn ObjectStorage>> {
     match backend {
         StorageBackend::Minio => {
             let storage = minio::MinioStorage::new(
@@ -31,18 +32,16 @@ pub async fn init_storage(
                 &config.bucket,
                 &config.base_url,
             )
-            .await
-            .expect("Failed to init MinIO");
-            storage
-                .test_connection()
-                .await
-                .expect("Failed to connect to MinIO");
+            .await?;
+            storage.test_connection().await?;
             info!("MinIO storage initialized successfully");
-            Arc::new(storage)
-        } // StorageBackend::Local => {
-          //     let storage = local::LocalStorage::new(&config.local_dir, &config.base_url);
-          //     Arc::new(storage)
-          // }
+            Ok(Arc::new(storage))
+        }
+        StorageBackend::Local => {
+            let storage = local::LocalStorage::new(&config.local_dir, &config.base_url)?;
+            info!("本地文件存储初始化成功: {}", config.local_dir);
+            Ok(Arc::new(storage))
+        }
     }
 }
 
@@ -64,4 +63,7 @@ pub trait ObjectStorage: Send + Sync {
 
     /// 删除指定前缀下，除了指定保留文件之外的所有对象
     async fn delete_prefix_except(&self, prefix: &str, except_keys: &[&str]) -> anyhow::Result<()>;
+
+    /// 读取对象内容（本地存储文件服务/下载使用）
+    async fn read(&self, object_path: &str) -> anyhow::Result<Vec<u8>>;
 }

@@ -24,7 +24,7 @@
 - [iteration-plan.md](iteration-plan.md)：活跃问题唯一登记入口，包含优先级/状态/编号规则、问题总表、建议执行批次与验收标准。
 - [feature-roadmap.md](feature-roadmap.md)：新功能候选池与产品路线想法，不混入活跃缺陷表。
 - [adr/README.md](adr/README.md)：架构决策记录索引、模板与状态约定。
-- [api/openapi.md](api/openapi.md)：由 `doc/api/openapi.json` 迁移而来的 REST API 文档（生成物）。
+- [api/openapi.md](api/openapi.md)：由 `docs/api/openapi.json` 生成的 REST API 文档（生成物；接口变更后需同步）。
 - [../admin/README.md](../admin/README.md)：独立 Web 管理面板模块（`/admin/`）的访问方式、功能与安全说明。
 - [../CONTRIBUTING.md](../CONTRIBUTING.md)：贡献流程入口，详细规范引用本目录文档。
 

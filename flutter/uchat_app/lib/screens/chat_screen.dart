@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -29,9 +31,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _messageController = TextEditingController();
   final _scrollController = ScrollController();
   List<ChatMessageDto> _messages = [];
+  Map<int, String> _memberNames = {};
   int? _myUserId;
   bool _loading = true;
   bool _loadingMore = false;
+  bool _sending = false;
   String? _error;
 
   @override
@@ -59,10 +63,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       final repo = ref.read(chatRepositoryProvider);
       final state = await repo.getStateSnapshot();
       final messages = await repo.openConversation(widget.peerId, widget.isGroup);
+      final names = <int, String>{};
+      if (widget.isGroup) {
+        try {
+          final members = await repo.getGroupMembersDetail(widget.peerId);
+          for (final member in members) {
+            names[member.userId] = member.username;
+          }
+        } catch (_) {
+          // 成员名获取失败时退回显示用户 ID。
+        }
+      }
       if (mounted) {
         setState(() {
           _myUserId = state.userId;
           _messages = messages;
+          _memberNames = names;
           _loading = false;
         });
         _scrollToBottom();
@@ -103,19 +119,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
-    if (text.isEmpty || _myUserId == null) return;
+    if (text.isEmpty || _myUserId == null || _sending) return;
 
     _messageController.clear();
 
     final optimistic = ChatMessageDto(
-      messageId: BigInt.from(DateTime.now().millisecondsSinceEpoch),
+      messageId: BigInt.from(
+        DateTime.now().microsecondsSinceEpoch * 1000,
+      ),
       senderId: _myUserId!,
       message: text,
       timestamp: DateTime.now().millisecondsSinceEpoch,
       messageType: 'text',
     );
 
-    setState(() => _messages = [..._messages, optimistic]);
+    setState(() {
+      _sending = true;
+      _messages = [..._messages, optimistic];
+    });
     _scrollToBottom();
 
     try {
@@ -132,8 +153,69 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       }
     } catch (e) {
       if (mounted) {
+        setState(() {
+          _messages = _messages
+              .where((m) => m.messageId != optimistic.messageId)
+              .toList();
+          _messageController.text = text;
+        });
         AppToast.error(context, '发送失败', detail: e.toString());
       }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _sendMedia() async {
+    final controller = TextEditingController();
+    final path = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('发送文件/图片'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            labelText: '本地文件路径',
+            hintText: '/path/to/file.png',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('发送'),
+          ),
+        ],
+      ),
+    );
+    if (path == null || path.isEmpty || _sending) return;
+    try {
+      final file = File(path);
+      final bytes = await file.readAsBytes();
+      final name = path.split(Platform.pathSeparator).last;
+      setState(() => _sending = true);
+      final repo = ref.read(chatRepositoryProvider);
+      await repo.sendMediaMessage(
+        peerId: widget.peerId,
+        isGroup: widget.isGroup,
+        fileName: name,
+        bytes: bytes,
+      );
+      final messages = await repo.openConversation(widget.peerId, widget.isGroup);
+      if (mounted) {
+        setState(() => _messages = messages);
+        _scrollToBottom();
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, '发送媒体失败', detail: e.toString());
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
     }
   }
 
@@ -215,7 +297,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                 isMine: isMine,
                                 avatarPath: isMine ? null : widget.avatarPath,
                                 senderName: widget.isGroup && !isMine
-                                    ? '用户 ${msg.senderId}'
+                                    ? (_memberNames[msg.senderId] ??
+                                        '用户 ${msg.senderId}')
                                     : null,
                               );
                             },
@@ -239,6 +322,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       child: SafeArea(
         child: Row(
           children: [
+            IconButton(
+              tooltip: '发送文件/图片',
+              onPressed: _sending ? null : _sendMedia,
+              icon: const Icon(Icons.attach_file),
+            ),
             Expanded(
               child: TextField(
                 controller: _messageController,
@@ -259,8 +347,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             ),
             const SizedBox(width: 8),
             IconButton.filled(
-              onPressed: _sendMessage,
-              icon: const Icon(Icons.send),
+              onPressed: _sending ? null : _sendMessage,
+              icon: _sending
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.send),
             ),
           ],
         ),

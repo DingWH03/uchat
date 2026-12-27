@@ -110,6 +110,8 @@ impl fmt::Debug for MinioConfig {
 #[derive(Debug, Deserialize, Clone)]
 pub struct LocalStorageConfig {
     pub storage_dir: String,
+    #[serde(default)]
+    pub enabled: bool,
 }
 
 #[cfg(test)]

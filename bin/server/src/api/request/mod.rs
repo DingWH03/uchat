@@ -73,4 +73,44 @@ impl Request {
     pub async fn ping(&self) -> RequestResponse<()> {
         RequestResponse::ok("pong", ())
     }
+
+    /// 简单健康检查响应（保持字段固定，便于探针解析）。
+    pub fn liveness() -> RequestResponse<serde_json::Value> {
+        RequestResponse::ok(
+            "ok",
+            serde_json::json!({
+                "status": "ok",
+                "version": crate::utils::build_info::VERSION,
+            }),
+        )
+    }
+
+    /// 就绪检查：数据库、会话存储、缓存。
+    pub async fn readiness(&self) -> (bool, serde_json::Value) {
+        let (db_ok, session_ok, cache_ok) = tokio::join!(
+            async {
+                match self.db.health_check().await {
+                    Ok(()) => true,
+                    Err(e) => {
+                        error!("readyz 数据库检查失败: {}", e);
+                        false
+                    }
+                }
+            },
+            async { self.sessions.health_check().await },
+            async { self.cache.health_check().await },
+        );
+        let ok = db_ok && session_ok && cache_ok;
+        (
+            ok,
+            serde_json::json!({
+                "status": if ok { "ready" } else { "not_ready" },
+                "checks": { "database": db_ok, "sessions": session_ok, "cache": cache_ok },
+            }),
+        )
+    }
+
+    pub async fn read_stored_file(&self, object_path: &str) -> anyhow::Result<Vec<u8>> {
+        self.storage.read(object_path).await
+    }
 }

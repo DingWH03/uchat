@@ -152,7 +152,71 @@ pub async fn get_me() -> anyhow::Result<UserInfoDto> {
 
 pub async fn update_profile(username: String) -> anyhow::Result<()> {
     let client = get_client().await?;
-    client.api.update_me(&username).await
+    client.update_profile(&username).await
+}
+
+pub async fn upload_avatar(file_name: String, data: Vec<u8>) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    client.upload_avatar(&file_name, data).await
+}
+
+pub async fn send_media_message(
+    peer_id: u32,
+    is_group: bool,
+    file_name: String,
+    data: Vec<u8>,
+) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let msg = client.send_media(peer_id, is_group, &file_name, data).await?;
+    Ok(serde_json::to_string(&msg)?)
+}
+
+pub async fn get_friend_requests_json() -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let list = client.list_friend_requests().await?;
+    Ok(serde_json::to_string(&list)?)
+}
+
+pub async fn accept_friend_request(from_user_id: u32) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.accept_friend_request(from_user_id).await
+}
+
+pub async fn reject_friend_request(from_user_id: u32) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.reject_friend_request(from_user_id).await
+}
+
+pub async fn remove_friend(friend_id: u32) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.delete_friend(friend_id).await
+}
+
+pub async fn get_friend_info_json(user_id: u32) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let info = client.api.get_friend_info(user_id).await?;
+    Ok(serde_json::to_string(&info)?)
+}
+
+pub async fn get_group_members_detail_json(group_id: u32) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let list = client.get_group_members_detail(group_id).await?;
+    Ok(serde_json::to_string(&list)?)
+}
+
+pub async fn rename_group(group_id: u32, title: String) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.rename_group(group_id, &title).await
+}
+
+pub async fn remove_group_member(group_id: u32, user_id: u32) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.remove_group_member(group_id, user_id).await
+}
+
+pub async fn set_group_role(group_id: u32, user_id: u32, role: String) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.set_group_role(group_id, user_id, &role).await
 }
 
 pub async fn change_password(

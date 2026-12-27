@@ -91,25 +91,27 @@ impl MessageDB for PgSqlDB {
         &self,
         group_id: u32,
         sender: u32,
+        message_type: MessageType,
         message: &str,
     ) -> Result<(i64, u64), DBError> {
         let timestamp = Utc::now().timestamp_millis();
 
-        let result = sqlx::query!(
+        let result: (i64,) = sqlx::query_as(
             r#"
-            INSERT INTO ugroup_messages (group_id, sender_id, message, timestamp)
-            VALUES ($1, $2, $3, $4)
+            INSERT INTO ugroup_messages (group_id, sender_id, message_type, message, timestamp)
+            VALUES ($1, $2, $3::message_type, $4, $5)
             RETURNING id
             "#,
-            group_id as i32,
-            sender as i32,
-            message,
-            timestamp
         )
+        .bind(group_id as i32)
+        .bind(sender as i32)
+        .bind(message_type.to_string())
+        .bind(message)
+        .bind(timestamp)
         .fetch_one(&self.pool)
         .await?;
 
-        Ok((timestamp, result.id as u64))
+        Ok((timestamp, result.0 as u64))
     }
 
     async fn get_messages(
@@ -560,5 +562,56 @@ impl MessageDB for PgSqlDB {
         };
 
         Ok(rows.into_iter().map(PgPeerMessageRow::into_pair).collect())
+    }
+
+    async fn mark_conversation_read(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+        message_id: u64,
+        timestamp: i64,
+    ) -> Result<(), DBError> {
+        sqlx::query(
+            "INSERT INTO conversation_read_cursors
+                (user_id, peer_id, is_group, last_read_message_id, last_read_timestamp)
+             VALUES ($1, $2, $3, $4, $5)
+             ON CONFLICT (user_id, peer_id, is_group) DO UPDATE SET
+                last_read_message_id = GREATEST(conversation_read_cursors.last_read_message_id, EXCLUDED.last_read_message_id),
+                last_read_timestamp = GREATEST(conversation_read_cursors.last_read_timestamp, EXCLUDED.last_read_timestamp),
+                updated_at = CURRENT_TIMESTAMP",
+        )
+        .bind(user_id as i32)
+        .bind(peer_id as i32)
+        .bind(is_group)
+        .bind(message_id as i64)
+        .bind(timestamp)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+    async fn get_conversation_read(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+    ) -> Result<Option<uchat_model::ConversationReadCursor>, DBError> {
+        let row = sqlx::query(
+            "SELECT peer_id, is_group, last_read_message_id, last_read_timestamp
+             FROM conversation_read_cursors
+             WHERE user_id = $1 AND peer_id = $2 AND is_group = $3",
+        )
+        .bind(user_id as i32)
+        .bind(peer_id as i32)
+        .bind(is_group)
+        .fetch_optional(&self.pool)
+        .await?;
+        use sqlx::Row;
+        Ok(row.map(|r| uchat_model::ConversationReadCursor {
+            peer_id: r.get::<i32, _>(0) as u32,
+            is_group: r.get::<bool, _>(1),
+            last_read_message_id: r.get::<i64, _>(2) as u64,
+            last_read_timestamp: r.get::<i64, _>(3),
+        }))
     }
 }

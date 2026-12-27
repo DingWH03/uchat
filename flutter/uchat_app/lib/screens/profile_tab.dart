@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -52,8 +54,60 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
       ),
     );
     if (result != null && result.isNotEmpty) {
-      await ref.read(chatRepositoryProvider).updateProfile(result);
+      try {
+        await ref.read(chatRepositoryProvider).updateProfile(result.trim());
+        ref.invalidate(clientStateProvider);
+        if (mounted) {
+          AppToast.success(context, '用户名已更新');
+        }
+      } catch (e) {
+        if (mounted) {
+          AppToast.error(context, '修改失败', detail: e.toString());
+        }
+      }
+    }
+  }
+
+  Future<void> _uploadAvatar() async {
+    final controller = TextEditingController();
+    final path = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('上传头像'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            labelText: '本地图片路径（PNG/JPEG/WebP，≤2MiB）',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('上传'),
+          ),
+        ],
+      ),
+    );
+    if (path == null || path.isEmpty) return;
+    try {
+      final repo = ref.read(chatRepositoryProvider);
+      final bytes = await repo.readLocalFile(path);
+      final name = path.split(Platform.pathSeparator).last;
+      await repo.uploadAvatar(name, bytes);
+      await _loadAvatar();
       ref.invalidate(clientStateProvider);
+      if (mounted) {
+        AppToast.success(context, '头像已更新');
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, '上传头像失败', detail: e.toString());
+      }
     }
   }
 
@@ -89,7 +143,10 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                       oldPassword: oldController.text,
                       newPassword: newController.text,
                     );
-                if (context.mounted) Navigator.pop(context);
+                if (context.mounted) {
+                  Navigator.pop(context);
+                  AppToast.success(context, '密码已修改');
+                }
               } catch (e) {
                 if (context.mounted) {
                   AppToast.error(context, '修改失败', detail: e.toString());
@@ -149,6 +206,11 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                   ),
                 ),
               const SizedBox(height: 32),
+              ListTile(
+                leading: const Icon(Icons.photo_camera),
+                title: const Text('更换头像'),
+                onTap: _uploadAvatar,
+              ),
               ListTile(
                 leading: const Icon(Icons.edit),
                 title: const Text('修改用户名'),

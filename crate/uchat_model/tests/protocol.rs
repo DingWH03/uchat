@@ -140,6 +140,41 @@ fn server_message_roundtrip_and_limits() {
         other => panic!("unexpected message: {other:?}"),
     }
 
+
+    let media = ServerMessage::MediaMessage {
+        message_id: 8,
+        sender: 1,
+        receiver: 2,
+        message_type: uchat_model::MessageType::Image,
+        message: "https://cdn.example.com/a.png".to_string(),
+        timestamp: 1234,
+    };
+    let frame = media.to_frame().unwrap();
+    match ServerMessage::from_frame(&frame).unwrap() {
+        ServerMessage::MediaMessage { message_id, message_type, message, .. } => {
+            assert_eq!(message_id, 8);
+            assert_eq!(message_type, uchat_model::MessageType::Image);
+            assert_eq!(message, "https://cdn.example.com/a.png");
+        }
+        other => panic!("unexpected media message: {other:?}"),
+    }
+    let group_media = ServerMessage::GroupMediaMessage {
+        message_id: 9,
+        sender: 1,
+        group_id: 3,
+        message_type: uchat_model::MessageType::File,
+        message: "https://cdn.example.com/a.pdf".to_string(),
+        timestamp: 1235,
+    };
+    let frame = group_media.to_frame().unwrap();
+    match ServerMessage::from_frame(&frame).unwrap() {
+        ServerMessage::GroupMediaMessage { group_id, message_type, .. } => {
+            assert_eq!(group_id, 3);
+            assert_eq!(message_type, uchat_model::MessageType::File);
+        }
+        other => panic!("unexpected group media message: {other:?}"),
+    }
+
     let event = PublicEvent {
         event_id: 7,
         timestamp: 99,

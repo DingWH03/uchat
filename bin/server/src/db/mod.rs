@@ -1,5 +1,6 @@
 pub mod error;
 pub mod factory;
+pub mod migrations;
 #[cfg(feature = "mysql")]
 mod mysql;
 #[cfg(feature = "postgres")]
@@ -12,9 +13,10 @@ use async_trait::async_trait;
 use crate::db::error::DBError;
 
 use uchat_model::{
-    FullPrivateMessage, GroupDetailedInfo, GroupSimpleInfo, IdMessagePair, ManagerUserSimpleInfo,
-    MessageType, PreviewPrivateMessage, RoleType, SessionMessage, UpdateTimestamps,
-    UserDetailedInfo, UserSimpleInfo,
+    ConversationReadCursor, FriendRequestInfo, FullGroupMessage, FullPrivateMessage, GroupDetailedInfo,
+    GroupMemberInfo, GroupSimpleInfo, IdMessagePair, ManagerUserSimpleInfo, MessageType,
+    PreviewPrivateMessage, RoleType, SessionMessage, UpdateTimestamps, UserDetailedInfo,
+    UserSimpleInfo,
     request::{PatchUserRequest, UpdateUserRequest},
 };
 
@@ -24,6 +26,8 @@ pub trait InitDB: Send + Sync {
     async fn init(database_url: &str) -> Result<Self>
     where
         Self: Sized;
+    /// 健康检查（SELECT 1）
+    async fn health_check(&self) -> Result<(), DBError>;
 }
 
 #[async_trait]
@@ -70,6 +74,18 @@ pub trait FriendDB: Send + Sync {
     async fn add_friend(&self, user_id: u32, friend_id: u32) -> Result<(), DBError>;
     /// 删除好友
     async fn delete_friendship(&self, user_id: u32, friend_id: u32) -> Result<(), DBError>;
+    /// 是否已经是好友
+    async fn are_friends(&self, user_id: u32, friend_id: u32) -> Result<bool, DBError>;
+    /// 是否存在待处理好友申请（from -> to）
+    async fn has_friend_request(&self, from_user_id: u32, to_user_id: u32) -> Result<bool, DBError>;
+    /// 创建好友申请；若存在反向申请由业务层决定直接接受
+    async fn create_friend_request(&self, from_user_id: u32, to_user_id: u32) -> Result<(), DBError>;
+    /// 查询收到的好友申请
+    async fn get_friend_requests(&self, user_id: u32) -> Result<Vec<FriendRequestInfo>, DBError>;
+    /// 同意好友申请（to_user_id 同意 from_user_id）
+    async fn accept_friend_request(&self, user_id: u32, from_user_id: u32) -> Result<(), DBError>;
+    /// 拒绝好友申请
+    async fn reject_friend_request(&self, user_id: u32, from_user_id: u32) -> Result<(), DBError>;
 }
 
 #[async_trait]
@@ -91,6 +107,16 @@ pub trait GroupDB: Send + Sync {
     async fn join_group(&self, user_id: u32, group_id: u32) -> Result<(), DBError>;
     /// 退出群聊
     async fn leave_group(&self, user_id: u32, group_id: u32) -> Result<(), DBError>;
+    /// 查询群成员角色 (owner/admin/member)
+    async fn get_group_member_role(&self, group_id: u32, user_id: u32) -> Result<Option<String>, DBError>;
+    /// 群成员及角色列表
+    async fn get_group_members_with_roles(&self, group_id: u32) -> Result<Vec<GroupMemberInfo>, DBError>;
+    /// 修改群名称
+    async fn update_group_name(&self, group_id: u32, title: &str) -> Result<(), DBError>;
+    /// 移除群成员
+    async fn remove_group_member(&self, group_id: u32, user_id: u32) -> Result<(), DBError>;
+    /// 设置群成员角色
+    async fn set_group_member_role(&self, group_id: u32, user_id: u32, role: &str) -> Result<(), DBError>;
 }
 
 #[async_trait]
@@ -108,6 +134,7 @@ pub trait MessageDB: Send + Sync {
         &self,
         group_id: u32,
         sender: u32,
+        message_type: MessageType,
         message: &str,
     ) -> Result<(i64, u64), DBError>;
     /// 获取私聊聊天记录
@@ -188,6 +215,22 @@ pub trait MessageDB: Send + Sync {
         after_id: Option<u64>,
         limit: u32,
     ) -> Result<Vec<IdMessagePair>, DBError>;
+    /// 更新会话已读游标（单调递增）
+    async fn mark_conversation_read(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+        message_id: u64,
+        timestamp: i64,
+    ) -> Result<(), DBError>;
+    /// 获取会话已读游标
+    async fn get_conversation_read(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+    ) -> Result<Option<ConversationReadCursor>, DBError>;
 }
 
 #[async_trait]
@@ -215,6 +258,16 @@ pub trait ManagerDB: Send + Sync {
     async fn delete_private_message(&self, message_id: u64) -> Result<u64, DBError>;
     /// 获取一个私聊聊天记录
     async fn get_private_message(&self, message_id: u64) -> Result<FullPrivateMessage, DBError>;
+    /// 获取全部群聊近期消息
+    async fn get_recent_group_messages(
+        &self,
+        count: u32,
+        offset: u32,
+    ) -> Result<Vec<uchat_model::PreviewGroupMessage>, DBError>;
+    /// 获取单条群聊消息
+    async fn get_group_message(&self, message_id: u64) -> Result<FullGroupMessage, DBError>;
+    /// 删除群聊消息，返回受影响行数
+    async fn delete_group_message(&self, message_id: u64) -> Result<u64, DBError>;
 }
 
 // 综合 trait，将所有子 trait 组合起来

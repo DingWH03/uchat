@@ -177,6 +177,16 @@ impl SyncService {
         }
 
         storage.mark_conversation_read(peer_id, is_group).await?;
+        if let Ok((last_ts, last_id)) = storage.get_latest_message_cursor(peer_id, is_group).await {
+            if last_id > 0 {
+                if let Err(e) = api
+                    .mark_conversation_read(peer_id, is_group, last_id, last_ts)
+                    .await
+                {
+                    log::debug!("report read cursor failed: {}", e);
+                }
+            }
+        }
         let _ = events.send(ClientEvent::ConversationRead { peer_id, is_group });
 
         storage

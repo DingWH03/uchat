@@ -2,7 +2,8 @@ use super::MysqlDB;
 use crate::db::{UserDB, error::DBError};
 use anyhow::Result;
 use async_trait::async_trait;
-use sqlx::Arguments;
+use sqlx::{Arguments, Row};
+use chrono::NaiveDateTime;
 use uchat_model::{
     RoleType, UpdateTimestamps, UserDetailedInfo,
     request::{PatchUserRequest, UpdateUserRequest},
@@ -15,124 +16,91 @@ impl UserDB for MysqlDB {
         &self,
         user_id: u32,
     ) -> Result<(String, RoleType), DBError> {
-        let row = sqlx::query!(
-            r#"
-            SELECT password_hash, role as `role: RoleType`
-            FROM users
-            WHERE id = ?
-            "#,
-            user_id
-        )
-        .fetch_optional(&self.pool)
-        .await?;
-
-        if let Some(row) = row {
-            let password = row.password_hash;
-            Ok((password, row.role))
-        } else {
-            Err(DBError::NotFound)
-        }
-    }
-
-    /// 查询用户密码哈希
-    async fn get_password_hash(&self, id: u32) -> Result<String, DBError> {
-        let row = sqlx::query!("SELECT password_hash FROM users WHERE id = ?", id)
+        let row = sqlx::query("SELECT password_hash, role FROM users WHERE id = ?")
+            .bind(user_id)
             .fetch_optional(&self.pool)
             .await?;
-
-        if let Some(row) = row {
-            let password = row.password_hash;
-            Ok(password)
-        } else {
-            Err(DBError::NotFound)
+        match row {
+            Some(row) => {
+                let password: String = row.get(0);
+                let role_str: String = row.get(1);
+                let role = role_str.parse::<RoleType>().map_err(|_| {
+                    DBError::Other(format!("invalid role: {role_str}"))
+                })?;
+                Ok((password, role))
+            }
+            None => Err(DBError::NotFound),
         }
     }
 
-    /// 更新用户密码
+    async fn get_password_hash(&self, id: u32) -> Result<String, DBError> {
+        let password: Option<String> =
+            sqlx::query_scalar("SELECT password_hash FROM users WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+        password.ok_or(DBError::NotFound)
+    }
+
     async fn update_password(&self, id: u32, new_password_hash: &str) -> Result<(), DBError> {
-        sqlx::query!(
-            "UPDATE users SET password_hash = ? WHERE id = ?",
-            new_password_hash,
-            id
-        )
-        .execute(&self.pool)
-        .await?;
-
-        Ok(())
-    }
-
-    /// 获取用户的好友和群组更新时间（返回时间戳，单位：秒）
-    async fn get_update_timestamps(&self, id: u32) -> Result<UpdateTimestamps, DBError> {
-        let row = sqlx::query!(
-            "SELECT friends_updated_at, groups_updated_at FROM users WHERE id = ?",
-            id
-        )
-        .fetch_optional(&self.pool)
-        .await?;
-
-        if let Some(row) = row {
-            let friends_ts = row
-                .friends_updated_at
-                .ok_or(DBError::NotFound)?
-                .and_utc()
-                .timestamp();
-            let groups_ts = row
-                .groups_updated_at
-                .ok_or(DBError::NotFound)?
-                .and_utc()
-                .timestamp();
-            Ok(UpdateTimestamps {
-                friends_updated_at: friends_ts,
-                groups_updated_at: groups_ts,
-            })
-        } else {
-            Err(DBError::NotFound)
-        }
-    }
-
-    /// 创建新用户
-    async fn new_user(&self, username: &str, password_hash: &str) -> Result<u32, DBError> {
-        let result = sqlx::query!(
-            "INSERT INTO users (username, password_hash) VALUES (?, ?)",
-            username,
-            password_hash
-        )
-        .execute(&self.pool)
-        .await?;
-
-        // 获取插入的自增ID
-        let last_insert_id = result.last_insert_id() as u32;
-
-        Ok(last_insert_id)
-    }
-
-    /// 删除用户
-    async fn delete_user(&self, id: u32) -> Result<(), DBError> {
-        sqlx::query!("DELETE FROM users WHERE id = ?", id)
+        sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+            .bind(new_password_hash)
+            .bind(id)
             .execute(&self.pool)
             .await?;
-
         Ok(())
     }
 
-    /// 完整更新用户信息
+    async fn get_update_timestamps(&self, id: u32) -> Result<UpdateTimestamps, DBError> {
+        let row = sqlx::query("SELECT friends_updated_at, groups_updated_at FROM users WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        match row {
+            Some(row) => {
+                let friends: Option<NaiveDateTime> = row.get(0);
+                let groups: Option<NaiveDateTime> = row.get(1);
+                let friends_ts = friends.ok_or(DBError::NotFound)?.and_utc().timestamp();
+                let groups_ts = groups.ok_or(DBError::NotFound)?.and_utc().timestamp();
+                Ok(UpdateTimestamps {
+                    friends_updated_at: friends_ts,
+                    groups_updated_at: groups_ts,
+                })
+            }
+            None => Err(DBError::NotFound),
+        }
+    }
+
+    async fn new_user(&self, username: &str, password_hash: &str) -> Result<u32, DBError> {
+        let result = sqlx::query("INSERT INTO users (username, password_hash) VALUES (?, ?)")
+            .bind(username)
+            .bind(password_hash)
+            .execute(&self.pool)
+            .await?;
+        Ok(result.last_insert_id() as u32)
+    }
+
+    async fn delete_user(&self, id: u32) -> Result<(), DBError> {
+        sqlx::query("DELETE FROM users WHERE id = ?")
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     async fn update_user_info_full(
         &self,
         id: u32,
         update: UpdateUserRequest,
     ) -> Result<(), DBError> {
-        sqlx::query!(
-            "UPDATE users SET username = ? WHERE id = ?",
-            update.username,
-            id
-        )
-        .execute(&self.pool)
-        .await?;
-
+        sqlx::query("UPDATE users SET username = ? WHERE id = ?")
+            .bind(update.username)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 
-    /// 部分更新用户信息
     async fn update_user_info_partial(
         &self,
         id: u32,
@@ -163,31 +131,33 @@ impl UserDB for MysqlDB {
 
     /// 更新用户头像
     async fn update_user_avatar(&self, id: u32, avatar_url: &str) -> Result<(), DBError> {
-        sqlx::query!(
-            "UPDATE users SET avatar_url = ? WHERE id = ?",
-            avatar_url,
-            id
-        )
-        .execute(&self.pool)
-        .await?;
-
+        sqlx::query("UPDATE users SET avatar_url = ? WHERE id = ?")
+            .bind(avatar_url)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 
-    /// 根据id查找用户详细信息
     async fn get_userinfo(&self, id: u32) -> Result<Option<UserDetailedInfo>, DBError> {
-        let row = sqlx::query_as!(
-            UserDetailedInfo,
-            r#"
-            SELECT id as user_id, username, role as "role: RoleType", avatar_url
-            FROM users
-            WHERE id = ?
-            "#,
-            id
-        )
-        .fetch_optional(&self.pool)
-        .await?;
-
-        Ok(row)
+        let row = sqlx::query("SELECT id, username, role, avatar_url FROM users WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        match row {
+            Some(row) => {
+                let role_str: String = row.get(2);
+                let role = role_str.parse::<RoleType>().map_err(|_| {
+                    DBError::Other(format!("invalid role: {role_str}"))
+                })?;
+                Ok(Some(UserDetailedInfo {
+                    user_id: row.get(0),
+                    username: row.get(1),
+                    role,
+                    avatar_url: row.get(3),
+                }))
+            }
+            None => Ok(None),
+        }
     }
 }

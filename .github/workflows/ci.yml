@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          toolchain: 1.100.0
+          components: rustfmt, clippy
+      - name: Version consistency
+        run: python3 tools/check_version.py
+      - name: Check workspace
+        env:
+          SQLX_OFFLINE: "true"
+        run: |
+          cargo check --workspace --all-targets \
+            --no-default-features --features postgres,session-redis,cache-redis
+      - name: Check MySQL feature
+        env:
+          SQLX_OFFLINE: "true"
+        run: |
+          cargo check -p uchat-server --no-default-features --features mysql,session-redis,cache-redis
+      - name: Test workspace
+        env:
+          SQLX_OFFLINE: "true"
+        run: |
+          cargo test --workspace \
+            --no-default-features --features postgres,session-redis,cache-redis
+      - name: Admin JS syntax
+        run: node --check admin/app.js
+      - name: Clippy (advisory)
+        continue-on-error: true
+        env:
+          SQLX_OFFLINE: "true"
+        run: |
+          cargo clippy --workspace --all-targets \
+            --no-default-features --features postgres,session-redis,cache-redis
+
+  flutter:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flutter/uchat_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.3
+          channel: stable
+      - name: Pub get
+        run: flutter pub get
+      - name: Analyze
+        run: flutter analyze --no-fatal-infos
+      - name: Test
+        run: flutter test

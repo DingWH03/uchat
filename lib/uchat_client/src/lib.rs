@@ -119,6 +119,91 @@ impl UchatClient {
         api_result
     }
 
+    pub async fn update_profile(&self, username: &str) -> anyhow::Result<()> {
+        self.api.update_me(username).await?;
+        let info = self.api.get_me().await?;
+        {
+            let mut state = self.state.lock().await;
+            state.user_info = Some(info);
+        }
+        Ok(())
+    }
+
+    pub async fn upload_avatar(&self, file_name: &str, data: Vec<u8>) -> anyhow::Result<String> {
+        let url = self.api.upload_avatar(file_name, data.clone()).await?;
+        let info = self.api.get_me().await?;
+        if let Some((ext, _)) = avatar::detect_image_type(&data) {
+            if let Err(e) = self.storage.save_avatar(info.user_id, &data, ext).await {
+                log::warn!("cache uploaded avatar failed: {}", e);
+            }
+        }
+        {
+            let mut state = self.state.lock().await;
+            state.user_info = Some(info);
+        }
+        Ok(url)
+    }
+
+    pub async fn send_media(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+        file_name: &str,
+        data: Vec<u8>,
+    ) -> anyhow::Result<SessionMessage> {
+        let msg = self
+            .api
+            .send_media(peer_id, is_group, file_name, data)
+            .await?;
+        self.storage
+            .upsert_messages(peer_id, is_group, std::slice::from_ref(&msg))
+            .await?;
+        let _ = self.events.send(ClientEvent::NewMessage {
+            peer_id,
+            is_group,
+            message: msg.clone(),
+        });
+        Ok(msg)
+    }
+
+    pub async fn list_friend_requests(&self) -> anyhow::Result<Vec<uchat_model::FriendRequestInfo>> {
+        self.api.list_friend_requests().await
+    }
+
+    pub async fn accept_friend_request(&self, from_user_id: u32) -> anyhow::Result<()> {
+        self.api.accept_friend_request(from_user_id).await?;
+        self.refresh_contacts().await
+    }
+
+    pub async fn reject_friend_request(&self, from_user_id: u32) -> anyhow::Result<()> {
+        self.api.reject_friend_request(from_user_id).await
+    }
+
+    pub async fn delete_friend(&self, friend_id: u32) -> anyhow::Result<()> {
+        self.api.delete_friend(friend_id).await?;
+        self.refresh_contacts().await
+    }
+
+    pub async fn get_group_members_detail(
+        &self,
+        group_id: u32,
+    ) -> anyhow::Result<Vec<uchat_model::GroupMemberInfo>> {
+        self.api.get_group_members_detail(group_id).await
+    }
+
+    pub async fn rename_group(&self, group_id: u32, title: &str) -> anyhow::Result<()> {
+        self.api.update_group_name(group_id, title).await?;
+        self.refresh_contacts().await
+    }
+
+    pub async fn remove_group_member(&self, group_id: u32, user_id: u32) -> anyhow::Result<()> {
+        self.api.remove_group_member(group_id, user_id).await
+    }
+
+    pub async fn set_group_role(&self, group_id: u32, user_id: u32, role: &str) -> anyhow::Result<()> {
+        self.api.set_group_role(group_id, user_id, role).await
+    }
+
     /// 停止 WebSocket 监督任务并关闭当前连接（供退出/切换服务器/重置客户端使用）。
     pub async fn shutdown(&self) {
         self.stop_ws().await;

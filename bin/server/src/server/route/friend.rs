@@ -26,4 +26,20 @@ pub fn router() -> Router {
             "/status",
             post(handler::request::friend::status_friend::handle_get_status_by_userid),
         )
+        .route(
+            "/requests",
+            get(handler::request::friend::manage::handle_get_friend_requests),
+        )
+        .route(
+            "/request/accept",
+            post(handler::request::friend::manage::handle_accept_friend_request),
+        )
+        .route(
+            "/request/reject",
+            post(handler::request::friend::manage::handle_reject_friend_request),
+        )
+        .route(
+            "/remove",
+            post(handler::request::friend::manage::handle_delete_friend),
+        )
 }

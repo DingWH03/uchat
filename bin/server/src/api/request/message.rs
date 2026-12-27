@@ -1,6 +1,6 @@
 use axum::extract::ws::Message;
 use log::{debug, error, warn};
-use uchat_model::{frame::FrameCodec, message::ServerMessage, MessageType};
+use uchat_model::{frame::FrameCodec, message::ServerMessage, request::RequestResponse, MessageType, SessionMessage};
 
 use super::utils::validate_message_content;
 use super::Request;
@@ -143,7 +143,7 @@ impl Request {
             }
         }
         // 存储到数据库中
-        match self.db.add_group_message(group_id, sender_id, msg).await {
+        match self.db.add_group_message(group_id, sender_id, MessageType::Text, msg).await {
             Ok((timestamp, message_id)) => {
                 debug!(
                     "用户 {} 发送群消息给 {} 成功，消息message_id: {}, timestamp: {}",
@@ -170,4 +170,183 @@ impl Request {
             }
         }
     }
+
+    /// 上传并发送媒体消息：图片/文件/视频/音频统一存储到对象存储并广播 URL。
+    pub async fn send_media(
+        &self,
+        sender_id: u32,
+        peer_id: u32,
+        is_group: bool,
+        file_name: &str,
+        bytes: &[u8],
+    ) -> RequestResponse<SessionMessage> {
+        const MAX_MEDIA_BYTES: usize = 20 * 1024 * 1024;
+        if bytes.is_empty() || bytes.len() > MAX_MEDIA_BYTES {
+            return RequestResponse::bad_request("媒体文件大小超出限制（最大 20 MiB）");
+        }
+        if is_group {
+            match self.get_group_member_ids(peer_id).await {
+                Ok(ids) if ids.contains(&sender_id) => {}
+                Ok(_) => return RequestResponse::forbidden(),
+                Err(e) => {
+                    error!("校验群成员失败: {}", e);
+                    return RequestResponse::err("服务器内部错误");
+                }
+            }
+        } else {
+            if peer_id == sender_id {
+                return RequestResponse::bad_request("不能给自己发送消息");
+            }
+            match self.db.get_userinfo(peer_id).await {
+                Ok(Some(_)) => {}
+                Ok(None) => return RequestResponse::bad_request("接收用户不存在"),
+                Err(e) => {
+                    error!("校验接收用户失败: {}", e);
+                    return RequestResponse::err("服务器内部错误");
+                }
+            }
+        }
+
+        let (message_type, ext) = infer_media_type(request_file_name(file_name), bytes);
+        let object_path = format!(
+            "media/{}/{}.{}",
+            sender_id,
+            uuid::Uuid::new_v4(),
+            ext
+        );
+        let content_type = match message_type {
+            MessageType::Image => "image/*",
+            MessageType::Audio => "audio/*",
+            MessageType::Video => "video/*",
+            _ => "application/octet-stream",
+        };
+        let url = match self.storage.upload(&object_path, bytes, content_type).await {
+            Ok(url) => url,
+            Err(e) => {
+                error!("上传媒体文件失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        };
+
+        if is_group {
+            let (timestamp, message_id) = match self
+                .db
+                .add_group_message(peer_id, sender_id, message_type, &url)
+                .await
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    error!("保存群媒体消息失败: {}", e);
+                    return RequestResponse::err("服务器内部错误");
+                }
+            };
+            let server_message = ServerMessage::GroupMediaMessage {
+                message_id,
+                sender: sender_id,
+                group_id: peer_id,
+                message_type,
+                message: url.clone(),
+                timestamp,
+            };
+            let frame = match server_message.to_frame() {
+                Ok(frame) => frame,
+                Err(e) => {
+                    error!("编码群媒体消息失败: {:?}", e);
+                    return RequestResponse::err("服务器内部错误");
+                }
+            };
+            let recipients = match self.get_group_member_ids(peer_id).await {
+                Ok(ids) => ids,
+                Err(e) => {
+                    error!("获取群成员失败: {}", e);
+                    return RequestResponse::err("服务器内部错误");
+                }
+            };
+            self.event_bus
+                .broadcast_frame(&self.sessions, &recipients, frame)
+                .await;
+            RequestResponse::ok(
+                "发送成功",
+                SessionMessage {
+                    message_id,
+                    message_type,
+                    sender_id,
+                    message: url,
+                    timestamp,
+                },
+            )
+        } else {
+            let (timestamp, message_id) = match self
+                .db
+                .add_message(sender_id, peer_id, message_type, &url)
+                .await
+            {
+                Ok(v) => v,
+                Err(e) => {
+                    error!("保存私聊媒体消息失败: {}", e);
+                    return RequestResponse::err("服务器内部错误");
+                }
+            };
+            let server_message = ServerMessage::MediaMessage {
+                message_id,
+                sender: sender_id,
+                receiver: peer_id,
+                message_type,
+                message: url.clone(),
+                timestamp,
+            };
+            let frame = match server_message.to_frame() {
+                Ok(frame) => frame,
+                Err(e) => {
+                    error!("编码私聊媒体消息失败: {:?}", e);
+                    return RequestResponse::err("服务器内部错误");
+                }
+            };
+            self.event_bus
+                .broadcast_frame(&self.sessions, &[peer_id, sender_id], frame)
+                .await;
+            RequestResponse::ok(
+                "发送成功",
+                SessionMessage {
+                    message_id,
+                    message_type,
+                    sender_id,
+                    message: url,
+                    timestamp,
+                },
+            )
+        }
+    }
+}
+
+fn request_file_name(file_name: &str) -> &str {
+    file_name
+}
+
+fn infer_media_type(file_name: &str, bytes: &[u8]) -> (MessageType, String) {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        return (MessageType::Image, "png".to_string());
+    }
+    if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        return (MessageType::Image, "jpg".to_string());
+    }
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return (MessageType::Image, "webp".to_string());
+    }
+    if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
+        return (MessageType::Image, "gif".to_string());
+    }
+    let ext = file_name
+        .rsplit('.')
+        .next()
+        .filter(|e| !e.is_empty() && e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric()))
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_else(|| "bin".to_string());
+    let message_type = match ext.as_str() {
+        "mp4" | "mov" | "webm" | "mkv" => MessageType::Video,
+        "mp3" | "wav" | "ogg" | "m4a" | "flac" => MessageType::Audio,
+        "png" | "jpg" | "jpeg" | "webp" | "gif" => MessageType::Image,
+        _ => MessageType::File,
+    };
+    (message_type, ext)
 }
