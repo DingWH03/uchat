@@ -84,8 +84,10 @@ SQL_CREATE_TABLES = [
         timestamp BIGINT DEFAULT 0 NOT NULL,
         FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
         FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE,
-        INDEX idx_sender_receiver_time (sender_id, receiver_id, timestamp),
-        INDEX idx_receiver_time (receiver_id, timestamp)
+        INDEX idx_sender_receiver_time (sender_id, receiver_id, timestamp, id),
+        INDEX idx_receiver_sender_time (receiver_id, sender_id, timestamp, id),
+        INDEX idx_receiver_time (receiver_id, timestamp, id),
+        INDEX idx_messages_timestamp_id (timestamp, id)
     );
     """,
     # friendships
@@ -120,7 +122,7 @@ SQL_CREATE_TABLES = [
         PRIMARY KEY (group_id, user_id),
         FOREIGN KEY (group_id) REFERENCES ugroups(id) ON DELETE CASCADE,
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-        INDEX idx_user_id (user_id)
+        INDEX idx_user_id (user_id, group_id)
     );
     """,
     # ugroup_messages
@@ -134,8 +136,9 @@ SQL_CREATE_TABLES = [
         timestamp BIGINT DEFAULT 0 NOT NULL,
         FOREIGN KEY (group_id) REFERENCES ugroups(id) ON DELETE CASCADE,
         FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
-        INDEX idx_group_time (group_id, timestamp),
-        INDEX idx_sender_group_time (sender_id, group_id, timestamp)
+        INDEX idx_group_time (group_id, timestamp, id),
+        INDEX idx_group_timestamp_id (timestamp, id),
+        INDEX idx_sender_group_time (sender_id, group_id, timestamp, id)
     );
     """,
     # view（用 OR REPLACE，避免重复创建报错）

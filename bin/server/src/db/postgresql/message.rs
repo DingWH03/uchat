@@ -6,6 +6,58 @@ use chrono::Utc;
 use std::collections::HashMap;
 use uchat_model::{IdMessagePair, MessageType, SessionMessage};
 
+#[derive(sqlx::FromRow)]
+struct PgMessageRow {
+    id: i64,
+    sender_id: i32,
+    timestamp: i64,
+    message_type: MessageType,
+    message: String,
+}
+
+impl PgMessageRow {
+    fn into_session(self) -> SessionMessage {
+        SessionMessage {
+            message_id: self.id as u64,
+            sender_id: self.sender_id as u32,
+            timestamp: self.timestamp,
+            message_type: self.message_type,
+            message: self.message,
+        }
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct PgPeerMessageRow {
+    peer_id: i32,
+    id: i64,
+    sender_id: i32,
+    timestamp: i64,
+    message_type: MessageType,
+    message: String,
+}
+
+impl PgPeerMessageRow {
+    fn into_pair(self) -> IdMessagePair {
+        IdMessagePair {
+            id: self.peer_id as u32,
+            message: SessionMessage {
+                message_id: self.id as u64,
+                sender_id: self.sender_id as u32,
+                timestamp: self.timestamp,
+                message_type: self.message_type,
+                message: self.message,
+            },
+        }
+    }
+}
+
+fn pg_cursor_id(after_id: Option<u64>) -> i64 {
+    after_id
+        .and_then(|id| i64::try_from(id).ok())
+        .unwrap_or(i64::MAX)
+}
+
 #[async_trait]
 impl MessageDB for PgSqlDB {
     async fn add_message(
@@ -215,83 +267,104 @@ impl MessageDB for PgSqlDB {
         &self,
         group_id: u32,
         after: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> Result<Vec<SessionMessage>, DBError> {
-        let rows = sqlx::query!(
-            r#"
-            SELECT
-                id,
-                sender_id,
-                timestamp,
-                message_type as "message_type: MessageType",
-                message
-            FROM ugroup_messages
-            WHERE group_id = $1
-            AND timestamp > $2
-            ORDER BY timestamp ASC
-            LIMIT $3
-            "#,
-            group_id as i32,
-            after,
-            limit as i64
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = if after_id.is_some() {
+            sqlx::query_as::<_, PgMessageRow>(
+                r#"
+                SELECT id, sender_id, timestamp, message_type, message
+                FROM ugroup_messages
+                WHERE group_id = $1
+                  AND (timestamp > $2 OR (timestamp = $2 AND id > $3))
+                ORDER BY timestamp ASC, id ASC
+                LIMIT $4
+                "#,
+            )
+            .bind(group_id as i32)
+            .bind(after)
+            .bind(pg_cursor_id(after_id))
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            sqlx::query_as::<_, PgMessageRow>(
+                r#"
+                SELECT id, sender_id, timestamp, message_type, message
+                FROM ugroup_messages
+                WHERE group_id = $1
+                  AND timestamp > $2
+                ORDER BY timestamp ASC, id ASC
+                LIMIT $3
+                "#,
+            )
+            .bind(group_id as i32)
+            .bind(after)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        };
 
-        Ok(rows
-            .into_iter()
-            .map(|r| SessionMessage {
-                message_id: r.id as u64,
-                sender_id: r.sender_id as u32,
-                timestamp: r.timestamp,
-                message_type: r.message_type,
-                message: r.message,
-            })
-            .collect())
+        Ok(rows.into_iter().map(PgMessageRow::into_session).collect())
     }
 
     async fn get_all_group_messages_after_timestamp(
         &self,
         user_id: u32,
         after: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> Result<Vec<IdMessagePair>, DBError> {
-        let rows = sqlx::query!(
-            r#"
-            SELECT
-                m.id,
-                m.group_id,
-                m.sender_id,
-                m.timestamp,
-                m.message_type as "message_type: MessageType",
-                m.message
-            FROM ugroup_messages m
-            JOIN group_members um ON m.group_id = um.group_id
-            WHERE um.user_id = $1
-            AND m.timestamp > $2
-            ORDER BY m.timestamp ASC
-            LIMIT $3
-            "#,
-            user_id as i32,
-            after,
-            limit as i64
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = if after_id.is_some() {
+            sqlx::query_as::<_, PgPeerMessageRow>(
+                r#"
+                SELECT
+                    m.group_id AS peer_id,
+                    m.id,
+                    m.sender_id,
+                    m.timestamp,
+                    m.message_type,
+                    m.message
+                FROM ugroup_messages m
+                JOIN group_members um ON m.group_id = um.group_id
+                WHERE um.user_id = $1
+                  AND (m.timestamp > $2 OR (m.timestamp = $2 AND m.id > $3))
+                ORDER BY m.timestamp ASC, m.id ASC
+                LIMIT $4
+                "#,
+            )
+            .bind(user_id as i32)
+            .bind(after)
+            .bind(pg_cursor_id(after_id))
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            sqlx::query_as::<_, PgPeerMessageRow>(
+                r#"
+                SELECT
+                    m.group_id AS peer_id,
+                    m.id,
+                    m.sender_id,
+                    m.timestamp,
+                    m.message_type,
+                    m.message
+                FROM ugroup_messages m
+                JOIN group_members um ON m.group_id = um.group_id
+                WHERE um.user_id = $1
+                  AND m.timestamp > $2
+                ORDER BY m.timestamp ASC, m.id ASC
+                LIMIT $3
+                "#,
+            )
+            .bind(user_id as i32)
+            .bind(after)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        };
 
-        Ok(rows
-            .into_iter()
-            .map(|r| IdMessagePair {
-                id: r.group_id as u32,
-                message: SessionMessage {
-                    message_id: r.id as u64,
-                    sender_id: r.sender_id as u32,
-                    timestamp: r.timestamp,
-                    message_type: r.message_type,
-                    message: r.message,
-                },
-            })
-            .collect())
+        Ok(rows.into_iter().map(PgPeerMessageRow::into_pair).collect())
     }
 
     async fn get_latest_timestamp_with_user(
@@ -375,88 +448,117 @@ impl MessageDB for PgSqlDB {
         user1_id: u32,
         user2_id: u32,
         after: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> Result<Vec<SessionMessage>, DBError> {
-        let rows = sqlx::query!(
-            r#"
-            SELECT
-                id,
-                sender_id,
-                timestamp,
-                message_type as "message_type: MessageType",
-                message
-            FROM messages
-            WHERE ((sender_id = $1 AND receiver_id = $2) OR (sender_id = $3 AND receiver_id = $4))
-              AND timestamp > $5
-            ORDER BY timestamp ASC
-            LIMIT $6
-            "#,
-            user1_id as i32,
-            user2_id as i32,
-            user2_id as i32,
-            user1_id as i32,
-            after,
-            limit as i64
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = if after_id.is_some() {
+            sqlx::query_as::<_, PgMessageRow>(
+                r#"
+                SELECT id, sender_id, timestamp, message_type, message
+                FROM messages
+                WHERE ((sender_id = $1 AND receiver_id = $2) OR (sender_id = $3 AND receiver_id = $4))
+                  AND (timestamp > $5 OR (timestamp = $5 AND id > $6))
+                ORDER BY timestamp ASC, id ASC
+                LIMIT $7
+                "#,
+            )
+            .bind(user1_id as i32)
+            .bind(user2_id as i32)
+            .bind(user2_id as i32)
+            .bind(user1_id as i32)
+            .bind(after)
+            .bind(pg_cursor_id(after_id))
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            sqlx::query_as::<_, PgMessageRow>(
+                r#"
+                SELECT id, sender_id, timestamp, message_type, message
+                FROM messages
+                WHERE ((sender_id = $1 AND receiver_id = $2) OR (sender_id = $3 AND receiver_id = $4))
+                  AND timestamp > $5
+                ORDER BY timestamp ASC, id ASC
+                LIMIT $6
+                "#,
+            )
+            .bind(user1_id as i32)
+            .bind(user2_id as i32)
+            .bind(user2_id as i32)
+            .bind(user1_id as i32)
+            .bind(after)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        };
 
-        Ok(rows
-            .into_iter()
-            .map(|r| SessionMessage {
-                message_id: r.id as u64,
-                sender_id: r.sender_id as u32,
-                timestamp: r.timestamp,
-                message_type: r.message_type,
-                message: r.message,
-            })
-            .collect())
+        Ok(rows.into_iter().map(PgMessageRow::into_session).collect())
     }
 
     async fn get_all_private_messages_after_timestamp(
         &self,
         user_id: u32,
         after: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> Result<Vec<IdMessagePair>, DBError> {
-        let rows = sqlx::query!(
-            r#"
-            SELECT
-                CASE
-                    WHEN sender_id = $1 THEN receiver_id
-                    ELSE sender_id
-                END as "peer_id!",
-                id as "id!",
-                sender_id as "sender_id!",
-                timestamp as "timestamp!",
-                message_type as "message_type: MessageType",
-                message as "message!"
-            FROM messages
-            WHERE (sender_id = $2 OR receiver_id = $3) AND timestamp > $4
-            ORDER BY timestamp ASC
-            LIMIT $5
-            "#,
-            user_id as i32,
-            user_id as i32,
-            user_id as i32,
-            after,
-            limit as i64
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = if after_id.is_some() {
+            sqlx::query_as::<_, PgPeerMessageRow>(
+                r#"
+                SELECT
+                    CASE
+                        WHEN sender_id = $1 THEN receiver_id
+                        ELSE sender_id
+                    END AS peer_id,
+                    id,
+                    sender_id,
+                    timestamp,
+                    message_type,
+                    message
+                FROM messages
+                WHERE (sender_id = $2 OR receiver_id = $3)
+                  AND (timestamp > $4 OR (timestamp = $4 AND id > $5))
+                ORDER BY timestamp ASC, id ASC
+                LIMIT $6
+                "#,
+            )
+            .bind(user_id as i32)
+            .bind(user_id as i32)
+            .bind(user_id as i32)
+            .bind(after)
+            .bind(pg_cursor_id(after_id))
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            sqlx::query_as::<_, PgPeerMessageRow>(
+                r#"
+                SELECT
+                    CASE
+                        WHEN sender_id = $1 THEN receiver_id
+                        ELSE sender_id
+                    END AS peer_id,
+                    id,
+                    sender_id,
+                    timestamp,
+                    message_type,
+                    message
+                FROM messages
+                WHERE (sender_id = $2 OR receiver_id = $3)
+                  AND timestamp > $4
+                ORDER BY timestamp ASC, id ASC
+                LIMIT $5
+                "#,
+            )
+            .bind(user_id as i32)
+            .bind(user_id as i32)
+            .bind(user_id as i32)
+            .bind(after)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        };
 
-        Ok(rows
-            .into_iter()
-            .map(|r| IdMessagePair {
-                id: r.peer_id as u32,
-                message: SessionMessage {
-                    message_id: r.id as u64,
-                    sender_id: r.sender_id as u32,
-                    timestamp: r.timestamp,
-                    message_type: r.message_type,
-                    message: r.message,
-                },
-            })
-            .collect())
+        Ok(rows.into_iter().map(PgPeerMessageRow::into_pair).collect())
     }
 }

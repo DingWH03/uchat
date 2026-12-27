@@ -119,13 +119,14 @@ pub async fn query_local_messages(
     peer_id: u32,
     is_group: bool,
     before_ts: Option<i64>,
+    before_id: Option<u64>,
     limit: u32,
 ) -> anyhow::Result<Vec<ChatMessageDto>> {
     let client = get_client().await?;
     let messages = client
         .lock()
         .await
-        .query_local_messages(peer_id, is_group, before_ts, limit)?;
+        .query_local_messages(peer_id, is_group, before_ts, before_id, limit)?;
     Ok(messages.into_iter().map(ChatMessageDto::from).collect())
 }
 

@@ -57,12 +57,14 @@ class ChatRepository {
     required int peerId,
     required bool isGroup,
     int? beforeTs,
+    BigInt? beforeId,
     int limit = 50,
   }) =>
       rust_api.queryLocalMessages(
         peerId: peerId,
         isGroup: isGroup,
         beforeTs: beforeTs,
+        beforeId: beforeId,
         limit: limit,
       );
 

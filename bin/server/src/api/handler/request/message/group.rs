@@ -136,17 +136,16 @@ pub async fn handle_get_group_messages_after_timestamp(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
     Path(group_id): Path<u32>,
-    Query(AfterTimestampQuery { timestamp, limit }): Query<AfterTimestampQuery>,
+    Query(AfterTimestampQuery { timestamp, after_id, limit }): Query<AfterTimestampQuery>,
 ) -> impl IntoResponse {
     debug!(
-        "处理获取群聊 {} 某时间之后消息请求: {}",
-        group_id,
-        timestamp
+        "处理获取群聊 {} 某时间之后消息请求: ts={} after_id={:?}",
+        group_id, timestamp, after_id
     );
     auth_with_session(&state, &cookies, move | req, _uid | async move {
         let req = req.lock().await;
-         req
-            .get_group_messages_after_timestamp(group_id, timestamp, limit)
+        req
+            .get_group_messages_after_timestamp(group_id, timestamp, after_id, limit)
             .await
     }).await
 }
@@ -168,16 +167,16 @@ pub async fn handle_get_group_messages_after_timestamp(
 pub async fn handle_get_all_group_messages_after_timestamp(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
-    Query(AfterTimestampQuery { timestamp, limit }): Query<AfterTimestampQuery>,
+    Query(AfterTimestampQuery { timestamp, after_id, limit }): Query<AfterTimestampQuery>,
 ) -> impl IntoResponse {
     debug!(
-        "处理获取所有群聊某时间之后消息请求: {}",
-        timestamp
+        "处理获取所有群聊某时间之后消息请求: ts={} after_id={:?}",
+        timestamp, after_id
     );
     auth_with_session(&state, &cookies, move | req, uid | async move {
         let req = req.lock().await;
         req
-            .get_all_group_messages_after_timestamp(uid, timestamp, limit)
+            .get_all_group_messages_after_timestamp(uid, timestamp, after_id, limit)
             .await
     }).await
 }

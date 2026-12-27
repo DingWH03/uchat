@@ -57,13 +57,25 @@ pub struct CheckStatusRequest {
     pub user_ids: Vec<u32>,
 }
 
+pub const DEFAULT_AFTER_LIMIT: u32 = 500;
+pub const MAX_AFTER_LIMIT: u32 = 500;
+
 #[derive(Debug, Serialize, Deserialize, IntoParams)]
 pub struct AfterTimestampQuery {
+    /// 上一批最后一条消息的时间戳（毫秒）
     pub timestamp: i64,
+    /// 上一批最后一条消息的 message_id；与 timestamp 组成稳定 keyset 游标
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_id: Option<u64>,
     #[serde(default = "default_after_limit")]
     pub limit: u32,
 }
 
 fn default_after_limit() -> u32 {
-    500
+    DEFAULT_AFTER_LIMIT
+}
+
+/// 将分页大小限制在 [1, MAX_AFTER_LIMIT] 范围内。
+pub fn clamp_after_limit(limit: u32) -> u32 {
+    limit.clamp(1, MAX_AFTER_LIMIT)
 }

@@ -209,9 +209,10 @@ impl UchatClient {
         peer_id: u32,
         is_group: bool,
         before_ts: Option<i64>,
+        before_id: Option<u64>,
         limit: u32,
     ) -> anyhow::Result<Vec<SessionMessage>> {
         self.storage
-            .query_messages(peer_id, is_group, before_ts, limit)
+            .query_messages(peer_id, is_group, before_ts, before_id, limit)
     }
 }

@@ -16,7 +16,7 @@ class ConversationTile extends StatelessWidget {
 
   String _formatTime(int ts) {
     if (ts <= 0) return '';
-    final dt = DateTime.fromMillisecondsSinceEpoch(ts * 1000);
+    final dt = DateTime.fromMillisecondsSinceEpoch(ts);
     final now = DateTime.now();
     if (dt.year == now.year && dt.month == now.month && dt.day == now.day) {
       return DateFormat.Hm().format(dt);

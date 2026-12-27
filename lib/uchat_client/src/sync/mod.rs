@@ -4,9 +4,8 @@ use crate::api::ApiClient;
 use crate::event::ClientEvent;
 use crate::state::AppState;
 use crate::storage::Storage;
+use uchat_model::request::DEFAULT_AFTER_LIMIT;
 use uchat_model::{IdMessagePair, SessionMessage};
-
-const DEFAULT_LIMIT: u32 = 500;
 
 pub struct SyncService;
 
@@ -53,43 +52,57 @@ impl SyncService {
         storage: &Storage,
         events: &broadcast::Sender<ClientEvent>,
     ) -> anyhow::Result<()> {
-        let mut cursor = storage.get_sync_meta_i64("last_message_ts")?;
+        Self::sync_message_stream(api, storage, events, false).await?;
+        Self::sync_message_stream(api, storage, events, true).await
+    }
+
+    async fn sync_message_stream(
+        api: &ApiClient,
+        storage: &Storage,
+        events: &broadcast::Sender<ClientEvent>,
+        is_group: bool,
+    ) -> anyhow::Result<()> {
+        let (ts_key, id_key) = if is_group {
+            ("last_group_message_ts", "last_group_message_id")
+        } else {
+            ("last_message_ts", "last_message_id")
+        };
+        let mut cursor_ts = storage.get_sync_meta_i64(ts_key)?;
+        let mut cursor_id = storage.get_sync_meta_i64(id_key)?.max(0) as u64;
 
         loop {
-            let batch = api
-                .get_all_private_messages_after(cursor, DEFAULT_LIMIT)
-                .await?;
+            let batch = if is_group {
+                api.get_all_group_messages_after(cursor_ts, Some(cursor_id), DEFAULT_AFTER_LIMIT)
+                    .await?
+            } else {
+                api.get_all_private_messages_after(cursor_ts, Some(cursor_id), DEFAULT_AFTER_LIMIT)
+                    .await?
+            };
             if batch.is_empty() {
                 break;
             }
-            Self::apply_id_message_pairs(storage, &batch, false, events)?;
-            cursor = batch
-                .iter()
-                .map(|p| p.message.timestamp)
-                .max()
-                .unwrap_or(cursor);
-            storage.set_sync_meta_i64("last_message_ts", cursor)?;
-            if batch.len() < DEFAULT_LIMIT as usize {
+            let next_cursor = latest_pair_cursor(&batch, (cursor_ts, cursor_id));
+            if next_cursor <= (cursor_ts, cursor_id) {
+                // 防止服务端游标未推进导致死循环；交由下次同步重试。
+                log::error!(
+                    "sync cursor did not advance: is_group={} cursor=({}, {})",
+                    is_group,
+                    cursor_ts,
+                    cursor_id
+                );
                 break;
             }
-        }
-
-        cursor = storage.get_sync_meta_i64("last_group_message_ts")?;
-        loop {
-            let batch = api
-                .get_all_group_messages_after(cursor, DEFAULT_LIMIT)
-                .await?;
-            if batch.is_empty() {
-                break;
+            storage.apply_sync_batch(is_group, &batch, ts_key, id_key, next_cursor)?;
+            for pair in &batch {
+                let _ = events.send(ClientEvent::NewMessage {
+                    peer_id: pair.id,
+                    is_group,
+                    message: pair.message.clone(),
+                });
             }
-            Self::apply_id_message_pairs(storage, &batch, true, events)?;
-            cursor = batch
-                .iter()
-                .map(|p| p.message.timestamp)
-                .max()
-                .unwrap_or(cursor);
-            storage.set_sync_meta_i64("last_group_message_ts", cursor)?;
-            if batch.len() < DEFAULT_LIMIT as usize {
+            cursor_ts = next_cursor.0;
+            cursor_id = next_cursor.1;
+            if batch.len() < DEFAULT_AFTER_LIMIT as usize {
                 break;
             }
         }
@@ -103,58 +116,55 @@ impl SyncService {
         is_group: bool,
         events: &broadcast::Sender<ClientEvent>,
     ) -> anyhow::Result<Vec<SessionMessage>> {
-        storage.mark_conversation_read(peer_id, is_group)?;
-        let _ = events.send(ClientEvent::ConversationRead { peer_id, is_group });
-
-        let local_ts = storage.get_latest_message_ts(peer_id, is_group)?;
-
-        let remote = if is_group {
-            api.get_group_messages_after(peer_id, local_ts, DEFAULT_LIMIT)
+        let (mut cursor_ts, mut cursor_id) = storage.get_latest_message_cursor(peer_id, is_group)?;
+        loop {
+            let batch = if is_group {
+                api.get_group_messages_after(
+                    peer_id,
+                    cursor_ts,
+                    Some(cursor_id),
+                    DEFAULT_AFTER_LIMIT,
+                )
                 .await?
-        } else {
-            api.get_private_messages_after(peer_id, local_ts, DEFAULT_LIMIT)
+            } else {
+                api.get_private_messages_after(
+                    peer_id,
+                    cursor_ts,
+                    Some(cursor_id),
+                    DEFAULT_AFTER_LIMIT,
+                )
                 .await?
-        };
-
-        if !remote.is_empty() {
-            storage.upsert_messages(peer_id, is_group, &remote)?;
-            for msg in &remote {
+            };
+            if batch.is_empty() {
+                break;
+            }
+            let next_cursor = batch
+                .iter()
+                .map(|m| (m.timestamp, m.message_id))
+                .max()
+                .unwrap_or((cursor_ts, cursor_id));
+            if next_cursor <= (cursor_ts, cursor_id) {
+                break;
+            }
+            storage.upsert_messages(peer_id, is_group, &batch)?;
+            for msg in &batch {
                 let _ = events.send(ClientEvent::NewMessage {
                     peer_id,
                     is_group,
                     message: msg.clone(),
                 });
             }
-        }
-
-        Ok(storage.query_messages(peer_id, is_group, None, 50)?)
-    }
-
-    fn apply_id_message_pairs(
-        storage: &Storage,
-        pairs: &[IdMessagePair],
-        is_group: bool,
-        events: &broadcast::Sender<ClientEvent>,
-    ) -> anyhow::Result<()> {
-        let mut by_peer: std::collections::HashMap<u32, Vec<SessionMessage>> =
-            std::collections::HashMap::new();
-        for pair in pairs {
-            by_peer
-                .entry(pair.id)
-                .or_default()
-                .push(pair.message.clone());
-        }
-        for (peer_id, messages) in by_peer {
-            storage.upsert_messages(peer_id, is_group, &messages)?;
-            if let Some(last) = messages.last() {
-                let _ = events.send(ClientEvent::NewMessage {
-                    peer_id,
-                    is_group,
-                    message: last.clone(),
-                });
+            cursor_ts = next_cursor.0;
+            cursor_id = next_cursor.1;
+            if batch.len() < DEFAULT_AFTER_LIMIT as usize {
+                break;
             }
         }
-        Ok(())
+
+        storage.mark_conversation_read(peer_id, is_group)?;
+        let _ = events.send(ClientEvent::ConversationRead { peer_id, is_group });
+
+        Ok(storage.query_messages(peer_id, is_group, None, None, 50)?)
     }
 
     async fn cache_avatars(api: &ApiClient, storage: &Storage) {
@@ -186,6 +196,14 @@ impl SyncService {
     }
 }
 
+fn latest_pair_cursor(pairs: &[IdMessagePair], fallback: (i64, u64)) -> (i64, u64) {
+    pairs
+        .iter()
+        .map(|p| (p.message.timestamp, p.message.message_id))
+        .max()
+        .unwrap_or(fallback)
+}
+
 fn avatar_ext(url: &str) -> &str {
     if url.ends_with(".png") {
         "png"
@@ -195,5 +213,31 @@ fn avatar_ext(url: &str) -> &str {
         "webp"
     } else {
         "jpg"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::latest_pair_cursor;
+    use uchat_model::{IdMessagePair, MessageType, SessionMessage};
+
+    fn pair(peer_id: u32, id: u64, ts: i64) -> IdMessagePair {
+        IdMessagePair {
+            id: peer_id,
+            message: SessionMessage {
+                message_id: id,
+                message_type: MessageType::Text,
+                sender_id: 1,
+                message: "x".to_string(),
+                timestamp: ts,
+            },
+        }
+    }
+
+    #[test]
+    fn cursor_uses_timestamp_then_message_id() {
+        let batch = vec![pair(1, 5, 100), pair(2, 2, 101), pair(1, 3, 100)];
+        assert_eq!(latest_pair_cursor(&batch, (0, 0)), (101, 2));
+        assert_eq!(latest_pair_cursor(&[], (7, 8)), (7, 8));
     }
 }

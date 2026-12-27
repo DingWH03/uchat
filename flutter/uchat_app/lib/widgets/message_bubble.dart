@@ -20,7 +20,7 @@ class MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final time = DateTime.fromMillisecondsSinceEpoch(message.timestamp.toInt() * 1000);
+    final time = DateTime.fromMillisecondsSinceEpoch(message.timestamp.toInt());
     final timeStr = DateFormat.Hm().format(time);
     final colorScheme = Theme.of(context).colorScheme;
 

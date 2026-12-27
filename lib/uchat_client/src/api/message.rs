@@ -44,12 +44,13 @@ impl ApiClient {
         &self,
         friend_id: u32,
         timestamp: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> anyhow::Result<Vec<SessionMessage>> {
         let resp = self
             .client
             .get(self.url(&format!("/message/user/{}/after", friend_id)))
-            .query(&AfterTimestampQuery { timestamp, limit })
+            .query(&AfterTimestampQuery { timestamp, after_id, limit })
             .send()
             .await?;
         self.handle_response(resp).await
@@ -58,12 +59,13 @@ impl ApiClient {
     pub async fn get_all_private_messages_after(
         &self,
         timestamp: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> anyhow::Result<Vec<IdMessagePair>> {
         let resp = self
             .client
             .get(self.url("/message/user/after"))
-            .query(&AfterTimestampQuery { timestamp, limit })
+            .query(&AfterTimestampQuery { timestamp, after_id, limit })
             .send()
             .await?;
         self.handle_response(resp).await
@@ -106,12 +108,13 @@ impl ApiClient {
         &self,
         group_id: u32,
         timestamp: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> anyhow::Result<Vec<SessionMessage>> {
         let resp = self
             .client
             .get(self.url(&format!("/message/group/{}/after", group_id)))
-            .query(&AfterTimestampQuery { timestamp, limit })
+            .query(&AfterTimestampQuery { timestamp, after_id, limit })
             .send()
             .await?;
         self.handle_response(resp).await
@@ -120,12 +123,13 @@ impl ApiClient {
     pub async fn get_all_group_messages_after(
         &self,
         timestamp: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> anyhow::Result<Vec<IdMessagePair>> {
         let resp = self
             .client
             .get(self.url("/message/group/after"))
-            .query(&AfterTimestampQuery { timestamp, limit })
+            .query(&AfterTimestampQuery { timestamp, after_id, limit })
             .send()
             .await?;
         self.handle_response(resp).await

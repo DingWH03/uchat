@@ -579,6 +579,7 @@ fn wire__crate__api__query_local_messages_impl(
             let api_peer_id = <u32>::sse_decode(&mut deserializer);
             let api_is_group = <bool>::sse_decode(&mut deserializer);
             let api_before_ts = <Option<i64>>::sse_decode(&mut deserializer);
+            let api_before_id = <Option<u64>>::sse_decode(&mut deserializer);
             let api_limit = <u32>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -588,6 +589,7 @@ fn wire__crate__api__query_local_messages_impl(
                             api_peer_id,
                             api_is_group,
                             api_before_ts,
+                            api_before_id,
                             api_limit,
                         )
                         .await?;
@@ -1163,6 +1165,17 @@ impl SseDecode for Option<u32> {
     }
 }
 
+impl SseDecode for Option<u64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<u64>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for u32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -1607,6 +1620,16 @@ impl SseEncode for Option<u32> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <u32>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<u64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <u64>::sse_encode(value, serializer);
         }
     }
 }

@@ -4,7 +4,53 @@ use anyhow::Result;
 use async_trait::async_trait;
 use chrono::Utc;
 use std::collections::HashMap;
-use uchat_model::{GroupSessionMessage, IdMessagePair, MessageType, SessionMessage};
+use uchat_model::{IdMessagePair, MessageType, SessionMessage};
+
+#[derive(sqlx::FromRow)]
+struct MySqlMessageRow {
+    id: u64,
+    sender_id: u32,
+    timestamp: i64,
+    message_type: MessageType,
+    message: String,
+}
+
+impl MySqlMessageRow {
+    fn into_session(self) -> SessionMessage {
+        SessionMessage {
+            message_id: self.id,
+            sender_id: self.sender_id,
+            timestamp: self.timestamp,
+            message_type: self.message_type,
+            message: self.message,
+        }
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct MySqlPeerMessageRow {
+    peer_id: u32,
+    id: u64,
+    sender_id: u32,
+    timestamp: i64,
+    message_type: MessageType,
+    message: String,
+}
+
+impl MySqlPeerMessageRow {
+    fn into_pair(self) -> IdMessagePair {
+        IdMessagePair {
+            id: self.peer_id,
+            message: SessionMessage {
+                message_id: self.id,
+                sender_id: self.sender_id,
+                timestamp: self.timestamp,
+                message_type: self.message_type,
+                message: self.message,
+            },
+        }
+    }
+}
 
 #[async_trait]
 impl MessageDB for MysqlDB {
@@ -216,75 +262,105 @@ impl MessageDB for MysqlDB {
         &self,
         group_id: u32,
         after: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> Result<Vec<SessionMessage>, DBError> {
-        let msgs = sqlx::query_as!(
-            SessionMessage,
-            r#"
-            SELECT
-                id as "message_id!",
-                sender_id as "sender_id!",
-                `timestamp`,
-                message_type as "message_type: MessageType",
-                message as "message!"
-            FROM ugroup_messages
-            WHERE group_id = ?
-            AND `timestamp` > ?
-            ORDER BY `timestamp` ASC
-            LIMIT ?
-            "#,
-            group_id,
-            after,
-            limit
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(msgs)
+        let rows = if let Some(after_id) = after_id {
+            sqlx::query_as::<_, MySqlMessageRow>(
+                r#"
+                SELECT id, sender_id, `timestamp`, message_type, message
+                FROM ugroup_messages
+                WHERE group_id = ?
+                  AND (`timestamp` > ? OR (`timestamp` = ? AND id > ?))
+                ORDER BY `timestamp` ASC, id ASC
+                LIMIT ?
+                "#,
+            )
+            .bind(group_id)
+            .bind(after)
+            .bind(after)
+            .bind(after_id)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            sqlx::query_as::<_, MySqlMessageRow>(
+                r#"
+                SELECT id, sender_id, `timestamp`, message_type, message
+                FROM ugroup_messages
+                WHERE group_id = ?
+                  AND `timestamp` > ?
+                ORDER BY `timestamp` ASC, id ASC
+                LIMIT ?
+                "#,
+            )
+            .bind(group_id)
+            .bind(after)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        };
+        Ok(rows.into_iter().map(MySqlMessageRow::into_session).collect())
     }
     // 当前用户所有群某时间之后的消息
     async fn get_all_group_messages_after_timestamp(
         &self,
         user_id: u32,
         after: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> Result<Vec<IdMessagePair>, DBError> {
-        let rows = sqlx::query_as!(
-            GroupSessionMessage,
-            r#"
-            SELECT
-                m.id as `message_id!`,
-                m.group_id as `group_id!`,
-                m.sender_id as `sender_id!`,
-                m.`timestamp`,
-                m.message_type as `message_type: MessageType`,
-                m.message as `message!`
-            FROM ugroup_messages m
-            JOIN group_members um ON m.group_id = um.group_id
-            WHERE um.user_id = ?
-            AND m.`timestamp` > ?
-            ORDER BY m.`timestamp` ASC
-            LIMIT ?
-            "#,
-            user_id,
-            after,
-            limit
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = if let Some(after_id) = after_id {
+            sqlx::query_as::<_, MySqlPeerMessageRow>(
+                r#"
+                SELECT
+                    m.group_id AS peer_id,
+                    m.id,
+                    m.sender_id,
+                    m.`timestamp`,
+                    m.message_type,
+                    m.message
+                FROM ugroup_messages m
+                JOIN group_members um ON m.group_id = um.group_id
+                WHERE um.user_id = ?
+                  AND (m.`timestamp` > ? OR (m.`timestamp` = ? AND m.id > ?))
+                ORDER BY m.`timestamp` ASC, m.id ASC
+                LIMIT ?
+                "#,
+            )
+            .bind(user_id)
+            .bind(after)
+            .bind(after)
+            .bind(after_id)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            sqlx::query_as::<_, MySqlPeerMessageRow>(
+                r#"
+                SELECT
+                    m.group_id AS peer_id,
+                    m.id,
+                    m.sender_id,
+                    m.`timestamp`,
+                    m.message_type,
+                    m.message
+                FROM ugroup_messages m
+                JOIN group_members um ON m.group_id = um.group_id
+                WHERE um.user_id = ?
+                  AND m.`timestamp` > ?
+                ORDER BY m.`timestamp` ASC, m.id ASC
+                LIMIT ?
+                "#,
+            )
+            .bind(user_id)
+            .bind(after)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        };
 
-        Ok(rows
-            .into_iter()
-            .map(|r| IdMessagePair {
-                id: r.group_id,
-                message: SessionMessage {
-                    message_id: r.message_id,
-                    sender_id: r.sender_id,
-                    timestamp: r.timestamp,
-                    message_type: r.message_type,
-                    message: r.message,
-                },
-            })
-            .collect())
+        Ok(rows.into_iter().map(MySqlPeerMessageRow::into_pair).collect())
     }
     /// 获取与某个用户的最后一条私聊消息时间戳
     async fn get_latest_timestamp_with_user(
@@ -365,79 +441,118 @@ impl MessageDB for MysqlDB {
         user1_id: u32,
         user2_id: u32,
         after: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> Result<Vec<SessionMessage>, DBError> {
-        let rows = sqlx::query_as!(
-            SessionMessage,
-            r#"
-        SELECT
-            id as "message_id!",
-            sender_id as "sender_id!",
-            `timestamp`,
-            message_type as "message_type: MessageType",
-            message as "message!"
-        FROM messages
-        WHERE ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
-          AND `timestamp` > ?
-        ORDER BY `timestamp` ASC
-        LIMIT ?
-        "#,
-            user1_id,
-            user2_id,
-            user2_id,
-            user1_id,
-            after,
-            limit
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows)
+        let rows = if let Some(after_id) = after_id {
+            sqlx::query_as::<_, MySqlMessageRow>(
+                r#"
+                SELECT id, sender_id, `timestamp`, message_type, message
+                FROM messages
+                WHERE ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
+                  AND (`timestamp` > ? OR (`timestamp` = ? AND id > ?))
+                ORDER BY `timestamp` ASC, id ASC
+                LIMIT ?
+                "#,
+            )
+            .bind(user1_id)
+            .bind(user2_id)
+            .bind(user2_id)
+            .bind(user1_id)
+            .bind(after)
+            .bind(after)
+            .bind(after_id)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            sqlx::query_as::<_, MySqlMessageRow>(
+                r#"
+                SELECT id, sender_id, `timestamp`, message_type, message
+                FROM messages
+                WHERE ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
+                  AND `timestamp` > ?
+                ORDER BY `timestamp` ASC, id ASC
+                LIMIT ?
+                "#,
+            )
+            .bind(user1_id)
+            .bind(user2_id)
+            .bind(user2_id)
+            .bind(user1_id)
+            .bind(after)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        };
+        Ok(rows.into_iter().map(MySqlMessageRow::into_session).collect())
     }
     /// 获取所有私聊消息中某时间之后的所有聊天记录（带对方 ID）
     async fn get_all_private_messages_after_timestamp(
         &self,
         user_id: u32,
         after: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> Result<Vec<IdMessagePair>, DBError> {
-        let rows = sqlx::query!(
-            r#"
-        SELECT
-            CASE
-                WHEN sender_id = ? THEN receiver_id
-                ELSE sender_id
-            END as peer_id,
-            id as "message_id!",
-            sender_id as "sender_id!",
-            `timestamp`,
-            message_type as "message_type: MessageType",
-            message as "message!"
-        FROM messages
-        WHERE (sender_id = ? OR receiver_id = ?) AND `timestamp` > ?
-        ORDER BY `timestamp` ASC
-        LIMIT ?
-        "#,
-            user_id,
-            user_id,
-            user_id,
-            after,
-            limit
-        )
-        .fetch_all(&self.pool)
-        .await?;
+        let rows = if let Some(after_id) = after_id {
+            sqlx::query_as::<_, MySqlPeerMessageRow>(
+                r#"
+                SELECT
+                    CASE
+                        WHEN sender_id = ? THEN receiver_id
+                        ELSE sender_id
+                    END AS peer_id,
+                    id,
+                    sender_id,
+                    `timestamp`,
+                    message_type,
+                    message
+                FROM messages
+                WHERE (sender_id = ? OR receiver_id = ?)
+                  AND (`timestamp` > ? OR (`timestamp` = ? AND id > ?))
+                ORDER BY `timestamp` ASC, id ASC
+                LIMIT ?
+                "#,
+            )
+            .bind(user_id)
+            .bind(user_id)
+            .bind(user_id)
+            .bind(after)
+            .bind(after)
+            .bind(after_id)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        } else {
+            sqlx::query_as::<_, MySqlPeerMessageRow>(
+                r#"
+                SELECT
+                    CASE
+                        WHEN sender_id = ? THEN receiver_id
+                        ELSE sender_id
+                    END AS peer_id,
+                    id,
+                    sender_id,
+                    `timestamp`,
+                    message_type,
+                    message
+                FROM messages
+                WHERE (sender_id = ? OR receiver_id = ?)
+                  AND `timestamp` > ?
+                ORDER BY `timestamp` ASC, id ASC
+                LIMIT ?
+                "#,
+            )
+            .bind(user_id)
+            .bind(user_id)
+            .bind(user_id)
+            .bind(after)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await?
+        };
 
-        Ok(rows
-            .into_iter()
-            .map(|r| IdMessagePair {
-                id: r.peer_id,
-                message: SessionMessage {
-                    message_id: r.message_id,
-                    sender_id: r.sender_id,
-                    timestamp: r.timestamp,
-                    message_type: r.message_type,
-                    message: r.message,
-                },
-            })
-            .collect())
+        Ok(rows.into_iter().map(MySqlPeerMessageRow::into_pair).collect())
     }
 }

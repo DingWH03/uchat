@@ -81,15 +81,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (_messages.isEmpty) return;
     setState(() => _loadingMore = true);
     try {
-      final oldest = _messages.first.timestamp.toInt();
+      final oldest = _messages.first;
       final older = await ref.read(chatRepositoryProvider).queryLocalMessages(
             peerId: widget.peerId,
             isGroup: widget.isGroup,
-            beforeTs: oldest,
+            beforeTs: oldest.timestamp.toInt(),
+            beforeId: oldest.messageId,
             limit: 30,
           );
       if (mounted && older.isNotEmpty) {
         setState(() => _messages = [...older, ..._messages]);
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, '加载历史消息失败', detail: e.toString());
       }
     } finally {
       if (mounted) setState(() => _loadingMore = false);
@@ -106,7 +111,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       messageId: BigInt.from(DateTime.now().millisecondsSinceEpoch),
       senderId: _myUserId!,
       message: text,
-      timestamp: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+      timestamp: DateTime.now().millisecondsSinceEpoch,
       messageType: 'text',
     );
 

@@ -176,11 +176,14 @@ SQL_CREATE_TABLES = [
 ]
 
 SQL_INDEXES = [
-    "CREATE INDEX IF NOT EXISTS idx_sender_receiver_time ON messages (sender_id, receiver_id, timestamp);",
-    "CREATE INDEX IF NOT EXISTS idx_receiver_time ON messages (receiver_id, timestamp);",
-    "CREATE INDEX IF NOT EXISTS idx_user_id ON group_members (user_id);",
-    "CREATE INDEX IF NOT EXISTS idx_group_time ON ugroup_messages (group_id, timestamp);",
-    "CREATE INDEX IF NOT EXISTS idx_sender_group_time ON ugroup_messages (sender_id, group_id, timestamp);",
+    "CREATE INDEX IF NOT EXISTS idx_sender_receiver_time ON messages (sender_id, receiver_id, timestamp, id);",
+    "CREATE INDEX IF NOT EXISTS idx_receiver_sender_time ON messages (receiver_id, sender_id, timestamp, id);",
+    "CREATE INDEX IF NOT EXISTS idx_receiver_time ON messages (receiver_id, timestamp, id);",
+    "CREATE INDEX IF NOT EXISTS idx_messages_timestamp_id ON messages (timestamp, id);",
+    "CREATE INDEX IF NOT EXISTS idx_user_id ON group_members (user_id, group_id);",
+    "CREATE INDEX IF NOT EXISTS idx_group_time ON ugroup_messages (group_id, timestamp, id);",
+    "CREATE INDEX IF NOT EXISTS idx_group_timestamp_id ON ugroup_messages (timestamp, id);",
+    "CREATE INDEX IF NOT EXISTS idx_sender_group_time ON ugroup_messages (sender_id, group_id, timestamp, id);",
 ]
 
 SQL_TRIGGER_FUNCTIONS = [

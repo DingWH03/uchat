@@ -87,17 +87,23 @@ impl Request {
         &self,
         group_id: u32,
         after: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> RequestResponse<Vec<SessionMessage>> {
         match self
             .db
-            .get_group_messages_after_timestamp(group_id, after, limit)
+            .get_group_messages_after_timestamp(
+                group_id,
+                after,
+                after_id,
+                uchat_model::request::clamp_after_limit(limit),
+            )
             .await
         {
             Ok(messages) => RequestResponse::ok("获取成功", messages),
             Err(e) => {
                 error!("获取群聊某时间之后的消息失败，检查数据库错误: {}", e);
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -106,11 +112,17 @@ impl Request {
         &self,
         user_id: u32,
         after: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> RequestResponse<Vec<IdMessagePair>> {
         match self
             .db
-            .get_all_group_messages_after_timestamp(user_id, after, limit)
+            .get_all_group_messages_after_timestamp(
+                user_id,
+                after,
+                after_id,
+                uchat_model::request::clamp_after_limit(limit),
+            )
             .await
         {
             Ok(messages) => RequestResponse::ok("获取成功", messages),
@@ -119,7 +131,7 @@ impl Request {
                     "获取当前用户所有群某时间之后的消息失败，检查数据库错误: {}",
                     e
                 );
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -190,11 +202,18 @@ impl Request {
         my_id: u32,
         friend_id: u32,
         after: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> RequestResponse<Vec<SessionMessage>> {
         match self
             .db
-            .get_private_messages_after_timestamp(my_id, friend_id, after, limit)
+            .get_private_messages_after_timestamp(
+                my_id,
+                friend_id,
+                after,
+                after_id,
+                uchat_model::request::clamp_after_limit(limit),
+            )
             .await
         {
             Ok(messages) => RequestResponse::ok("获取成功", messages),
@@ -203,7 +222,7 @@ impl Request {
                     "获取与用户 {} 的某时间之后的聊天记录失败，检查数据库错误: {}",
                     friend_id, e
                 );
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -212,11 +231,17 @@ impl Request {
         &self,
         user_id: u32,
         after: i64,
+        after_id: Option<u64>,
         limit: u32,
     ) -> RequestResponse<Vec<IdMessagePair>> {
         match self
             .db
-            .get_all_private_messages_after_timestamp(user_id, after, limit)
+            .get_all_private_messages_after_timestamp(
+                user_id,
+                after,
+                after_id,
+                uchat_model::request::clamp_after_limit(limit),
+            )
             .await
         {
             Ok(messages) => RequestResponse::ok("获取成功", messages),
@@ -225,7 +250,7 @@ impl Request {
                     "获取当前用户所有私聊消息中某时间之后的聊天记录失败，检查数据库错误: {}",
                     e
                 );
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }

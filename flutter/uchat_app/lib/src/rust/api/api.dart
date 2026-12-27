@@ -79,11 +79,13 @@ Future<List<ChatMessageDto>> queryLocalMessages({
   required int peerId,
   required bool isGroup,
   PlatformInt64? beforeTs,
+  BigInt? beforeId,
   required int limit,
 }) => RustLib.instance.api.crateApiQueryLocalMessages(
   peerId: peerId,
   isGroup: isGroup,
   beforeTs: beforeTs,
+  beforeId: beforeId,
   limit: limit,
 );
 

@@ -46,15 +46,17 @@ CREATE TABLE IF NOT EXISTS conversations (
     PRIMARY KEY (peer_id, is_group)
 );
 CREATE TABLE IF NOT EXISTS messages (
-    message_id INTEGER PRIMARY KEY,
+    message_id INTEGER NOT NULL,
     peer_id INTEGER NOT NULL,
     is_group INTEGER NOT NULL,
     sender_id INTEGER NOT NULL,
     content TEXT NOT NULL,
     timestamp INTEGER NOT NULL,
-    message_type TEXT NOT NULL DEFAULT 'text'
+    message_type TEXT NOT NULL DEFAULT 'text',
+    PRIMARY KEY (is_group, message_id)
 );
 CREATE INDEX IF NOT EXISTS idx_messages_peer ON messages(peer_id, is_group, timestamp);
+CREATE INDEX IF NOT EXISTS idx_messages_peer_cursor ON messages(peer_id, is_group, timestamp, message_id);
 CREATE TABLE IF NOT EXISTS sessions (
     user_id INTEGER PRIMARY KEY,
     session_id TEXT NOT NULL
@@ -69,6 +71,7 @@ impl Storage {
 
         let db_path = dir.join("uchat.db");
         let conn = Connection::open(&db_path)?;
+        Self::migrate_legacy_messages_schema(&conn)?;
         conn.execute_batch(SCHEMA)?;
 
         let storage = Self {
@@ -79,8 +82,67 @@ impl Storage {
         Ok(storage)
     }
 
-    fn conn(&self) -> Arc<Mutex<Connection>> {
-        self.conn.clone()
+    /// 旧版本 messages 表仅以 message_id 为主键，会与分组消息主键冲突；
+    /// 升级为 (is_group, message_id) 复合主键并保留已有数据。
+    fn migrate_legacy_messages_schema(conn: &Connection) -> anyhow::Result<()> {
+        let table_exists: Option<String> = conn
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'messages'",
+                [],
+                |row| row.get(0),
+            )
+            .ok();
+        if table_exists.is_none() {
+            return Ok(());
+        }
+
+        let mut pk_cols: Vec<(i32, String)> = Vec::new();
+        {
+            let mut stmt = conn.prepare("PRAGMA table_info(messages)")?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, i32>(5)?, row.get::<_, String>(1)?))
+            })?;
+            for row in rows {
+                let (pk, name) = row?;
+                if pk > 0 {
+                    pk_cols.push((pk, name));
+                }
+            }
+        }
+        if pk_cols.iter().any(|(_, name)| name == "is_group") {
+            return Ok(());
+        }
+
+        pk_cols.sort_by_key(|(pk, _)| *pk);
+        if pk_cols.len() != 1 || pk_cols[0].1 != "message_id" {
+            anyhow::bail!("unsupported messages table schema");
+        }
+
+        let tx = conn.unchecked_transaction()?;
+        tx.execute_batch(
+            r#"
+            ALTER TABLE messages RENAME TO messages_legacy;
+            DROP INDEX IF EXISTS idx_messages_peer;
+            CREATE TABLE messages (
+                message_id INTEGER NOT NULL,
+                peer_id INTEGER NOT NULL,
+                is_group INTEGER NOT NULL,
+                sender_id INTEGER NOT NULL,
+                content TEXT NOT NULL,
+                timestamp INTEGER NOT NULL,
+                message_type TEXT NOT NULL DEFAULT 'text',
+                PRIMARY KEY (is_group, message_id)
+            );
+            INSERT OR IGNORE INTO messages
+                (message_id, peer_id, is_group, sender_id, content, timestamp, message_type)
+            SELECT
+                message_id, peer_id, is_group, sender_id, content, timestamp, message_type
+            FROM messages_legacy;
+            DROP TABLE messages_legacy;
+            "#,
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -292,13 +354,56 @@ impl Storage {
         }
         let conn = self.conn.lock().unwrap();
         let tx = conn.unchecked_transaction()?;
-        let mut max_ts = 0i64;
-        let mut last_msg = String::new();
+        Self::upsert_messages_tx(&tx, peer_id, is_group, messages)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 在同步批次事务内写入消息并更新同步游标，保证“消息落库”和“游标推进”原子一致。
+    pub fn apply_sync_batch(
+        &self,
+        is_group: bool,
+        pairs: &[uchat_model::IdMessagePair],
+        timestamp_meta_key: &str,
+        id_meta_key: &str,
+        cursor: (i64, u64),
+    ) -> anyhow::Result<()> {
+        if pairs.is_empty() {
+            return Ok(());
+        }
+        let conn = self.conn.lock().unwrap();
+        let tx = conn.unchecked_transaction()?;
+        for pair in pairs {
+            Self::upsert_messages_tx(&tx, pair.id, is_group, std::slice::from_ref(&pair.message))?;
+        }
+        Self::set_sync_meta_tx(&tx, timestamp_meta_key, &cursor.0.to_string())?;
+        Self::set_sync_meta_tx(&tx, id_meta_key, &cursor.1.to_string())?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn set_sync_meta_tx(tx: &rusqlite::Transaction, key: &str, value: &str) -> anyhow::Result<()> {
+        tx.execute(
+            "INSERT INTO sync_meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    fn upsert_messages_tx(
+        tx: &rusqlite::Transaction,
+        peer_id: u32,
+        is_group: bool,
+        messages: &[SessionMessage],
+    ) -> anyhow::Result<()> {
+        let mut max_key: Option<(i64, u64)> = None;
+        let mut last_message = String::new();
         for msg in messages {
             tx.execute(
                 "INSERT INTO messages (message_id, peer_id, is_group, sender_id, content, timestamp, message_type)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT(message_id) DO NOTHING",
+                 ON CONFLICT(is_group, message_id) DO NOTHING",
                 params![
                     msg.message_id as i64,
                     peer_id,
@@ -309,12 +414,13 @@ impl Storage {
                     msg.message_type.to_string(),
                 ],
             )?;
-            if msg.timestamp >= max_ts {
-                max_ts = msg.timestamp;
-                last_msg = msg.message.clone();
+            let key = (msg.timestamp, msg.message_id);
+            if max_key.is_none_or(|current| key >= current) {
+                max_key = Some(key);
+                last_message = msg.message.clone();
             }
         }
-        if max_ts > 0 {
+        if let Some((max_ts, _)) = max_key {
             tx.execute(
                 "INSERT INTO conversations (peer_id, is_group, last_message, last_ts)
                  VALUES (?1, ?2, ?3, ?4)
@@ -322,33 +428,10 @@ impl Storage {
                    last_message = CASE WHEN excluded.last_ts >= conversations.last_ts
                                        THEN excluded.last_message ELSE conversations.last_message END,
                    last_ts = MAX(conversations.last_ts, excluded.last_ts)",
-                params![peer_id, is_group as i32, last_msg, max_ts],
+                params![peer_id, is_group as i32, last_message, max_ts],
             )?;
-            let current = Storage::get_sync_meta_i64_inner(&tx, "last_message_ts")?;
-            if max_ts > current {
-                tx.execute(
-                    "INSERT INTO sync_meta (key, value) VALUES ('last_message_ts', ?1)
-                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    params![max_ts.to_string()],
-                )?;
-            }
         }
-        tx.commit()?;
         Ok(())
-    }
-
-    fn get_sync_meta_i64_inner(
-        tx: &rusqlite::Transaction,
-        key: &str,
-    ) -> anyhow::Result<i64> {
-        let mut stmt = tx.prepare("SELECT value FROM sync_meta WHERE key = ?1")?;
-        let mut rows = stmt.query(params![key])?;
-        if let Some(row) = rows.next()? {
-            let v: String = row.get(0)?;
-            Ok(v.parse().unwrap_or(0))
-        } else {
-            Ok(0)
-        }
     }
 
     pub fn query_messages(
@@ -356,17 +439,32 @@ impl Storage {
         peer_id: u32,
         is_group: bool,
         before_ts: Option<i64>,
+        before_id: Option<u64>,
         limit: u32,
     ) -> anyhow::Result<Vec<SessionMessage>> {
         let conn = self.conn.lock().unwrap();
         let limit = limit.max(1) as i64;
-        let messages = match before_ts {
-            Some(ts) => {
+        let messages = match (before_ts, before_id) {
+            (Some(ts), Some(id)) => {
+                let mut stmt = conn.prepare(
+                    "SELECT message_id, sender_id, content, timestamp, message_type
+                     FROM messages
+                     WHERE peer_id = ?1 AND is_group = ?2
+                       AND (timestamp < ?3 OR (timestamp = ?3 AND message_id < ?4))
+                     ORDER BY timestamp DESC, message_id DESC LIMIT ?5",
+                )?;
+                let rows = stmt.query_map(
+                    params![peer_id, is_group as i32, ts, id as i64, limit],
+                    map_message_row,
+                )?;
+                collect_messages(rows)?
+            }
+            (Some(ts), None) => {
                 let mut stmt = conn.prepare(
                     "SELECT message_id, sender_id, content, timestamp, message_type
                      FROM messages
                      WHERE peer_id = ?1 AND is_group = ?2 AND timestamp < ?3
-                     ORDER BY timestamp DESC LIMIT ?4",
+                     ORDER BY timestamp DESC, message_id DESC LIMIT ?4",
                 )?;
                 let rows = stmt.query_map(
                     params![peer_id, is_group as i32, ts, limit],
@@ -374,12 +472,12 @@ impl Storage {
                 )?;
                 collect_messages(rows)?
             }
-            None => {
+            (None, _) => {
                 let mut stmt = conn.prepare(
                     "SELECT message_id, sender_id, content, timestamp, message_type
                      FROM messages
                      WHERE peer_id = ?1 AND is_group = ?2
-                     ORDER BY timestamp DESC LIMIT ?3",
+                     ORDER BY timestamp DESC, message_id DESC LIMIT ?3",
                 )?;
                 let rows = stmt.query_map(
                     params![peer_id, is_group as i32, limit],
@@ -405,7 +503,7 @@ impl Storage {
             "SELECT message_id, sender_id, content, timestamp, message_type
              FROM messages
              WHERE peer_id = ?1 AND is_group = ?2
-             ORDER BY timestamp ASC LIMIT ?3 OFFSET ?4",
+             ORDER BY timestamp ASC, message_id ASC LIMIT ?3 OFFSET ?4",
         )?;
         let rows = stmt.query_map(
             params![peer_id, is_group as i32, limit, start],
@@ -414,13 +512,25 @@ impl Storage {
         collect_messages(rows)
     }
 
-    pub fn get_latest_message_ts(&self, peer_id: u32, is_group: bool) -> anyhow::Result<i64> {
+    pub fn get_latest_message_cursor(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+    ) -> anyhow::Result<(i64, u64)> {
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT COALESCE(MAX(timestamp), 0) FROM messages WHERE peer_id = ?1 AND is_group = ?2",
+            "SELECT timestamp, message_id FROM messages
+             WHERE peer_id = ?1 AND is_group = ?2
+             ORDER BY timestamp DESC, message_id DESC LIMIT 1",
         )?;
-        let ts: i64 = stmt.query_row(params![peer_id, is_group as i32], |row| row.get(0))?;
-        Ok(ts)
+        let mut rows = stmt.query(params![peer_id, is_group as i32])?;
+        if let Some(row) = rows.next()? {
+            let ts: i64 = row.get(0)?;
+            let id: i64 = row.get(1)?;
+            Ok((ts, id.max(0) as u64))
+        } else {
+            Ok((0, 0))
+        }
     }
 
     pub fn load_conversations(&self) -> anyhow::Result<Vec<Conversation>> {
@@ -545,4 +655,168 @@ fn collect_messages(
     }
     messages.reverse();
     Ok(messages)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    use uchat_model::{IdMessagePair, MessageType};
+
+    fn temp_storage() -> (Storage, PathBuf) {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "uchat-client-test-{}-{}",
+            std::process::id(),
+            nanos
+        ));
+        let storage = Storage::new(dir.to_string_lossy().as_ref()).unwrap();
+        (storage, dir)
+    }
+
+    fn msg(id: u64, timestamp: i64, text: &str) -> SessionMessage {
+        SessionMessage {
+            message_id: id,
+            message_type: MessageType::Text,
+            sender_id: 1,
+            message: text.to_string(),
+            timestamp,
+        }
+    }
+
+    #[test]
+    fn upsert_messages_does_not_advance_sync_cursor() {
+        let (storage, dir) = temp_storage();
+        storage.set_sync_meta_i64("last_message_ts", 42).unwrap();
+        storage
+            .upsert_messages(7, false, &[msg(1, 1_700_000_000_000, "hi")])
+            .unwrap();
+        assert_eq!(storage.get_sync_meta_i64("last_message_ts").unwrap(), 42);
+        assert_eq!(
+            storage.query_messages(7, false, None, None, 10).unwrap().len(),
+            1
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn same_timestamp_pagination_uses_message_id_tiebreaker() {
+        let (storage, dir) = temp_storage();
+        let ts = 1_700_000_000_000;
+        storage
+            .upsert_messages(
+                1,
+                false,
+                &[msg(1, ts, "a"), msg(2, ts, "b"), msg(3, ts, "c")],
+            )
+            .unwrap();
+
+        let latest = storage.query_messages(1, false, None, None, 2).unwrap();
+        assert_eq!(
+            latest.iter().map(|m| m.message_id).collect::<Vec<_>>(),
+            vec![2, 3]
+        );
+        let older = storage
+            .query_messages(1, false, Some(ts), Some(2), 10)
+            .unwrap();
+        assert_eq!(older.iter().map(|m| m.message_id).collect::<Vec<_>>(), vec![1]);
+        assert_eq!(storage.get_latest_message_cursor(1, false).unwrap(), (ts, 3));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn private_and_group_message_ids_do_not_collide() {
+        let (storage, dir) = temp_storage();
+        let ts = 1_700_000_000_000;
+        storage.upsert_messages(1, false, &[msg(5, ts, "private")]).unwrap();
+        storage.upsert_messages(2, true, &[msg(5, ts, "group")]).unwrap();
+
+        let private = storage.query_messages(1, false, None, None, 10).unwrap();
+        let group = storage.query_messages(2, true, None, None, 10).unwrap();
+        assert_eq!(private[0].message, "private");
+        assert_eq!(group[0].message, "group");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn legacy_single_column_primary_key_is_migrated() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "uchat-client-legacy-test-{}-{}",
+            std::process::id(),
+            nanos
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        {
+            let conn = Connection::open(dir.join("uchat.db")).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE messages (
+                    message_id INTEGER PRIMARY KEY,
+                    peer_id INTEGER NOT NULL,
+                    is_group INTEGER NOT NULL,
+                    sender_id INTEGER NOT NULL,
+                    content TEXT NOT NULL,
+                    timestamp INTEGER NOT NULL,
+                    message_type TEXT NOT NULL DEFAULT 'text'
+                );
+                INSERT INTO messages VALUES (9, 1, 0, 1, 'legacy', 1000, 'text');",
+            )
+            .unwrap();
+        }
+
+        let storage = Storage::new(dir.to_string_lossy().as_ref()).unwrap();
+        let messages = storage.query_messages(1, false, None, None, 10).unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0].message, "legacy");
+        // 迁移后私聊与群聊可使用相同 message_id。
+        storage
+            .upsert_messages(2, true, &[msg(9, 1000, "group")])
+            .unwrap();
+        assert_eq!(
+            storage.query_messages(2, true, None, None, 10).unwrap()[0].message,
+            "group"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn apply_sync_batch_commits_messages_and_cursor_together() {
+        let (storage, dir) = temp_storage();
+        let ts = 1_700_000_000_000;
+        let pairs = vec![
+            IdMessagePair {
+                id: 10,
+                message: msg(21, ts, "from 10"),
+            },
+            IdMessagePair {
+                id: 11,
+                message: msg(22, ts + 1, "from 11"),
+            },
+        ];
+        storage
+            .apply_sync_batch(
+                false,
+                &pairs,
+                "last_message_ts",
+                "last_message_id",
+                (ts + 1, 22),
+            )
+            .unwrap();
+
+        assert_eq!(storage.get_sync_meta_i64("last_message_ts").unwrap(), ts + 1);
+        assert_eq!(storage.get_sync_meta("last_message_id").unwrap().as_deref(), Some("22"));
+        assert_eq!(storage.query_messages(10, false, None, None, 10).unwrap().len(), 1);
+        assert_eq!(storage.query_messages(11, false, None, None, 10).unwrap().len(), 1);
+        assert_eq!(
+            storage.get_latest_message_cursor(11, false).unwrap(),
+            (ts + 1, 22)
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
