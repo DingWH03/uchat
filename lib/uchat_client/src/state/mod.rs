@@ -1,5 +1,3 @@
-pub mod model;
-
 use uchat_model::{
     ContactList, GroupSimpleInfo, UserDetailedInfo, UserSimpleInfo,
 };

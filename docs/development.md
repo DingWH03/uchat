@@ -120,8 +120,6 @@ type = "postgres" # 或 mysql（需启用对应 feature）
 address = "0.0.0.0:25597"
 cookie_secure = false       # HTTPS 部署设为 true
 session_expire_secs = 7200  # 会话与 Cookie 有效期（秒）
-cookie_secure = false       # HTTPS 部署设为 true
-session_expire_secs = 7200  # 会话与 Cookie 有效期（秒）
 
 [redis.sessions]
 url = "redis://:password@host:6379/0"
@@ -167,10 +165,11 @@ storage_dir = "./data"
 - `crate/uchat_model`：服务端与客户端共享的数据模型、REST DTO、二进制帧、事件结构。修改协议/模型时，同时检查服务端、客户端与 Flutter FRB 生成文件。
 - `lib/uchat_client`：客户端业务核心，负责 HTTP API、WebSocket、同步、SQLite 存储与本地状态。业务状态和持久化放在 Rust 侧；Flutter 只做展示与交互。
 - `flutter/uchat_app/rust`：FRB 桥接层，负责客户端单例、DTO 映射和事件流。新增/修改导出 API 后必须运行 `flutter_rust_bridge_codegen generate`，不要手改生成文件。
-- `bin/server`：axum 服务端。路由在 `server/route/`，请求处理在 `api/handler/`，业务编排在 `api/request/` 与 `api/manager/`，数据层在 `db/`。
+- `bin/server`：axum 服务端。路由在 `server/route/`，请求处理在 `api/handler/`，业务编排在 `api/request/` 与 `api/manager/`，数据层在 `db/`，静态管理面板由 `admin_panel.rs` 内嵌。
+- `admin/`：独立 Web 管理面板模块（原生 HTML/CSS/JS，`/admin/`），修改后重新编译 `uchat-server` 生效；无 Node 构建步骤。详细说明见 `admin/README.md`。
 - `flutter/uchat_app/lib`：Flutter UI、Riverpod providers、repository、service、widget；`src/rust/` 为生成绑定，不手改。
 - `docs/`：工程文档；`docs/api/` 为 OpenAPI 生成文档；`docs/adr/` 为架构决策记录。
-- `bin/client`：历史遗留目录，未加入 workspace；清理或归档列入 `ISSUE-012`，新代码不要依赖它。
+- 已清理历史遗留的 `bin/client`、`lib/uchat_client/src/ffi` 与未使用状态模型，不再保留未加入 workspace 的客户端目录。
 
 ## 3. 生成文件与工具
 
@@ -187,6 +186,8 @@ storage_dir = "./data"
    - 当前文档已落后于最新接口（例如 `AfterTimestampQuery.limit` 未出现在预生成文档中），见 `ISSUE-011`/`ISSUE-012`。
 
 3. **SQLx 离线缓存**：见 1.3；修改 SQL 查询后必须更新 `.sqlx/` 并在离线模式下验证。MySQL 查询缓存策略待 `ISSUE-010` 确定。
+
+4. **管理面板静态资源**：修改 `admin/index.html`、`admin/style.css`、`admin/app.js` 后重新编译 `uchat-server`（`include_str!` 内嵌）；可用 `node --check admin/app.js` 做语法检查，本地访问 `http://127.0.0.1:25597/admin/` 验证登录与管理 API 调用。无需 npm/构建链。
 
 4. **数据库初始化脚本**：`tools/init_postgresql.py` / `tools/init_mysql.py`；当前没有版本化迁移机制，修改表结构时需要同步脚本、SQLx 缓存与（后续）迁移文件。
 

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Uchat 管理面板</title>
+  <link rel="stylesheet" href="/admin/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">U</span>
+      <span>Uchat 管理面板</span>
+    </div>
+    <div class="topbar-actions">
+      <span id="current-user" class="user-chip hidden"></span>
+      <button id="refresh-btn" class="btn btn-ghost hidden" type="button">刷新</button>
+      <button id="logout-btn" class="btn btn-ghost hidden" type="button">退出</button>
+    </div>
+  </header>
+
+  <main class="page">
+    <section id="login-view" class="login-wrap">
+      <form id="login-form" class="card login-card">
+        <h1>管理员登录</h1>
+        <p class="muted">使用管理员账号登录 Uchat 服务端。面板通过同源 Cookie 调用受保护的管理 API。</p>
+        <label class="field">
+          <span>用户 ID</span>
+          <input id="login-userid" name="userid" type="text" inputmode="numeric" autocomplete="username" required>
+        </label>
+        <label class="field">
+          <span>密码</span>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <p id="login-error" class="error hidden" role="alert"></p>
+        <button class="btn btn-primary btn-block" type="submit">登录</button>
+      </form>
+    </section>
+
+    <section id="panel-view" class="hidden">
+      <div id="toast" class="toast hidden" role="status"></div>
+
+      <nav class="tabs" aria-label="管理功能">
+        <button class="tab active" type="button" data-tab="overview">概览</button>
+        <button class="tab" type="button" data-tab="users">用户管理</button>
+        <button class="tab" type="button" data-tab="messages">聊天记录</button>
+      </nav>
+
+      <section id="tab-overview" class="tab-panel">
+        <div class="stats">
+          <div class="stat-card">
+            <div class="stat-label">用户总数</div>
+            <div id="stat-user-count" class="stat-value">-</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">在线用户</div>
+            <div id="stat-online-users" class="stat-value">-</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label">活跃会话</div>
+            <div id="stat-online-sessions" class="stat-value">-</div>
+          </div>
+        </div>
+        <div class="panel-head">
+          <div>
+            <h2>在线用户与会话</h2>
+            <p class="muted">会话 ID 已在界面脱敏；移除操作通过管理 API 执行。</p>
+          </div>
+        </div>
+        <div id="online-list" class="stack"></div>
+      </section>
+
+      <section id="tab-users" class="tab-panel hidden">
+        <div class="panel-head">
+          <div>
+            <h2>用户管理</h2>
+            <p class="muted">查看注册用户、调整角色、查看好友关系或删除用户。</p>
+          </div>
+          <div class="toolbar">
+            <input id="user-search" type="search" placeholder="按 ID 或用户名筛选">
+            <button id="users-refresh" class="btn btn-ghost" type="button">刷新</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>用户名</th>
+                <th>角色</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="users-body"></tbody>
+          </table>
+        </div>
+        <div id="user-detail" class="card detail-card hidden"></div>
+      </section>
+
+      <section id="tab-messages" class="tab-panel hidden">
+        <div class="panel-head">
+          <div>
+            <h2>私聊消息管理</h2>
+            <p class="muted">查看服务器近期私聊消息，支持按用户筛选、查看详情与删除。</p>
+          </div>
+          <form id="message-filter" class="toolbar">
+            <select id="message-scope" aria-label="查询范围">
+              <option value="recent">全部近期消息</option>
+              <option value="user">指定用户</option>
+            </select>
+            <input id="message-user-id" type="number" min="0" placeholder="用户 ID" class="hidden">
+            <input id="message-limit" type="number" min="1" max="200" value="50" aria-label="条数">
+            <button class="btn btn-primary" type="submit">查询</button>
+          </form>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>消息 ID</th>
+                <th>发送者</th>
+                <th>接收者</th>
+                <th>类型</th>
+                <th>预览</th>
+                <th>时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="messages-body"></tbody>
+          </table>
+        </div>
+        <div id="message-detail" class="card detail-card hidden"></div>
+      </section>
+    </section>
+  </main>
+
+  <script src="/admin/app.js"></script>
+</body>
+</html>

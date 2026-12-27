@@ -13,14 +13,15 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 - MinIO 对象存储（头像上传）
 - Rust 客户端核心：HTTP/WS、增量同步、事件广播、SQLite 本地缓存
 - Flutter 应用：登录/注册、会话列表、通讯录、聊天页、个人页、服务器地址设置
+- 独立 Web 管理面板（`admin/`，由服务端在 `/admin/` 内嵌提供）：管理员登录、在线会话、用户/好友/消息管理
 
 ## 仓库结构
 
 ```text
 .
+├── admin/                      # 独立 Web 管理面板（原生 HTML/CSS/JS，由服务端内嵌）
 ├── bin/
-│   ├── server/                 # Rust 服务端（axum，当前 workspace 成员）
-│   └── client/                 # 历史遗留目录（未加入 workspace，待清理）
+│   └── server/                 # Rust 服务端（axum，当前 workspace 成员）
 ├── crate/
 │   └── uchat_model/            # 共享模型、REST DTO、二进制帧、事件定义
 ├── lib/
@@ -99,6 +100,7 @@ flutter run -d linux    # 或目标平台
 
 - Swagger UI：`/swagger`
 - OpenAPI JSON：`/api-docs/openapi.json`
+- 管理面板：`/admin/`（需管理员账号登录；说明见 [admin/README.md](admin/README.md)，只读概览仍在 `/manager`）
 
 仓库内预生成的离线文档位于：
 

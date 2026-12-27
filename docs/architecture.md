@@ -11,7 +11,7 @@
 │  providers/    Riverpod 状态与事件订阅                        │
 │  repositories/ 对 FRB API 的封装                              │
 │  services/     本地设置（shared_preferences）                 │
-│  widgets/      通用组件（Toast、头像、消息气泡等）             │
+│  widgets/      通用组件（Toast、头像、消息气泡等）            │
 │  src/rust/     FRB 生成的 Dart 绑定（不要手改）               │
 └───────────────────────────┬──────────────────────────────────┘
                             │ flutter_rust_bridge 2.11.1
@@ -30,7 +30,6 @@
 │  sync/    增量同步、会话打开、头像缓存                        │
 │  state/   AppState 快照                                       │
 │  storage/ SQLite 本地缓存与旧 JSON 迁移                       │
-│  ffi/     旧式 FFI 封装（当前 Flutter 桥未直接使用）          │
 └───────────────────────────┬──────────────────────────────────┘
                             │ 共享契约
 ┌───────────────────────────▼──────────────────────────────────┐
@@ -45,18 +44,22 @@
 │  api/handler/     HTTP/WS 提取器、鉴权包装与响应转换          │
 │  api/request/     普通业务编排（用户/好友/群组/消息/会话）    │
 │  api/manager/     管理后台业务编排                            │
+│  admin_panel.rs   内嵌 admin/ 静态资源（/admin 面板）         │
 │  db/              MySQL / PostgreSQL 双实现（trait 抽象）     │
 │  session/         SessionManager：内存或 Redis                │
 │  cache/           CacheManager：内存或 Redis                  │
-│  storage/         MinIO 对象存储（本地存储仅保留占位代码）    │
+│  storage/         S3/MinIO 兼容对象存储（当前 MinioStorage）  │
 └───────────────┬───────────────────────┬──────────────────────┘
                 │                       │
-        PostgreSQL / MySQL          Redis / MinIO
+        PostgreSQL / MySQL          Redis / S3(MinIO/Silo)
+
+Web 管理面板 (admin/) ── 同源 HTTP + Cookie ──► /admin 静态页 + /auth + /manager API
 ```
 
 补充说明：
 
-- 根 `Cargo.toml` workspace 只包含 `bin/server`、`lib/uchat_client`、`crate/uchat_model`；`bin/client` 目录仍在仓库中，但没有加入 workspace，属于历史遗留代码。
+- 根 `Cargo.toml` workspace 只包含 `bin/server`、`lib/uchat_client`、`crate/uchat_model`；`admin/` 是独立 Web 管理面板模块（原生 HTML/CSS/JS，无 Node 构建链），由服务端内嵌并通过 `/admin/` 提供。
+- 已清理历史遗留：`bin/client`（未加入 workspace 的旧客户端）、`lib/uchat_client/src/ffi`（重复 FFI 封装）、未使用的 `flutter_rust_bridge` 依赖、空 `event_manager` 目录与未使用的状态模型文件均已移除。
 - `flutter/uchat_app/rust` 是独立 workspace，通过 path 依赖引用根 crate，以便 `flutter_rust_bridge` 插件独立构建；因此仓库内存在根 `Cargo.lock` 与 `flutter/uchat_app/rust/Cargo.lock` 两份锁文件，依赖变更时需要分别确认。
 - 共享模型 crate 通过 `feature = "mysql"` / `feature = "postgres"` 条件编译数据库类型映射；客户端构建时不启用数据库 feature（`sqlx::Type` 等属性需条件编译，见 `crate/uchat_model/src/model.rs`）。
 
@@ -113,10 +116,12 @@ flowchart LR
 - 响应统一包装为 `RequestResponse<T> { status, code, message, data }`，其 `IntoResponse` 同时把 `code` 映射为 HTTP 状态码；认证与分页接口已改为脱敏错误提示，其余普通接口仍存在透传内部错误字符串的情况（`ISSUE-007` 继续清理）。
 - 服务端 `AppState` 只有两个全局锁：`request: Arc<Mutex<Request>>` 与 `manager: Arc<Mutex<Manager>>`。handler 在业务闭包内再次 `lock().await`，并在持有锁期间执行数据库/缓存/对象存储等异步调用（`ISSUE-006`）。
 
-### 2.3 管理后台接口
+### 2.3 管理后台接口与管理面板
 
 - `/manager/**` 下所有管理 handler 读取 Cookie 并通过 `SessionManagerTrait::check_session_role` 检查 `RoleType::Admin`；未登录返回 401，非管理员返回 403。
-- `GET /manager`（兼容 `/manager/`）的 `handle_admin_dashboard` 已改为**只读概览**：必须管理员会话访问；不再接受 `clear_all` / `remove_user` 等写操作 query；页面不输出原始 `session_id`（仅显示会话序号、IP、创建时间）；会话管理继续通过受保护的管理 API 执行。对应 HTML 渲染有单元测试确保不泄露 session_id 与操作表单（`ISSUE-002`）。
+- `GET /manager`（兼容 `/manager/`）的 `handle_admin_dashboard` 已改为**只读概览**：必须管理员会话访问；不再接受 `clear_all` / `remove_user` 等写操作 query；页面不输出原始 `session_id`（仅显示会话序号、IP、创建时间）；并链接到完整管理面板。对应 HTML 渲染有单元测试确保不泄露 session_id 与操作表单（`ISSUE-002`）。
+- **Web 管理面板**：独立模块 `admin/` 提供原生 HTML/CSS/JS 单页面板（无外部 CDN、无 Node 构建链），由 `bin/server/src/admin_panel.rs` 在编译时内嵌并通过 `/admin/`（及 `/admin/app.js`、`/admin/style.css`）提供。面板支持管理员登录、概览统计、在线用户/会话管理、用户列表/详情/角色调整/删除、好友关系查看/删除、近期私聊消息查看/删除；所有数据操作仍调用 `/auth/*` 与 `/manager/*` API，页面不直接持有权限。说明见 [admin/README.md](../admin/README.md)。
+- 当前管理 API 尚未统一 CSRF 令牌/中间件包装，各 handler 仍重复做 Cookie+角色校验；已登记在 `ISSUE-002` 与 `admin/README.md` 的安全说明中。
 
 ### 2.4 WebSocket 实时通道与协议
 
@@ -166,7 +171,7 @@ flowchart LR
 - 用户登录/退出时，`api/request/user.rs` 构造 `Event` 并调用 `event_broadcast`；事件通过好友列表缓存 `get_friends_ids` 找到好友，再以二进制帧广播 `ServerMessage::Event(PublicEvent)`。
 - `Event.event_id` 目前固定为 `0`，`EventKind` 与事件内容存在不完全对应（如 `LoginOut` 仍使用 `LoginIn`，事件模型待扩展）；事件仅面向好友，群组/资料更新广播范围尚未完善。
 - 客户端 `handle_public_event` 会把 `LoginIn`/`LoginOut`/`UpdateProfile` 转为 `ClientEvent::ContactsUpdated`，但没有实际发放 `OnlineStatusChanged`（后续可结合在线状态查询或事件载荷实现）。
-- `bin/server/src/event_manager/` 目前只有说明文件与空模块，未接入服务；多实例部署时事件广播仍依赖单实例内存中的会话/连接。
+- 事件广播目前依赖单实例内存中的会话/连接（原空 `event_manager` 占位模块已清理）；多实例部署前需接入跨实例消息总线。
 
 ### 2.7 数据存储层
 
@@ -181,9 +186,9 @@ flowchart LR
 
 ```text
 .
+├── admin/                      # 独立 Web 管理面板（原生 HTML/CSS/JS，由服务端内嵌到 /admin/）
 ├── bin/
-│   ├── server/                 # axum 服务端（当前 workspace 成员）
-│   └── client/                 # 历史遗留客户端目录（不在 workspace，未编译）
+│   └── server/                 # axum 服务端（当前 workspace 成员）
 ├── crate/
 │   └── uchat_model/            # 共享数据模型、REST DTO、二进制帧、事件
 ├── lib/
@@ -217,7 +222,7 @@ Flutter 端目录职责：
 | 领域 | 当前状态 | 待办/问题编号 |
 |------|----------|---------------|
 | 实时消息 | 已统一二进制帧并加固解码边界；单元测试与本地双客户端 live E2E（私聊/群聊/事件）通过；待 WS handler 级单元测试与显式版本协商/ACK | ISSUE-001（待验收） |
-| 管理后台 | 仪表盘已加管理员鉴权、移除写操作并隐藏 session_id；本地 HTTP 实测 `/manager` 与 `/manager/` 匿名 401、普通用户 403、管理员 200 且无 session_id 泄漏 | ISSUE-002（待验收） |
+| 管理后台 | 仪表盘已加管理员鉴权、移除写操作并隐藏 session_id；新增独立 `admin/` Web 管理面板（`/admin/`）；本地 HTTP 实测 `/manager` 与 `/manager/` 匿名 401、普通用户 403、管理员 200 且无 session_id 泄漏 | ISSUE-002（待验收） |
 | 配置与密钥 | 配置 Debug 已脱敏、示例模板对齐、新增配置解析/脱敏测试；日志中密码/session 已脱敏 | ISSUE-003（待验收） |
 | 认证安全 | bcrypt cost 12 + 登录透明升级、256-bit 随机令牌、Cookie 属性/退出清除、按 IP 登录限速、统一认证错误；本地实测限速 429、Cookie 属性/清除与统一 401；客户端安全存储、HTTPS/TLS 与旧哈希重哈希 E2E 待做 | ISSUE-004（待验收） |
 | 同步一致性 | 毫秒单位统一、`(timestamp, after_id)` keyset 游标、limit 1..=500、事务内消息+游标、SQLite 复合主键迁移与本地分页 tie-breaker；本地 PostgreSQL 同毫秒分页/limit 裁剪与 Flutter analyze/test 验证通过；MySQL 验证待做 | ISSUE-005（待验收） |
@@ -227,7 +232,7 @@ Flutter 端目录职责：
 | 客户端生命周期 | WS 无自动重连/连接状态；旧连接/监听任务未取消；未实现自动登录；事件广播落后丢弃 | ISSUE-009 |
 | 数据库 | 双数据库 SQL 重复维护；仅 PostgreSQL SQLx 缓存；无版本化迁移；现有库索引升级路径未建 | ISSUE-010 |
 | 工程保障 | 已新增 19 个 Rust 单测（协议/配置/安全/授权/存储/同步）；仍无 CI/工具链固定，fmt/clippy 未过，swagger 下载依赖外网，Flutter 检查依赖容器网络 | ISSUE-011 |
-| 仓库/文档 | `bin/client` 遗留、重复 FFI 模块、版本号多处不一致、OpenAPI 预生成文档未同步；文档/模板整理已提交 | ISSUE-012（进行中） |
+| 仓库/文档 | 已移除 `bin/client`、重复 FFI 模块、未用依赖与空模块；版本号多源、OpenAPI 预生成文档未同步仍待处理 | ISSUE-012（进行中） |
 | 运维可观测性 | 无 health/ready、结构化日志、优雅关闭；MinIO/Redis 强依赖启动；无本地 compose | ISSUE-013 |
 | Flutter 体验 | 中文硬编码无 i18n、默认服务器端口仍为 8080、资料/密码修改错误处理不足、缺少头像上传/群成员选择等 | ISSUE-014 |
 

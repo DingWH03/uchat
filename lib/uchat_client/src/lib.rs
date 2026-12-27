@@ -4,7 +4,6 @@ pub mod sync;
 pub mod ws;
 pub mod state;
 pub mod storage;
-pub mod ffi;
 
 use std::sync::Arc;
 

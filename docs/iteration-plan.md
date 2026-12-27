@@ -67,7 +67,7 @@
 | [ISSUE-009](#issue-009) | P1 | 待办 | 客户端生命周期 | WS 无自动重连/状态反馈；旧连接/监听未清理；session 未恢复；事件落后丢弃 |
 | [ISSUE-010](#issue-010) | P1 | 待办 | 数据层 | 双数据库 SQL 重复；SQLx 缓存仅 PostgreSQL；无版本化迁移；索引不足 |
 | [ISSUE-011](#issue-011) | P1 | 进行中 | 测试/CI/构建 | 已新增 19 个 Rust 单测；仍无 CI、工具链未固定、Flutter 覆盖少、swagger 依赖外网、fmt/clippy 未过 |
-| [ISSUE-012](#issue-012) | P1 | 进行中 | 仓库/文档/依赖 | 遗留 `bin/client`、重复 FFI 模块、版本号多源不一致、OpenAPI/README 漂移；本轮已完成文档/模板/目录整理（待审阅提交） |
+| [ISSUE-012](#issue-012) | P1 | 进行中 | 仓库/文档/依赖 | 已移除 `bin/client`、重复 FFI/未用依赖与空模块；版本号多源、OpenAPI 预生成文档同步仍待完成 |
 | [ISSUE-013](#issue-013) | P2 | 待办 | 运维/可观测性 | 无 health/ready、无优雅关闭、启动强依赖 MinIO/Redis、无本地 compose |
 | [ISSUE-014](#issue-014) | P2 | 待办 | Flutter 体验 | 中文硬编码、默认端口不一致、资料/密码错误处理、缺少头像上传/群成员选择等 |
 
@@ -135,7 +135,7 @@
 - **优先级**：P0
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-004`
-- **进展**：已重写 `handle_admin_dashboard`：校验管理员 Cookie/session（401/403）、移除全部写操作 query、页面只读且仅显示会话序号/IP/创建时间而不输出原始 session_id；有 HTML 脱敏单元测试；本地直连实测匿名/普通用户 401/403、管理员 200，`/manager` 与 `/manager/` 均兼容且页面无原始 session_id。剩余：统一管理路由中间件（目前其它管理 handler 仍各自重复校验）与自动化 HTTP 集成测试。
+- **进展**：已重写 `handle_admin_dashboard`：校验管理员 Cookie/session（401/403）、移除全部写操作 query、页面只读且仅显示会话序号/IP/创建时间而不输出原始 session_id；有 HTML 脱敏单元测试；本地直连实测匿名/普通用户 401/403、管理员 200，`/manager` 与 `/manager/` 均兼容且页面无原始 session_id。新增独立 `admin/` Web 管理面板模块（原生 HTML/CSS/JS，服务端内嵌于 `/admin/`），覆盖概览、在线会话、用户/好友/角色与聊天记录管理，提供管理员登录与退出。剩余：统一管理路由中间件与 CSRF/安全头（目前其它管理 handler 仍各自重复校验）、面板的自动化浏览器/E2E 测试。
 
 - **现状**：
   - `bin/server/src/api/handler/manager/dashboard.rs` 的 `handle_admin_dashboard` 未检查 Cookie/session，也没有校验管理员角色。
@@ -378,13 +378,14 @@
 
 <a id="issue-012"></a>
 ### ISSUE-012 仓库结构、依赖与版本/文档一致性清理
-- **状态**：进行中（文档/模板整理已随 `aefdbc9` 提交；代码清理待做）
+- **状态**：进行中（死代码/依赖清理已落地；版本号与 OpenAPI 同步待做）
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-003`、`ISSUE-011`
+- **进展**：已移除未加入 workspace 的 `bin/client`、`lib/uchat_client/src/ffi` 重复 FFI 模块与未使用的 `flutter_rust_bridge` 依赖、未使用的 `state/model.rs`、空 `event_manager` 模块及空管理路由占位文件；新增独立 `admin/` Web 管理面板模块（`/admin/`）。剩余：引入根 `VERSION` 与多语言版本同步脚本、同步 OpenAPI 预生成文档与 `limit`/`after_id`/配置字段、修正 Flutter 默认服务器端口等。
 
 - **现状**：
-  - `bin/client/` 仍在仓库但不在 workspace，不参与编译；`lib/uchat_client/src/ffi/` 与 `flutter/uchat_app/rust/src/api.rs` 存在重复 FFI 封装历史；`lib/uchat_client/Cargo.toml` 声明了未使用的 `flutter_rust_bridge` 依赖。
+  - ~~`bin/client/` 仍在仓库但不在 workspace~~（已移除）；`bin/client/` 与 `lib/uchat_client/src/ffi/` 的重复 FFI 清理已完成。
   - 版本号分散：`bin/server/Cargo.toml` 1.0.2、`crate/uchat_model` 0.1.0、`lib/uchat_client` 0.1.0、Flutter `1.0.0+1`、`CHANGELOG.md` 当前有 Unreleased/1.0.0，无根 `VERSION` 或一致性检查。
   - 目录/文档：已随 `aefdbc9` 完成 `doc/api` → `docs/api` 迁移、`README.md`/`CONTRIBUTING.md`/`tools/README.md`/`flutter/uchat_app/README.md`/`CHANGELOG.md` 整理、`config.toml.example` 与配置模型对齐、新增 `.env.example` 并将 `.env` 移出跟踪。仍待做：OpenAPI 预生成文档未更新（缺少 `limit`/`after_id`/新配置）、版本号未统一、旧文档/模板引用需持续校验；`.env` 移出跟踪后需提醒本地保留与轮换任何曾暴露的凭据。
   - 客户端 `docs/architecture.md` 之外，Flutter 默认服务器地址 `http://127.0.0.1:8080` 与服务端默认端口 `25597` 不一致；`intl` 等依赖使用分散。
