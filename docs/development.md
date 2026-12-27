@@ -26,7 +26,8 @@
   ```
 - `.sqlx/` 当前只包含 PostgreSQL 查询缓存；`--features mysql` 离线构建尚不可用，见 `ISSUE-010`。
 - 容器内 `flutter_rust_bridge_codegen` 当前为 2.13.0，而项目依赖锁定 `flutter_rust_bridge = 2.11.1`；直接执行生成器会尝试升级依赖失败并产生版本不匹配的生成文件。在决定升级依赖或安装匹配 2.11.1 生成器之前，谨慎运行代码生成；本轮 `before_id` 参数对应的生成绑定已按 2.11.1 格式补充，后续应纳入 `ISSUE-011` 的工具链固定方案。
-- 当前还没有 PostgreSQL/MySQL/Redis/MinIO 本地实例；计划允许后续在 Docker 中逐步拉取镜像并补 `docker-compose.yml`（网络较慢，不阻塞纯代码工作）。
+- Flutter 3.50.3 已将 `package:flutter/material.dart` 标记为 deprecated（建议迁移到官方 `material_ui` 包）；当前静态分析会报告 12 条 `deprecated_member_use` info，使用 `flutter analyze --no-fatal-infos` 可通过且 `flutter test` 通过。迁移/版本策略见 `ISSUE-014`/`ISSUE-011`。
+- 当前还没有 PostgreSQL/MySQL/Redis/MinIO 本地实例；仓库已提供 `docker-compose.yml`，计划允许后续在 Docker 中逐步拉取镜像（网络较慢，不阻塞纯代码工作；截至本次提交镜像尚未拉取）。
 
 ### 1.2 容器内常用检查
 
@@ -51,7 +52,7 @@ docker run --rm -v "$PWD":/workspace -w /workspace/flutter/uchat_app/rust \
 # Flutter 依赖、静态分析与测试（建议挂载持久 pub-cache 避免每次重下）
 docker run --rm -v "$PWD":/workspace -v /tmp/opencode/uchat-pub-cache:/home/dev/.pub-cache \
   -w /workspace/flutter/uchat_app flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
-  'flutter --no-version-check pub get && flutter --no-version-check analyze && flutter --no-version-check test'
+  'flutter --no-version-check pub get && flutter --no-version-check analyze --no-fatal-infos && flutter --no-version-check test'
 ```
 
 注意：

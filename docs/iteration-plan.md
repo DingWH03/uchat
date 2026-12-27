@@ -99,7 +99,7 @@
 
 ## 4. 问题详情
 
-> 说明：阶段 1 P0（`ISSUE-001`~`ISSUE-005`）的代码与 19 个 Rust 单元测试已落地；Flutter 侧分析与测试在容器后台执行（网络较慢），数据库/Redis/MinIO 集成测试待基础设施；因此 P0 条目暂标记“待验收”，验收证据补齐后再归档。
+> 说明：阶段 1 P0（`ISSUE-001`~`ISSUE-005`）的代码与 19 个 Rust 单元测试已落地；Flutter 侧 `analyze --no-fatal-infos` 与 `test` 已通过（仅 12 条 `material.dart` 弃用 info，迁移见 `ISSUE-014`）；数据库/Redis/MinIO/真实 WebSocket 集成测试待基础设施；因此 P0 条目暂标记“待验收”，验收证据补齐后再归档。
 
 ### 4.1 P0 问题
 
@@ -363,7 +363,7 @@
   - 仓库没有 `.github/` CI、`rust-toolchain.toml`、clippy/deny 配置；历史提交直接进入 `master`，无自动门禁。
   - `cargo fmt --all -- --check` 对存量代码失败；`cargo check` 产生多处 warning（dead_code、unused must use、unused dependency `flutter_rust_bridge` 在 `lib/uchat_client`）。
   - 宿主机 OpenSSL 4.1 导致 `openssl-sys` 失败，需依赖特定容器；`utoipa-swagger-ui` 构建需访问 GitHub 下载 Swagger UI，受限网络无法构建默认 feature；预生成 OpenAPI 文档未同步 `limit`/`after_id`/新配置。
-  - 当前 Flutter 验证需容器内 `flutter pub get/analyze/test`；本轮检视时基础设施/网络受限，完整结果需记录（已有命令见 `development.md`）。
+  - 当前 Flutter 验证需容器内带持久 pub-cache 执行 `flutter pub get / analyze / test`；已验证 `analyze --no-fatal-infos` 与 `test` 通过，但 Flutter 3.50.3 对 `flutter/material.dart` 的弃用 info（12 条）仍需迁移到 `material_ui` 或调整支持版本；本轮已同步 Flutter 3.50 解析后的 `pubspec.lock` 与 `analysis_options.yaml`。
 - **目标**：
   1. 建立测试矩阵并优先补纯逻辑/离线可测部分：模型/帧/事件编解码边界、同步游标与 SQLite 存储迁移、认证配置、业务授权（用 fake DB trait）；涉及真实 DB/Redis/MinIO 的集成测试用 docker-compose/testcontainers 并按环境跳过或单独 job。
   2. 固定工具链（`rust-toolchain.toml`/版本说明、Flutter 容器版本说明），评估切换 rustls 消除系统 OpenSSL 依赖，明确 swagger 离线构建方案（本地 vendored 资源或 feature 分离）与 SQLx 缓存策略。
@@ -436,7 +436,9 @@
   - `ProfileTab` 修改用户名/密码 `try/catch` 不完整（修改用户名未捕获错误、成功后未刷新本地状态/用户名展示；`_avatarPath` 只在 initState 加载）；`ContactsTab` 创建群组只传空成员列表，无法选择成员；`addFriend` 只支持输入 ID，无搜索/详情；无头像上传入口（后端已有 `/user/avatar`）。
   - `ChatScreen` 乐观消息失败不回滚/不提示重试；`_loadMore` 未捕获异常；群聊消息发送者只显示“用户 ID”，无成员名映射；无发送中/失败状态、无消息时间分组；`eventStreamProvider` 只在主框架/聊天页 listen，连接状态与错误无 UI 呈现。
   - 应用启动固定进登录页，未根据本地 session 自动跳转；`clientStateProvider` 是 FutureProvider，登录/资料更新后的缓存刷新路径零散；widget 测试仅校验 `Uchat` 文本。
+  - Flutter 3.50.3 将 `package:flutter/material.dart` 标记为 deprecated（建议使用 `material_ui` 包），静态分析产生 12 条 `deprecated_member_use` info；需要决定升级依赖并批量迁移 import，还是固定支持的 Flutter 版本范围。
 - **目标**：
+  0. 处理 Flutter 3.50 的 `material.dart` 弃用：评估接入 `material_ui` 并迁移 import（或明确固定 Flutter 版本与 `--no-fatal-infos` 策略），并同步锁文件/文档。
   1. 统一默认服务器地址/端口与配置示例（或首次启动引导），修正设置提示；补登录/主框架/聊天错误与加载状态测试。
   2. 建立最小 l10n 结构（中文/英文资源）与主题令牌，逐步替换硬编码文案（遵循架构文档与项目约定）。
   3. 完善核心交互：资料修改/改密错误反馈与状态刷新、头像上传与缓存刷新、创建群选择成员、好友/群详情与成员名称展示、消息发送状态/重试、断线/重连提示、自动登录（联动 `ISSUE-009`）。
