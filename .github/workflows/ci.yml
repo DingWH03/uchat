@@ -19,6 +19,8 @@ jobs:
           components: rustfmt, clippy
       - name: Version consistency
         run: python3 tools/check_version.py
+      - name: Check formatting
+        run: cargo fmt --all -- --check
       - name: Check workspace
         env:
           SQLX_OFFLINE: "true"
@@ -37,14 +39,21 @@ jobs:
           cargo test --workspace \
             --no-default-features --features postgres,session-redis,cache-redis
       - name: Admin JS syntax
-        run: node --check admin/app.js
-      - name: Clippy (advisory)
-        continue-on-error: true
+        run: |
+          node --check admin/app.js
+          node --check tools/admin_browser_e2e.mjs
+      - name: Clippy
         env:
           SQLX_OFFLINE: "true"
         run: |
           cargo clippy --workspace --all-targets \
-            --no-default-features --features postgres,session-redis,cache-redis
+            --no-default-features --features postgres,session-redis,cache-redis -- -D warnings
+      - name: Clippy MySQL feature
+        env:
+          SQLX_OFFLINE: "true"
+        run: |
+          cargo clippy -p uchat-server --all-targets \
+            --no-default-features --features mysql,session-redis,cache-redis -- -D warnings
 
   flutter:
     runs-on: ubuntu-latest
@@ -60,6 +69,6 @@ jobs:
       - name: Pub get
         run: flutter pub get
       - name: Analyze
-        run: flutter analyze --no-fatal-infos
+        run: flutter analyze
       - name: Test
         run: flutter test

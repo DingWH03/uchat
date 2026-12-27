@@ -4218,6 +4218,7 @@ dependencies = [
  "log",
  "once_cell",
  "redis",
+ "reqwest",
  "serde",
  "serde_json",
  "sqlx",

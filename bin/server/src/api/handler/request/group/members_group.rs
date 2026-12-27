@@ -35,5 +35,4 @@ pub async fn handle_members_group(
         req.get_group_members(uid, payload.id).await
     })
     .await
-
 }

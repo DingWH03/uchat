@@ -178,52 +178,28 @@ impl SessionManagerTrait for RedisSessionManager {
         self.sender_store.send(session_id, msg);
     }
 
-    async fn clear_all_sessions(&self) {
-        // 获取所有 session_id（遍历所有用户的 user_sessions）
-        if let Ok(keys) = self.redis.scan_keys("user_sessions:*").await {
-            for key in keys {
-                let key = key.to_string();
-                if let Ok(session_ids) = self.redis.smembers(&key).await {
-                    // 删除所有 session:xxx 和 sender
-                    for session_id in &session_ids {
-                        let _ = self.redis.del(&format!("session:{}", session_id)).await;
-                        self.sender_store.remove(session_id);
-                    }
-                }
-                // 删除 user_sessions:uid
-                let _ = self.redis.del(&key).await;
-            }
-        }
-
-        // 发送关闭消息
-        self.sender_store.clear_all();
-    }
-
     async fn get_all_online_users_tree(&self) -> HashMap<u32, Vec<(String, SessionInfo)>> {
         let mut result: HashMap<u32, Vec<(String, SessionInfo)>> = HashMap::new();
 
         if let Ok(keys) = self.redis.scan_keys("user_sessions:*").await {
             for key in keys {
-                if let Some(user_id_str) = key.strip_prefix("user_sessions:") {
-                    if let Ok(user_id) = user_id_str.parse::<u32>() {
-                        if let Ok(session_ids) = self.redis.smembers(&key).await {
-                            let full_keys: Vec<String> = session_ids
-                                .iter()
-                                .map(|id| format!("session:{}", id))
-                                .collect();
-                            if let Ok(sessions_json) = self.redis.mget(&full_keys).await {
-                                for (session_id, json_opt) in session_ids.iter().zip(sessions_json)
-                                {
-                                    if let Some(json) = json_opt {
-                                        if let Ok(info) = serde_json::from_str::<SessionInfo>(&json)
-                                        {
-                                            result
-                                                .entry(user_id)
-                                                .or_default()
-                                                .push((session_id.clone(), info));
-                                        }
-                                    }
-                                }
+                if let Some(user_id_str) = key.strip_prefix("user_sessions:")
+                    && let Ok(user_id) = user_id_str.parse::<u32>()
+                    && let Ok(session_ids) = self.redis.smembers(&key).await
+                {
+                    let full_keys: Vec<String> = session_ids
+                        .iter()
+                        .map(|id| format!("session:{}", id))
+                        .collect();
+                    if let Ok(sessions_json) = self.redis.mget(&full_keys).await {
+                        for (session_id, json_opt) in session_ids.iter().zip(sessions_json) {
+                            if let Some(json) = json_opt
+                                && let Ok(info) = serde_json::from_str::<SessionInfo>(&json)
+                            {
+                                result
+                                    .entry(user_id)
+                                    .or_default()
+                                    .push((session_id.clone(), info));
                             }
                         }
                     }

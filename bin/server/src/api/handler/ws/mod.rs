@@ -51,7 +51,7 @@ pub async fn handle_socket(socket: WebSocket, session_id: String, state: AppStat
         }
         info!(
             "MPSC 到 WebSocket 转发任务结束，会话指纹: {}",
-            &session_fp_for_task
+            session_fp_for_task
         );
     });
 
@@ -106,20 +106,61 @@ pub async fn handle_socket(socket: WebSocket, session_id: String, state: AppStat
 /// 处理二进制协议帧消息
 async fn socket_handle_binary(session_id: &str, data: &[u8], state: AppState) {
     match ClientMessage::from_frame(data) {
-        Ok(ClientMessage::SendMessage { receiver, message }) => {
-            debug!("私聊：发送给 {}, 内容长度: {}", receiver, message.len());
-
-            let req_lock = state.request.clone();
-            req_lock
-                .send_to_user_v2(session_id, receiver, &message)
+        Ok(ClientMessage::SendMessage {
+            client_id,
+            receiver,
+            message,
+        }) => {
+            debug!(
+                "私聊：发送给 {}, 内容长度: {}, client_id={}",
+                receiver,
+                message.len(),
+                client_id
+            );
+            state
+                .request
+                .send_to_user_v2(session_id, client_id, receiver, &message)
                 .await;
         }
-
-        Ok(ClientMessage::SendGroupMessage { group_id, message }) => {
-            debug!("群聊：群号 {}, 内容长度: {}", group_id, message.len());
-            let req_lock = state.request.clone();
-            req_lock
-                .send_to_group_v2(session_id, group_id, &message)
+        Ok(ClientMessage::SendGroupMessage {
+            client_id,
+            group_id,
+            message,
+        }) => {
+            debug!(
+                "群聊：群号 {}, 内容长度: {}, client_id={}",
+                group_id,
+                message.len(),
+                client_id
+            );
+            state
+                .request
+                .send_to_group_v2(session_id, client_id, group_id, &message)
+                .await;
+        }
+        Ok(ClientMessage::EditMessage {
+            message_id,
+            is_group,
+            message,
+        }) => {
+            state
+                .request
+                .edit_message(session_id, message_id, is_group, &message)
+                .await;
+        }
+        Ok(ClientMessage::RecallMessage {
+            message_id,
+            is_group,
+        }) => {
+            state
+                .request
+                .recall_message(session_id, message_id, is_group)
+                .await;
+        }
+        Ok(ClientMessage::Typing { peer_id, is_group }) => {
+            state
+                .request
+                .send_typing(session_id, peer_id, is_group)
                 .await;
         }
         Err(e) => {

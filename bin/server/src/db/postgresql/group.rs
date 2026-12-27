@@ -91,23 +91,20 @@ impl GroupDB for PgSqlDB {
         group_name: &str,
         members: Vec<u32>,
     ) -> Result<u32, DBError> {
-        let rec: (i32,) = sqlx::query_as(
-            "INSERT INTO ugroups (name, creator_id) VALUES ($1, $2) RETURNING id",
-        )
-        .bind(group_name)
-        .bind(user_id as i32)
-        .fetch_one(&self.pool)
-        .await?;
+        let rec: (i32,) =
+            sqlx::query_as("INSERT INTO ugroups (name, creator_id) VALUES ($1, $2) RETURNING id")
+                .bind(group_name)
+                .bind(user_id as i32)
+                .fetch_one(&self.pool)
+                .await?;
 
         let group_id = rec.0 as u32;
 
-        sqlx::query(
-            "INSERT INTO group_members (group_id, user_id, role) VALUES ($1, $2, 'owner')",
-        )
-        .bind(group_id as i32)
-        .bind(user_id as i32)
-        .execute(&self.pool)
-        .await?;
+        sqlx::query("INSERT INTO group_members (group_id, user_id, role) VALUES ($1, $2, 'owner')")
+            .bind(group_id as i32)
+            .bind(user_id as i32)
+            .execute(&self.pool)
+            .await?;
 
         let members_to_add: Vec<u32> = members.into_iter().filter(|&id| id != user_id).collect();
 
@@ -152,7 +149,11 @@ impl GroupDB for PgSqlDB {
         Ok(())
     }
 
-    async fn get_group_member_role(&self, group_id: u32, user_id: u32) -> Result<Option<String>, DBError> {
+    async fn get_group_member_role(
+        &self,
+        group_id: u32,
+        user_id: u32,
+    ) -> Result<Option<String>, DBError> {
         let role: Option<String> = sqlx::query_scalar(
             "SELECT role FROM group_members WHERE group_id = $1 AND user_id = $2",
         )
@@ -162,7 +163,10 @@ impl GroupDB for PgSqlDB {
         .await?;
         Ok(role)
     }
-    async fn get_group_members_with_roles(&self, group_id: u32) -> Result<Vec<uchat_model::GroupMemberInfo>, DBError> {
+    async fn get_group_members_with_roles(
+        &self,
+        group_id: u32,
+    ) -> Result<Vec<uchat_model::GroupMemberInfo>, DBError> {
         let rows = sqlx::query(
             "SELECT gm.user_id, u.username, COALESCE(u.avatar_url, '') AS avatar_url, gm.role
              FROM group_members gm JOIN users u ON u.id = gm.user_id
@@ -201,14 +205,21 @@ impl GroupDB for PgSqlDB {
         Ok(())
     }
     async fn remove_group_member(&self, group_id: u32, user_id: u32) -> Result<(), DBError> {
-        sqlx::query("DELETE FROM group_members WHERE group_id = $1 AND user_id = $2 AND role != 'owner'")
-            .bind(group_id as i32)
-            .bind(user_id as i32)
-            .execute(&self.pool)
-            .await?;
+        sqlx::query(
+            "DELETE FROM group_members WHERE group_id = $1 AND user_id = $2 AND role != 'owner'",
+        )
+        .bind(group_id as i32)
+        .bind(user_id as i32)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
-    async fn set_group_member_role(&self, group_id: u32, user_id: u32, role: &str) -> Result<(), DBError> {
+    async fn set_group_member_role(
+        &self,
+        group_id: u32,
+        user_id: u32,
+        role: &str,
+    ) -> Result<(), DBError> {
         sqlx::query("UPDATE group_members SET role = $1 WHERE group_id = $2 AND user_id = $3")
             .bind(role)
             .bind(group_id as i32)

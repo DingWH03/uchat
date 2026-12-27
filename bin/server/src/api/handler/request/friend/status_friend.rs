@@ -28,7 +28,8 @@ pub async fn handle_get_status_by_userid(
 ) -> impl IntoResponse {
     debug!("处理获取好友在线状态请求: {:?}", user_ids);
 
-    auth_with_session(&state, &cookies, move | req, _uid | async move {
-                req.get_status_by_userids(&user_ids.user_ids).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, _uid| async move {
+        req.get_status_by_userids(&user_ids.user_ids).await
+    })
+    .await
 }

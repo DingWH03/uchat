@@ -1,14 +1,14 @@
+mod auth;
 pub mod manager;
 pub mod request;
 pub mod ws;
-mod auth;
 
 use crate::server::AppState;
 use axum::Extension;
 use axum::response::IntoResponse;
+use axum::{extract::Path, http::StatusCode, response::Response};
 use log::debug;
 use uchat_model::{Empty, request::RequestResponse};
-use axum::{extract::Path, http::StatusCode, response::Response};
 
 #[utoipa::path(
     get,
@@ -39,11 +39,26 @@ pub async fn ping(Extension(state): Extension<AppState>) -> impl IntoResponse {
     request.ping().await.into_response()
 }
 
+/// 进程存活检查
+#[utoipa::path(
+    get,
+    path = "/healthz",
+    responses((status = 200, description = "进程存活"))
+)]
 pub async fn handle_healthz() -> impl IntoResponse {
     let resp = crate::api::request::Request::liveness();
     (StatusCode::OK, axum::Json(resp))
 }
 
+/// 就绪检查（数据库/会话存储/缓存）
+#[utoipa::path(
+    get,
+    path = "/readyz",
+    responses(
+        (status = 200, description = "服务就绪"),
+        (status = 503, description = "依赖未就绪")
+    )
+)]
 pub async fn handle_readyz(Extension(state): Extension<AppState>) -> impl IntoResponse {
     let (ok, details) = state.request.readiness().await;
     let status = if ok {

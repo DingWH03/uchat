@@ -7,11 +7,7 @@ use serde::Serialize;
 use uchat_model::request::RequestResponse;
 
 /// 使用 session 进行认证并执行传入的异步函数
-pub async fn auth_with_session<F, Fut, T>(
-    state: &AppState,
-    cookies: &Cookie,
-    f: F,
-) -> Response
+pub async fn auth_with_session<F, Fut, T>(state: &AppState, cookies: &Cookie, f: F) -> Response
 where
     T: Serialize,
     F: FnOnce(Arc<Request>, u32) -> Fut,

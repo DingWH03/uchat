@@ -7,27 +7,21 @@
 use std::time::Duration;
 
 use tokio::sync::broadcast;
-use tokio::time::{timeout, Instant};
-use uchat_client::event::ClientEvent;
+use tokio::time::{Instant, timeout};
 use uchat_client::UchatClient;
+use uchat_client::event::ClientEvent;
 
 fn temp_dir(tag: &str) -> std::path::PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let dir = std::env::temp_dir().join(format!(
-        "uchat-live-{tag}-{}-{nanos}",
-        std::process::id()
-    ));
+    let dir = std::env::temp_dir().join(format!("uchat-live-{tag}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
 
-async fn wait_for_event<F>(
-    rx: &mut broadcast::Receiver<ClientEvent>,
-    predicate: F,
-) -> ClientEvent
+async fn wait_for_event<F>(rx: &mut broadcast::Receiver<ClientEvent>, predicate: F) -> ClientEvent
 where
     F: Fn(&ClientEvent) -> bool,
 {
@@ -65,8 +59,12 @@ async fn live_private_group_ws_events_and_cursor() {
 
     let dir1 = temp_dir("client1");
     let dir2 = temp_dir("client2");
-    let c1 = UchatClient::new(&base_url, &dir1.to_string_lossy()).await.unwrap();
-    let c2 = UchatClient::new(&base_url, &dir2.to_string_lossy()).await.unwrap();
+    let c1 = UchatClient::new(&base_url, &dir1.to_string_lossy())
+        .await
+        .unwrap();
+    let c2 = UchatClient::new(&base_url, &dir2.to_string_lossy())
+        .await
+        .unwrap();
 
     let id1 = c1
         .api
@@ -122,13 +120,21 @@ async fn live_private_group_ws_events_and_cursor() {
         "消息时间戳应为毫秒级: {}",
         message.timestamp
     );
-    let local_private = c2.query_local_messages(id1, false, None, None, 10).await.unwrap();
-    assert!(local_private
-        .iter()
-        .any(|m| m.message == "hello private" && m.timestamp == message.timestamp));
+    let private_message_id = message.message_id;
+    let local_private = c2
+        .query_local_messages(id1, false, None, None, 10)
+        .await
+        .unwrap();
+    assert!(
+        local_private
+            .iter()
+            .any(|m| m.message == "hello private" && m.timestamp == message.timestamp)
+    );
 
     // 群聊
-    c1.send_group_message(group_id, "hello group").await.unwrap();
+    c1.send_group_message(group_id, "hello group")
+        .await
+        .unwrap();
     wait_for_event(&mut events2, |event| {
         matches!(
             event,
@@ -140,8 +146,51 @@ async fn live_private_group_ws_events_and_cursor() {
         )
     })
     .await;
-    let local_group = c2.query_local_messages(group_id, true, None, None, 10).await.unwrap();
+    let local_group = c2
+        .query_local_messages(group_id, true, None, None, 10)
+        .await
+        .unwrap();
     assert!(local_group.iter().any(|m| m.message == "hello group"));
+
+    // 编辑/撤回/输入状态
+    c1.edit_message(private_message_id, false, "edited private")
+        .await
+        .unwrap();
+    wait_for_event(&mut events2, |event| {
+        matches!(
+            event,
+            ClientEvent::MessageUpdated { peer_id, is_group: false, message }
+                if *peer_id == id1 && message.message == "edited private"
+        )
+    })
+    .await;
+    let local_edited = c2
+        .query_local_messages(id1, false, None, None, 20)
+        .await
+        .unwrap();
+    assert!(
+        local_edited
+            .iter()
+            .any(|m| m.message_id == private_message_id && m.message == "edited private")
+    );
+    c1.recall_message(private_message_id, false).await.unwrap();
+    wait_for_event(&mut events2, |event| {
+        matches!(
+            event,
+            ClientEvent::MessageUpdated { peer_id, is_group: false, message }
+                if *peer_id == id1 && message.message == uchat_model::message::RECALLED_MESSAGE_TEXT
+        )
+    })
+    .await;
+    c1.send_typing(id2, false).await.unwrap();
+    wait_for_event(&mut events2, |event| {
+        matches!(
+            event,
+            ClientEvent::Typing { peer_id, is_group: false, user_id }
+                if *peer_id == id1 && *user_id == id1
+        )
+    })
+    .await;
 
     // 媒体消息：REST 上传 + 广播到接收端，包含 message_type 并落库
     let png_bytes = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3];
@@ -183,13 +232,27 @@ async fn live_private_group_ws_events_and_cursor() {
     assert!(read_cursor.last_read_message_id >= media_msg.message_id);
 
     // 群管理：改名、角色、踢人权限
-    c1.api.update_group_name(group_id, "renamed_group").await.unwrap();
+    c1.api
+        .update_group_name(group_id, "renamed_group")
+        .await
+        .unwrap();
     assert!(c2.api.update_group_name(group_id, "hack").await.is_err());
     c1.api.set_group_role(group_id, id2, "admin").await.unwrap();
-    c2.api.update_group_name(group_id, "renamed_by_admin").await.unwrap();
+    c2.api
+        .update_group_name(group_id, "renamed_by_admin")
+        .await
+        .unwrap();
     let members = c1.api.get_group_members_detail(group_id).await.unwrap();
-    assert!(members.iter().any(|m| m.user_id == id1 && m.role == "owner"));
-    assert!(members.iter().any(|m| m.user_id == id2 && m.role == "admin"));
+    assert!(
+        members
+            .iter()
+            .any(|m| m.user_id == id1 && m.role == "owner")
+    );
+    assert!(
+        members
+            .iter()
+            .any(|m| m.user_id == id2 && m.role == "admin")
+    );
     c1.api.remove_group_member(group_id, id2).await.unwrap();
     assert!(c2.api.get_group_messages(group_id, 0).await.is_err());
 
@@ -201,38 +264,54 @@ async fn live_private_group_ws_events_and_cursor() {
         .unwrap();
     let pair = pairs
         .iter()
-        .find(|p| p.message.message == "hello private")
+        .find(|p| p.message.message_id == private_message_id)
         .expect("HTTP after 接口应返回私聊消息");
     let same_ts_with_zero_id = c1
         .api
         .get_all_private_messages_after(pair.message.timestamp, Some(0), 500)
         .await
         .unwrap();
-    assert!(same_ts_with_zero_id
-        .iter()
-        .any(|p| p.message.message_id == pair.message.message_id));
+    assert!(
+        same_ts_with_zero_id
+            .iter()
+            .any(|p| p.message.message_id == pair.message.message_id)
+    );
     let after_self = c1
         .api
-        .get_all_private_messages_after(
-            pair.message.timestamp,
-            Some(pair.message.message_id),
-            500,
-        )
+        .get_all_private_messages_after(pair.message.timestamp, Some(pair.message.message_id), 500)
         .await
         .unwrap();
-    assert!(!after_self
-        .iter()
-        .any(|p| p.message.message_id == pair.message.message_id));
+    assert!(
+        !after_self
+            .iter()
+            .any(|p| p.message.message_id == pair.message.message_id)
+    );
 
     // 资料更新应推进好友联系人时间戳，离线/重连同步后可获取新用户名
     let new_name = format!("renamed_{unique}");
     c1.update_profile(&new_name).await.unwrap();
     c2.sync_all().await.unwrap();
     let contacts = c2.get_contacts_local().await.unwrap();
-    assert!(contacts
-        .friends
-        .iter()
-        .any(|f| f.user_id == id1 && f.username == new_name));
+    assert!(
+        contacts
+            .friends
+            .iter()
+            .any(|f| f.user_id == id1 && f.username == new_name)
+    );
+
+    // 离线发送队列：断开 WS 后发送进入本地 outbox，重连后自动补发
+    c1.shutdown().await;
+    c1.send_message(id2, "queued while offline").await.unwrap();
+    c1.connect_ws().await.unwrap();
+    wait_for_event(&mut events2, |event| match event {
+        ClientEvent::NewMessage {
+            peer_id,
+            is_group: false,
+            message,
+        } => *peer_id == id1 && message.message == "queued while offline",
+        _ => false,
+    })
+    .await;
 
     // 退出登录广播给好友，客户端收到 ContactsUpdated 事件
     c1.logout().await.unwrap();

@@ -29,8 +29,8 @@ pub async fn handle_join_group(
 ) -> impl IntoResponse {
     debug!("处理加入群聊请求: {:?}", payload);
 
-    auth_with_session(&state, &cookies, move | req, user_id | async move {
-                req.join_group(user_id, payload.id).await
-    }).await
-
+    auth_with_session(&state, &cookies, move |req, user_id| async move {
+        req.join_group(user_id, payload.id).await
+    })
+    .await
 }

@@ -51,11 +51,7 @@ pub fn password_needs_rehash(hash: &str) -> bool {
 
 /// 生成 256-bit 随机性会话令牌（两个 UUID v4 拼接为 64 位十六进制字符串）。
 pub fn generate_session_token() -> String {
-    format!(
-        "{}{}",
-        Uuid::new_v4().simple(),
-        Uuid::new_v4().simple()
-    )
+    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
 }
 
 /// 简单的内存登录失败限速器（按 IP，滑动窗口）。

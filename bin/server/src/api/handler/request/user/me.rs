@@ -26,9 +26,10 @@ pub async fn handle_get_me(
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
     debug!("处理获取个人信息请求");
-    auth_with_session(&state, &cookies, move | req, uid | async move {
-                req.get_userinfo(uid).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_userinfo(uid).await
+    })
+    .await
 }
 
 /// 完整更新个人资料
@@ -48,9 +49,10 @@ pub async fn handle_put_me(
     Json(payload): Json<UpdateUserRequest>,
 ) -> impl IntoResponse {
     debug!("处理完整更新个人信息请求{:?}", payload);
-    auth_with_session(&state, &cookies, move | req, uid | async move {
-                req.update_user_info_full(uid, payload).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.update_user_info_full(uid, payload).await
+    })
+    .await
 }
 
 /// 部分修改个人资料
@@ -70,9 +72,10 @@ pub async fn handle_patch_me(
     Json(payload): Json<PatchUserRequest>,
 ) -> impl IntoResponse {
     debug!("处理部分更新个人信息请求{:?}", payload);
-    auth_with_session(&state, &cookies, move | req, uid | async move {
-                req.update_user_info_partial(uid, payload).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.update_user_info_partial(uid, payload).await
+    })
+    .await
 }
 
 /// 删除自己账号
@@ -90,7 +93,8 @@ pub async fn handle_delete_me(
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
     debug!("处理删除用户账号请求");
-    auth_with_session(&state, &cookies, move | request_lock, uid | async move {
-                 request_lock.delete_user(uid).await
-    }).await
+    auth_with_session(&state, &cookies, move |request_lock, uid| async move {
+        request_lock.delete_user(uid).await
+    })
+    .await
 }

@@ -1,13 +1,13 @@
 # uchat-server
 
-## 版本: 1.0.0
+## 版本: 1.0.2
 
 ### /
 
 - **方法**: GET
 - **标签**: 测试接口
-- **摘要**: 
-- **描述**: 
+- **摘要**:
+- **描述**:
 - **响应**:
   - **200**: 成功响应
     - **返回类型**: `text/plain`
@@ -50,7 +50,7 @@
 - **方法**: POST
 - **标签**: request/auth
 - **摘要**: 登陆处理函数
-- **描述**: 
+- **描述**:
 - **请求体**:
   - **application/json**:
     - **字段**:
@@ -84,7 +84,7 @@
 - **方法**: POST
 - **标签**: request/auth
 - **摘要**: 处理退出登录
-- **描述**: 
+- **描述**:
 - **响应**:
   - **200**: 退出登录成功
     - **返回类型**: `application/json`
@@ -113,7 +113,7 @@
 - **方法**: POST
 - **标签**: request/auth
 - **摘要**: 修改密码处理函数
-- **描述**: 
+- **描述**:
 - **请求体**:
   - **application/json**:
     - **字段**:
@@ -155,7 +155,7 @@
 - **方法**: POST
 - **标签**: request/auth
 - **摘要**: 注册处理函数
-- **描述**: 
+- **描述**:
 - **请求体**:
   - **application/json**:
     - **字段**:
@@ -190,7 +190,7 @@
 - **标签**: request/auth
 - **摘要**: 处理WebSocket升级请求
 签名已调整为标准的WebSocket升级处理器，并从 Cookie 中提取 session_id
-- **描述**: 
+- **描述**:
 - **响应**:
   - **101**: WebSocket 协议升级成功
   - **401**: 认证失败，缺少或非法 session_id Cookie
@@ -200,7 +200,7 @@
 - **方法**: POST
 - **标签**: request/friend
 - **摘要**: 添加好友
-- **描述**: 
+- **描述**:
 - **请求体**:
   - **application/json**:
     - **字段**:
@@ -233,9 +233,9 @@
 - **方法**: GET
 - **标签**: request/friend
 - **摘要**: 查看friend详细信息
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **id** (query, integer, required): 
+  - **id** (query, integer, required):
 - **响应**:
   - **200**: 获取个人信息
     - **返回类型**: `application/json`
@@ -244,7 +244,7 @@
     - `data`: object
     - `avatar_url`: ['string', 'null']
     - `role`: object
-    - `user_id`: integer
+    - `user_id`: object
     - `username`: string
     - `message`: string
     - `status`: boolean
@@ -261,7 +261,7 @@
 - **方法**: GET
 - **标签**: request/friend
 - **摘要**: 获取好友列表
-- **描述**: 
+- **描述**:
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -290,7 +290,7 @@
 - **方法**: GET
 - **标签**: request/friend
 - **摘要**: 获取好友列表(带状态信息)
-- **描述**: 
+- **描述**:
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -314,12 +314,147 @@
     - `message`: string
     - `status`: boolean
 
+### /friend/remove
+
+- **方法**: POST
+- **标签**: request/friend
+- **摘要**: 删除好友
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `id`: integer
+- **响应**:
+  - **200**: 删除成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **400**: 请求格式错误
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /friend/request/accept
+
+- **方法**: POST
+- **标签**: request/friend
+- **摘要**: 同意好友申请
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `id`: integer
+- **响应**:
+  - **200**: 同意好友申请成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **400**: 请求格式错误
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **404**: 申请不存在
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /friend/request/reject
+
+- **方法**: POST
+- **标签**: request/friend
+- **摘要**: 拒绝好友申请
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `id`: integer
+- **响应**:
+  - **200**: 拒绝好友申请成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **400**: 请求格式错误
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **404**: 申请不存在
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /friend/requests
+
+- **方法**: GET
+- **标签**: request/friend
+- **摘要**: 获取收到的好友申请列表
+- **描述**:
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /friend/status
 
 - **方法**: POST
 - **标签**: request/friend
 - **摘要**: 使用好友id批量查询好友在线情况
-- **描述**: 
+- **描述**:
 - **请求体**:
   - **application/json**:
     - **字段**:
@@ -352,16 +487,16 @@
 - **方法**: GET
 - **标签**: request/group
 - **摘要**: 获取群组信息
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **id** (query, integer, required): 
+  - **id** (query, integer, required):
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
     - **返回结构**:
     - `code`: integer
     - `data`: object
-    - `group_id`: integer
+    - `group_id`: object
     - `title`: string
     - `message`: string
     - `status`: boolean
@@ -387,12 +522,53 @@
     - `message`: string
     - `status`: boolean
 
+### /group/info
+
+- **方法**: PATCH
+- **标签**: request/group
+- **摘要**: 修改群名称（群主/管理员）
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `group_id`: object
+    - `title`: string
+- **响应**:
+  - **200**: 修改成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **400**: 群名称非法
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /group/join
 
 - **方法**: POST
 - **标签**: request/group
 - **摘要**: 加入群组
-- **描述**: 
+- **描述**:
 - **请求体**:
   - **application/json**:
     - **字段**:
@@ -432,7 +608,7 @@
 - **方法**: POST
 - **标签**: request/group
 - **摘要**: 离开群组
-- **描述**: 
+- **描述**:
 - **请求体**:
   - **application/json**:
     - **字段**:
@@ -472,7 +648,7 @@
 - **方法**: GET
 - **标签**: request/group
 - **摘要**: 获取群组列表
-- **描述**: 
+- **描述**:
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -496,14 +672,55 @@
     - `message`: string
     - `status`: boolean
 
+### /group/member/remove
+
+- **方法**: POST
+- **标签**: request/group
+- **摘要**: 移出群成员（群主/管理员）
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `group_id`: object
+    - `user_id`: object
+- **响应**:
+  - **200**: 移除成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **404**: 成员不存在
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /group/members
 
 - **方法**: GET
 - **标签**: request/group
 - **摘要**: 获取群组成员
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **id** (query, integer, required): 
+  - **id** (query, integer, required):
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -511,7 +728,7 @@
     - `code`: integer
     - `data`: object
     - `avatar_url`: string
-    - `user_id`: integer
+    - `user_id`: object
     - `username`: string
     - `message`: string
     - `status`: boolean
@@ -537,12 +754,43 @@
     - `message`: string
     - `status`: boolean
 
+### /group/members/detail
+
+- **方法**: GET
+- **标签**: request/group
+- **摘要**: 获取群成员及角色列表
+- **描述**:
+- **参数**:
+  - **id** (query, integer, required):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 非群成员
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /group/new
 
 - **方法**: POST
 - **标签**: request/group
 - **摘要**: 创建群组
-- **描述**: 
+- **描述**:
 - **请求体**:
   - **application/json**:
     - **字段**:
@@ -571,28 +819,181 @@
     - `message`: string
     - `status`: boolean
 
-### /manager/message/privite
+### /group/role
+
+- **方法**: POST
+- **标签**: request/group
+- **摘要**: 设置群成员角色（仅群主）
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `group_id`: object
+    - `role`: string
+    - `user_id`: object
+- **响应**:
+  - **200**: 设置成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **400**: 角色非法
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /healthz
+
+- **方法**: GET
+- **标签**:
+- **摘要**: 进程存活检查
+- **描述**:
+- **响应**:
+  - **200**: 进程存活
+
+### /manager/message/group
 
 - **方法**: GET
 - **标签**: manager/message
-- **摘要**: 依据message_id获取某消息
-- **描述**: 
+- **摘要**: 获取单条群聊消息详情
+- **描述**:
 - **参数**:
-  - **message_id** (query, integer, required): 
+  - **message_id** (query, integer, required):
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
     - **返回结构**:
     - `code`: integer
     - `data`: object
-    - `id`: integer
+    - `group_id`: object
+    - `group_name`: string
+    - `id`: object
     - `message`: string
     - `message_type`: object
-    - `receiver_id`: integer
-    - `receiver_username`: string
-    - `sender_id`: integer
+    - `sender_id`: object
     - `sender_username`: string
-    - `timestamp`: integer
+    - `timestamp`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /manager/message/group
+
+- **方法**: DELETE
+- **标签**: manager/message
+- **摘要**: 删除群聊消息
+- **描述**:
+- **参数**:
+  - **message_id** (query, integer, required):
+- **响应**:
+  - **200**: 删除成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: integer
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /manager/message/group/recent
+
+- **方法**: GET
+- **标签**: manager/message
+- **摘要**: 查看服务器近期群聊消息
+- **描述**:
+- **参数**:
+  - **count** (query, integer, required):
+  - **offset** (query, integer, required):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /manager/message/privite
+
+- **方法**: GET
+- **标签**: manager/message
+- **摘要**: 依据message_id获取某消息
+- **描述**:
+- **参数**:
+  - **message_id** (query, integer, required):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `id`: object
+    - `message`: string
+    - `message_type`: object
+    - `receiver_id`: object
+    - `receiver_username`: string
+    - `sender_id`: object
+    - `sender_username`: string
+    - `timestamp`: object
     - `message`: string
     - `status`: boolean
   - **401**: 认证失败
@@ -622,9 +1023,9 @@
 - **方法**: DELETE
 - **标签**: manager/message
 - **摘要**: 依据message_id删除某消息
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **message_id** (query, integer, required): 
+  - **message_id** (query, integer, required):
 - **响应**:
   - **200**: 删除成功
     - **返回类型**: `application/json`
@@ -660,10 +1061,10 @@
 - **方法**: GET
 - **标签**: manager/message
 - **摘要**: 查看服务器近期消息
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **count** (query, integer, required): 
-  - **offset** (query, integer, required): 
+  - **count** (query, integer, required):
+  - **offset** (query, integer, required):
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -699,11 +1100,11 @@
 - **方法**: GET
 - **标签**: manager/message
 - **摘要**: 查看某用户近期消息
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **count** (query, integer, required): 
-  - **offset** (query, integer, required): 
-  - **user_id** (query, integer, required): 
+  - **count** (query, integer, required):
+  - **offset** (query, integer, required):
+  - **user_id** (query, integer, required):
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -739,9 +1140,9 @@
 - **方法**: DELETE
 - **标签**: manager/online
 - **摘要**: 删除某session_id
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **session_id** (query, string, required): 
+  - **session_id** (query, string, required):
 - **响应**:
   - **200**: 删除成功
     - **返回类型**: `application/json`
@@ -776,8 +1177,8 @@
 
 - **方法**: GET
 - **标签**: manager/online
-- **摘要**: 
-- **描述**: 
+- **摘要**:
+- **描述**:
 - **响应**:
   - **200**: 返回在线用户树
     - **返回类型**: `application/json`
@@ -807,9 +1208,9 @@
 - **方法**: DELETE
 - **标签**: manager/user
 - **摘要**: 指定删除某用户
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **user_id** (query, integer, required): 
+  - **user_id** (query, integer, required):
 - **响应**:
   - **200**: 删除成功
     - **返回类型**: `application/json`
@@ -845,7 +1246,7 @@
 - **方法**: GET
 - **标签**: manager/user
 - **摘要**: 获取注册总用户数量
-- **描述**: 
+- **描述**:
 - **响应**:
   - **200**: 返回用户总数
     - **返回类型**: `application/json`
@@ -874,9 +1275,9 @@
 - **方法**: GET
 - **标签**: manager/user
 - **摘要**: 查看某用户详细个人信息
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **user_id** (query, integer, required): 
+  - **user_id** (query, integer, required):
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -885,7 +1286,7 @@
     - `data`: object
     - `avatar_url`: ['string', 'null']
     - `role`: object
-    - `user_id`: integer
+    - `user_id`: object
     - `username`: string
     - `message`: string
     - `status`: boolean
@@ -916,9 +1317,9 @@
 - **方法**: GET
 - **标签**: manager/user
 - **摘要**: 查看某用户所有好友
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **user_id** (query, integer, required): 
+  - **user_id** (query, integer, required):
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -954,10 +1355,10 @@
 - **方法**: DELETE
 - **标签**: manager/user
 - **摘要**: 指定删除某好友关系
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **user_id** (query, integer, required): 
-  - **friend_id** (query, integer, required): 
+  - **user_id** (query, integer, required):
+  - **friend_id** (query, integer, required):
 - **响应**:
   - **200**: 删除成功
     - **返回类型**: `application/json`
@@ -993,7 +1394,7 @@
 - **方法**: GET
 - **标签**: manager/user
 - **摘要**: 获取注册总用户列表
-- **描述**: 
+- **描述**:
 - **响应**:
   - **200**: 返回用户列表
     - **返回类型**: `application/json`
@@ -1022,7 +1423,7 @@
 - **方法**: POST
 - **标签**: manager/user
 - **摘要**: 更改用户身份
-- **描述**: 
+- **描述**:
 - **请求体**:
   - **application/json**:
     - **字段**:
@@ -1063,10 +1464,10 @@
 - **方法**: GET
 - **标签**: request/message
 - **摘要**: 获取群聊聊天记录
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **id** (query, integer, required): 
-  - **offset** (query, integer, required): 
+  - **id** (query, integer, required):
+  - **offset** (query, integer, required):
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -1102,9 +1503,11 @@
 - **方法**: GET
 - **标签**: request/message
 - **摘要**: 获取当前用户所有群中某时间之后的消息（带群 ID）
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **timestamp** (query, integer, required): 
+  - **timestamp** (query, integer, required): 上一批最后一条消息的时间戳（毫秒）
+  - **after_id** (query, ['integer', 'null'], optional): 上一批最后一条消息的 message_id；与 timestamp 组成稳定 keyset 游标
+  - **limit** (query, integer, optional):
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -1133,7 +1536,7 @@
 - **方法**: GET
 - **标签**: request/message
 - **摘要**: 获取当前用户所在所有群的最后一条消息时间戳（Map）
-- **描述**: 
+- **描述**:
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -1162,7 +1565,7 @@
 - **方法**: GET
 - **标签**: request/message
 - **摘要**: 获取当前用户所有群聊中最新的一条消息时间戳（全局最大）
-- **描述**: 
+- **描述**:
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -1191,10 +1594,12 @@
 - **方法**: GET
 - **标签**: request/message
 - **摘要**: 获取某个群某时间之后的消息
-- **描述**: 
+- **描述**:
 - **参数**:
   - **group_id** (path, integer, required): 群组ID
-  - **timestamp** (query, integer, required): 
+  - **timestamp** (query, integer, required): 上一批最后一条消息的时间戳（毫秒）
+  - **after_id** (query, ['integer', 'null'], optional): 上一批最后一条消息的 message_id；与 timestamp 组成稳定 keyset 游标
+  - **limit** (query, integer, optional):
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -1230,7 +1635,7 @@
 - **方法**: GET
 - **标签**: request/message
 - **摘要**: 获取某个群聊的最后一条消息时间戳
-- **描述**: 
+- **描述**:
 - **参数**:
   - **group_id** (path, integer, required): 群组ID
 - **响应**:
@@ -1263,15 +1668,121 @@
     - `message`: string
     - `status`: boolean
 
+### /message/media
+
+- **方法**: POST
+- **标签**: request/message
+- **摘要**: 上传并发送媒体消息（multipart: peer_id, is_group, file）。
+上传并发送媒体消息（multipart: peer_id / is_group / file）
+- **描述**:
+- **请求体**:
+  - **multipart/form-data**:
+    - **字段**: {}
+- **响应**:
+  - **200**: 发送成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `message_id`: object
+    - `message_type`: object
+    - `sender_id`: object
+    - `timestamp`: object
+    - `message`: string
+    - `status`: boolean
+  - **400**: 表单或文件非法
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 非群成员
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /message/read
+
+- **方法**: GET
+- **标签**: request/message
+- **摘要**: 获取会话已读游标
+- **描述**:
+- **参数**:
+  - **peer_id** (query, integer, required):
+  - **is_group** (query, boolean, required):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /message/read
+
+- **方法**: POST
+- **标签**: request/message
+- **摘要**: 标记会话已读游标
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `is_group`: boolean
+    - `message_id`: object
+    - `peer_id`: integer
+    - `timestamp`: object
+- **响应**:
+  - **200**: 已标记
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 非群成员
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /message/user
 
 - **方法**: GET
 - **标签**: request/message
 - **摘要**: 获取私聊聊天记录
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **id** (query, integer, required): 
-  - **offset** (query, integer, required): 
+  - **id** (query, integer, required):
+  - **offset** (query, integer, required):
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -1307,9 +1818,11 @@
 - **方法**: GET
 - **标签**: request/message
 - **摘要**: 获取所有私聊中某时间之后的所有聊天记录（带对方 ID）
-- **描述**: 
+- **描述**:
 - **参数**:
-  - **timestamp** (query, integer, required): 
+  - **timestamp** (query, integer, required): 上一批最后一条消息的时间戳（毫秒）
+  - **after_id** (query, ['integer', 'null'], optional): 上一批最后一条消息的 message_id；与 timestamp 组成稳定 keyset 游标
+  - **limit** (query, integer, optional):
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -1338,7 +1851,7 @@
 - **方法**: GET
 - **标签**: request/message
 - **摘要**: 获取当前用户所有私聊的最后一条消息时间戳（按好友ID映射）
-- **描述**: 
+- **描述**:
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -1367,7 +1880,7 @@
 - **方法**: GET
 - **标签**: request/message
 - **摘要**: 获取当前用户所有私聊中全局最新的一条消息时间戳
-- **描述**: 
+- **描述**:
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -1396,10 +1909,12 @@
 - **方法**: GET
 - **标签**: request/message
 - **摘要**: 获取与某个用户某时间之后的聊天记录（时间递增）
-- **描述**: 
+- **描述**:
 - **参数**:
   - **friend_id** (path, integer, required): 好友ID
-  - **timestamp** (query, integer, required): 
+  - **timestamp** (query, integer, required): 上一批最后一条消息的时间戳（毫秒）
+  - **after_id** (query, ['integer', 'null'], optional): 上一批最后一条消息的 message_id；与 timestamp 组成稳定 keyset 游标
+  - **limit** (query, integer, optional):
 - **响应**:
   - **200**: 获取成功
     - **返回类型**: `application/json`
@@ -1428,7 +1943,7 @@
 - **方法**: GET
 - **标签**: request/message
 - **摘要**: 获取与某个用户的最后一条私聊消息时间戳
-- **描述**: 
+- **描述**:
 - **参数**:
   - **friend_id** (path, integer, required): 好友ID
 - **响应**:
@@ -1458,8 +1973,8 @@
 
 - **方法**: GET
 - **标签**: 测试接口
-- **摘要**: 
-- **描述**: 
+- **摘要**:
+- **描述**:
 - **响应**:
   - **200**: 成功响应
     - **返回类型**: `application/json`
@@ -1469,13 +1984,23 @@
     - `message`: string
     - `status`: boolean
 
+### /readyz
+
+- **方法**: GET
+- **标签**:
+- **摘要**: 就绪检查（数据库/会话存储/缓存）
+- **描述**:
+- **响应**:
+  - **200**: 服务就绪
+  - **503**: 依赖未就绪
+
 ### /user/avatar
 
 - **方法**: POST
 - **标签**: request/user
 - **摘要**: 上传头像（multipart 文件）
 返回上传后的头像 URL
-- **描述**: 
+- **描述**:
 - **请求体**:
   - **multipart/form-data**:
     - **字段**: {}
@@ -1507,7 +2032,7 @@
 - **方法**: GET
 - **标签**: request/user
 - **摘要**: 查询用户的好友和群组列表，相当于同时调用list_friend和list_group
-- **描述**: 
+- **描述**:
 - **响应**:
   - **200**: 获取完整好友列表，不支持状态信息
     - **返回类型**: `application/json`
@@ -1531,15 +2056,15 @@
 - **方法**: GET
 - **标签**: request/user
 - **摘要**: 查询用户的好友和群组更新时间戳(单位：秒)
-- **描述**: 
+- **描述**:
 - **响应**:
   - **200**: 获取好友和群组列表最新时间戳
     - **返回类型**: `application/json`
     - **返回结构**:
     - `code`: integer
     - `data`: object
-    - `friends_updated_at`: integer
-    - `groups_updated_at`: integer
+    - `friends_updated_at`: object
+    - `groups_updated_at`: object
     - `message`: string
     - `status`: boolean
   - **401**: 认证失败
@@ -1555,7 +2080,7 @@
 - **方法**: GET
 - **标签**: request/user
 - **摘要**: 获取个人信息
-- **描述**: 
+- **描述**:
 - **响应**:
   - **200**: 获取个人信息
     - **返回类型**: `application/json`
@@ -1564,7 +2089,7 @@
     - `data`: object
     - `avatar_url`: ['string', 'null']
     - `role`: object
-    - `user_id`: integer
+    - `user_id`: object
     - `username`: string
     - `message`: string
     - `status`: boolean
@@ -1581,7 +2106,7 @@
 - **方法**: PUT
 - **标签**: request/user
 - **摘要**: 完整更新个人资料
-- **描述**: 
+- **描述**:
 - **请求体**:
   - **application/json**:
     - **字段**:
@@ -1607,7 +2132,7 @@
 - **方法**: DELETE
 - **标签**: request/user
 - **摘要**: 删除自己账号
-- **描述**: 
+- **描述**:
 - **响应**:
   - **200**: 删除自己的账号(依据session_id)
     - **返回类型**: `application/json`
@@ -1629,7 +2154,7 @@
 - **方法**: PATCH
 - **标签**: request/user
 - **摘要**: 部分修改个人资料
-- **描述**: 
+- **描述**:
 - **请求体**:
   - **application/json**:
     - **字段**:

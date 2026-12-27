@@ -1,24 +1,9 @@
-use uchat_model::{request::RequestResponse, UserSimpleInfo, UserSimpleInfoWithStatus, UserStatus};
 use log::error;
-use crate::api::error::RequestError;
+use uchat_model::{UserSimpleInfo, UserSimpleInfoWithStatus, UserStatus, request::RequestResponse};
 
 use super::Request;
 
 impl Request {
-    /// 获取该用户所有在线好友的信息
-    pub async fn get_online_friends(
-        &self,
-        user_id: u32,
-    ) -> Result<Vec<UserSimpleInfo>, RequestError> {
-        let all_friends = self.db.get_friends(user_id).await?;
-        let ids: Vec<u32> = all_friends.iter().map(|f| f.user_id).collect();
-        let online = self.sessions.get_online_user_ids(&ids).await;
-        Ok(all_friends
-            .into_iter()
-            .filter(|f| online.contains(&f.user_id))
-            .collect())
-    }
-
     /// 返回一个用户的好友列表
     pub async fn get_friends(&self, id: u32) -> RequestResponse<Vec<UserSimpleInfo>> {
         match self.db.get_friends(id).await {
@@ -127,7 +112,10 @@ impl Request {
         }
     }
 
-    pub async fn get_friend_requests(&self, user_id: u32) -> RequestResponse<Vec<uchat_model::FriendRequestInfo>> {
+    pub async fn get_friend_requests(
+        &self,
+        user_id: u32,
+    ) -> RequestResponse<Vec<uchat_model::FriendRequestInfo>> {
         match self.db.get_friend_requests(user_id).await {
             Ok(list) => RequestResponse::ok("获取成功", list),
             Err(e) => {
@@ -137,7 +125,11 @@ impl Request {
         }
     }
 
-    pub async fn accept_friend_request(&self, user_id: u32, from_user_id: u32) -> RequestResponse<()> {
+    pub async fn accept_friend_request(
+        &self,
+        user_id: u32,
+        from_user_id: u32,
+    ) -> RequestResponse<()> {
         if user_id == from_user_id {
             return RequestResponse::bad_request("无效的好友申请");
         }
@@ -155,7 +147,11 @@ impl Request {
         }
     }
 
-    pub async fn reject_friend_request(&self, user_id: u32, from_user_id: u32) -> RequestResponse<()> {
+    pub async fn reject_friend_request(
+        &self,
+        user_id: u32,
+        from_user_id: u32,
+    ) -> RequestResponse<()> {
         match self.db.reject_friend_request(user_id, from_user_id).await {
             Ok(()) => RequestResponse::ok("已拒绝好友申请", ()),
             Err(e) => {
@@ -181,5 +177,4 @@ impl Request {
             }
         }
     }
-
 }

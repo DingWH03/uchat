@@ -1,8 +1,4 @@
-use axum::{
-    Extension,
-    extract::multipart::Multipart,
-    response::IntoResponse,
-};
+use axum::{Extension, extract::multipart::Multipart, response::IntoResponse};
 use axum_extra::extract::TypedHeader;
 use headers::Cookie;
 use log::warn;
@@ -10,6 +6,19 @@ use log::warn;
 use crate::{api::handler::auth::auth_with_session, server::AppState};
 
 /// 上传并发送媒体消息（multipart: peer_id, is_group, file）。
+/// 上传并发送媒体消息（multipart: peer_id / is_group / file）
+#[utoipa::path(
+    post,
+    path = "/message/media",
+    request_body(content_type = "multipart/form-data", description = "peer_id, is_group, file"),
+    responses(
+        (status = 200, description = "发送成功", body = uchat_model::request::RequestResponse<uchat_model::SessionMessage>),
+        (status = 400, description = "表单或文件非法", body = uchat_model::request::RequestResponse<uchat_model::Empty>),
+        (status = 401, description = "认证失败", body = uchat_model::request::RequestResponse<uchat_model::Empty>),
+        (status = 403, description = "非群成员", body = uchat_model::request::RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/message"
+)]
 pub async fn handle_send_media(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,

@@ -1,6 +1,10 @@
-use log::{debug, warn};
-use uchat_model::{event::content::public::{PublicEvent, PublicEventContent}, frame::FrameCodec, message::ServerMessage};
 use crate::api::error::RequestError;
+use log::{debug, warn};
+use uchat_model::{
+    event::content::public::{PublicEvent, PublicEventContent},
+    frame::FrameCodec,
+    message::ServerMessage,
+};
 
 use super::Request;
 
@@ -64,14 +68,11 @@ impl Request {
     pub async fn get_group_member_ids(&self, group_id: u32) -> Result<Vec<u32>, RequestError> {
         // 1. 先查cache
         if let Some(ids) = self.cache.get_group_members(group_id).await {
-            debug!(
-                "从缓存中获取群组 {} 成员列表: {:?}",
-                group_id, ids
-            );
+            debug!("从缓存中获取群组 {} 成员列表: {:?}", group_id, ids);
             Ok(ids)
         } else {
             // 2. cache未命中，查数据库并写入cache
-            let groups =  self.db.get_group_members(group_id).await?;
+            let groups = self.db.get_group_members(group_id).await?;
             let ids: Vec<u32> = groups.iter().map(|g| g.user_id).collect();
             self.cache.set_group_members(group_id, ids.clone()).await;
             Ok(ids)
@@ -87,7 +88,11 @@ impl Request {
             Ok(ids)
         } else {
             // 2. cache未命中，查数据库并写入cache
-            let friends = self.db.get_friends(user_id).await.map_err(RequestError::from)?;
+            let friends = self
+                .db
+                .get_friends(user_id)
+                .await
+                .map_err(RequestError::from)?;
             let ids: Vec<u32> = friends.iter().map(|f| f.user_id).collect();
             self.cache.set_friends(user_id, ids.clone()).await;
             Ok(ids)
@@ -111,11 +116,12 @@ impl Request {
     /// 广播事件（二进制协议帧，支持跨实例）。
     /// - 登录/下线等在线状态事件只发送给好友，避免向群成员泄露在线状态与 IP 前缀；
     /// - 资料更新事件发送给好友与同群成员，便于群聊/通讯录刷新名称与头像。
-    pub async fn event_broadcast(&self, user_id: u32, event: PublicEvent) -> Result<(), RequestError> {
-        let include_groups = matches!(
-            &event.event_name,
-            PublicEventContent::UpdateProfile { .. }
-        );
+    pub async fn event_broadcast(
+        &self,
+        user_id: u32,
+        event: PublicEvent,
+    ) -> Result<(), RequestError> {
+        let include_groups = matches!(&event.event_name, PublicEventContent::UpdateProfile { .. });
         let frame = ServerMessage::Event(event).to_frame()?;
         let mut recipients: std::collections::HashSet<u32> =
             self.get_friends_ids(user_id).await?.into_iter().collect();

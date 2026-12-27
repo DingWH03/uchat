@@ -10,7 +10,6 @@ pub fn session_fingerprint(session_id: &str) -> String {
     format!("{:016x}", hasher.finish())
 }
 
-
 /// 检查魔数，返回识别出的 MIME 类型
 pub fn detect_image_type(bytes: &Bytes) -> Option<&'static str> {
     let slice = bytes.as_ref();

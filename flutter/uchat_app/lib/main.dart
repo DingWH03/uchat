@@ -1,5 +1,4 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'l10n/app_strings.dart';
@@ -35,11 +34,9 @@ class UchatApp extends ConsumerWidget {
       title: 'Uchat',
       locale: locale,
       supportedLocales: const [Locale('zh'), Locale('en')],
-      localizationsDelegates: const [
+      localizationsDelegates: [
         AppLocalizations.delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ],
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),

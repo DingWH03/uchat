@@ -1,10 +1,14 @@
 use axum::extract::ws::Message;
 use log::{debug, error, warn};
-use uchat_model::{frame::FrameCodec, message::ServerMessage, request::RequestResponse, MessageType, SessionMessage};
+use uchat_model::{
+    MessageType, SessionMessage,
+    frame::FrameCodec,
+    message::{RECALLED_MESSAGE_TEXT, ServerMessage},
+    request::RequestResponse,
+};
 
-use super::utils::validate_message_content;
 use super::Request;
-
+use super::utils::validate_message_content;
 
 impl Request {
     /// 根据session_id发送消息
@@ -12,27 +16,67 @@ impl Request {
         self.sessions.send_to_session(session_id, msg).await
     }
 
-    /// 发送给用户的所有 WebSocket 连接
-    pub async fn send_to_user(&self, user_id: u32, msg: Message) {
-        self.sessions.send_to_user(user_id, msg).await
+    async fn send_ws_error(&self, session_id: &str, client_id: u64, code: u16, message: &str) {
+        let server_message = ServerMessage::Error {
+            client_id,
+            code,
+            message: message.to_string(),
+        };
+        if let Ok(frame) = server_message.to_frame() {
+            self.sessions
+                .send_to_session(session_id, Message::Binary(frame.into()))
+                .await;
+        }
     }
 
-    /// 发送给用户所有的 WebSocket 连接（v2版）
-    /// 发送给用户所有的 WebSocket 连接（v2版，支持二进制消息以提升效率）
-    pub async fn send_to_user_v2(&self, sender_session_id: &str, receiver_id: u32, msg: &str) {
+    async fn send_ws_ack(
+        &self,
+        session_id: &str,
+        client_id: u64,
+        message_id: u64,
+        timestamp: i64,
+        peer_id: u32,
+        is_group: bool,
+    ) {
+        let server_message = ServerMessage::Ack {
+            client_id,
+            message_id,
+            timestamp,
+            peer_id,
+            is_group,
+        };
+        if let Ok(frame) = server_message.to_frame() {
+            self.sessions
+                .send_to_session(session_id, Message::Binary(frame.into()))
+                .await;
+        }
+    }
+
+    /// 发送给用户所有的 WebSocket 连接（v2 版，支持二进制帧与 ACK）。
+    pub async fn send_to_user_v2(
+        &self,
+        sender_session_id: &str,
+        client_id: u64,
+        receiver_id: u32,
+        msg: &str,
+    ) {
         let Some(sender_id) = self.check_session(sender_session_id).await else {
             warn!(
                 "未能获取会话 {} 对应的用户ID，放弃处理此条消息",
-                sender_session_id
+                crate::utils::session_fingerprint(sender_session_id)
             );
             return;
         };
         if let Err(message) = validate_message_content(msg) {
             warn!("用户 {} 私聊消息校验失败: {}", sender_id, message);
+            self.send_ws_error(sender_session_id, client_id, 400, message)
+                .await;
             return;
         }
         if receiver_id == sender_id {
             warn!("用户 {} 不能给自己发送私聊消息", sender_id);
+            self.send_ws_error(sender_session_id, client_id, 400, "不能给自己发送消息")
+                .await;
             return;
         }
         match self.db.get_userinfo(receiver_id).await {
@@ -42,25 +86,56 @@ impl Request {
                     "用户 {} 发送私聊消息失败: 接收用户 {} 不存在",
                     sender_id, receiver_id
                 );
+                self.send_ws_error(sender_session_id, client_id, 404, "接收用户不存在")
+                    .await;
                 return;
             }
             Err(e) => {
                 error!("校验私聊接收用户 {} 失败: {}", receiver_id, e);
+                self.send_ws_error(sender_session_id, client_id, 500, "服务器内部错误")
+                    .await;
                 return;
             }
         }
-        // 存储到数据库中
         match self
             .db
             .add_message(sender_id, receiver_id, MessageType::Text, msg)
             .await
         {
-            // 新增了消息类型枚举，先在这挖一个坑
             Ok((timestamp, message_id)) => {
                 debug!(
                     "用户 {} 发送私聊消息给用户 {} 成功，消息message_id: {}, timestamp: {}",
                     sender_id, receiver_id, message_id, timestamp
                 );
+                if self.push.is_enabled() {
+                    let online = self.sessions.get_online_user_ids(&[receiver_id]).await;
+                    if !online.contains(&receiver_id) {
+                        self.push.notify_offline(
+                            vec![receiver_id],
+                            crate::push::PushPayload {
+                                user_id: receiver_id,
+                                title: "新消息".to_string(),
+                                body: msg.chars().take(120).collect(),
+                                sender_id,
+                                peer_id: sender_id,
+                                original_peer_id: receiver_id,
+                                is_group: false,
+                                message_id,
+                                message_type: MessageType::Text,
+                                timestamp,
+                            },
+                        );
+                    }
+                }
+                self.send_ws_ack(
+                    sender_session_id,
+                    client_id,
+                    message_id,
+                    timestamp,
+                    receiver_id,
+                    false,
+                )
+                .await;
                 let server_message = ServerMessage::SendMessage {
                     message_id,
                     sender: sender_id,
@@ -75,7 +150,6 @@ impl Request {
                         return;
                     }
                 };
-                // 投递给接收者与发送者的所有在线会话（含跨实例广播）
                 self.event_bus
                     .broadcast_frame(&self.sessions, &[receiver_id, sender_id], frame)
                     .await;
@@ -84,7 +158,9 @@ impl Request {
                 error!(
                     "用户 {} 发送私聊消息给用户 {} 失败: {:?}",
                     sender_id, receiver_id, e
-                ); // 如果数据库操作失败，直接返回
+                );
+                self.send_ws_error(sender_session_id, client_id, 500, "发送失败")
+                    .await;
             }
         }
     }
@@ -116,39 +192,87 @@ impl Request {
             .await;
     }
 
-    /// 根据群号发送群消息
-    /// 如果群组不存在或发送失败，返回 false
-    /// 先读取群聊成员列表，然后发送消息给每个成员
-    pub async fn send_to_group_v2(&self, sender_session_id: &str, group_id: u32, msg: &str) {
+    /// 根据群号发送群消息（带 ACK/错误反馈）
+    pub async fn send_to_group_v2(
+        &self,
+        sender_session_id: &str,
+        client_id: u64,
+        group_id: u32,
+        msg: &str,
+    ) {
         let Some(sender_id) = self.check_session(sender_session_id).await else {
             warn!(
                 "未能获取会话 {} 对应的用户ID，放弃处理此条消息",
-                sender_session_id
+                crate::utils::session_fingerprint(sender_session_id)
             );
             return;
         };
         if let Err(message) = validate_message_content(msg) {
             warn!("用户 {} 群聊消息校验失败: {}", sender_id, message);
+            self.send_ws_error(sender_session_id, client_id, 400, message)
+                .await;
             return;
         }
-        match self.get_group_member_ids(group_id).await {
-            Ok(member_ids) if member_ids.contains(&sender_id) => {}
+        let member_ids = match self.get_group_member_ids(group_id).await {
+            Ok(member_ids) if member_ids.contains(&sender_id) => member_ids,
             Ok(_) => {
-                warn!("用户 {} 不是群组 {} 的成员，拒绝发送消息", sender_id, group_id);
+                warn!(
+                    "用户 {} 不是群组 {} 的成员，拒绝发送消息",
+                    sender_id, group_id
+                );
+                self.send_ws_error(sender_session_id, client_id, 403, "不是群成员")
+                    .await;
                 return;
             }
             Err(e) => {
                 error!("校验群组 {} 成员关系失败: {}", group_id, e);
+                self.send_ws_error(sender_session_id, client_id, 500, "服务器内部错误")
+                    .await;
                 return;
             }
-        }
-        // 存储到数据库中
-        match self.db.add_group_message(group_id, sender_id, MessageType::Text, msg).await {
+        };
+        match self
+            .db
+            .add_group_message(group_id, sender_id, MessageType::Text, msg)
+            .await
+        {
             Ok((timestamp, message_id)) => {
                 debug!(
                     "用户 {} 发送群消息给 {} 成功，消息message_id: {}, timestamp: {}",
                     sender_id, group_id, message_id, timestamp
                 );
+                if self.push.is_enabled() {
+                    let online = self.sessions.get_online_user_ids(&member_ids).await;
+                    let offline: Vec<u32> = member_ids
+                        .iter()
+                        .copied()
+                        .filter(|id| *id != sender_id && !online.contains(id))
+                        .collect();
+                    self.push.notify_offline(
+                        offline,
+                        crate::push::PushPayload {
+                            user_id: 0,
+                            title: "群组新消息".to_string(),
+                            body: msg.chars().take(120).collect(),
+                            sender_id,
+                            peer_id: group_id,
+                            original_peer_id: group_id,
+                            is_group: true,
+                            message_id,
+                            message_type: MessageType::Text,
+                            timestamp,
+                        },
+                    );
+                }
+                self.send_ws_ack(
+                    sender_session_id,
+                    client_id,
+                    message_id,
+                    timestamp,
+                    group_id,
+                    true,
+                )
+                .await;
                 let server_message = ServerMessage::SendGroupMessage {
                     message_id,
                     sender: sender_id,
@@ -163,12 +287,196 @@ impl Request {
                         return;
                     }
                 };
-                self.send_to_group(group_id, Message::Binary(frame.into())).await;
+                self.send_to_group(group_id, Message::Binary(frame.into()))
+                    .await;
             }
             Err(e) => {
-                error!("用户 {} 发送群消息给 {} 失败: {:?}", sender_id, group_id, e); // 如果数据库操作失败，直接返回
+                error!("用户 {} 发送群消息给 {} 失败: {:?}", sender_id, group_id, e);
+                self.send_ws_error(sender_session_id, client_id, 500, "发送失败")
+                    .await;
             }
         }
+    }
+
+    /// 编辑消息（仅文本消息、仅发送者本人）。
+    pub async fn edit_message(
+        &self,
+        session_id: &str,
+        message_id: u64,
+        is_group: bool,
+        new_message: &str,
+    ) {
+        let Some(user_id) = self.check_session(session_id).await else {
+            self.send_ws_error(session_id, 0, 401, "未登录").await;
+            return;
+        };
+        if let Err(message) = validate_message_content(new_message) {
+            self.send_ws_error(session_id, 0, 400, message).await;
+            return;
+        }
+        let meta = match self.db.get_message_meta(message_id, is_group).await {
+            Ok(Some(meta)) => meta,
+            Ok(None) => {
+                self.send_ws_error(session_id, 0, 404, "消息不存在").await;
+                return;
+            }
+            Err(e) => {
+                error!("读取消息元信息失败: {}", e);
+                self.send_ws_error(session_id, 0, 500, "服务器内部错误")
+                    .await;
+                return;
+            }
+        };
+        if meta.sender_id != user_id {
+            self.send_ws_error(session_id, 0, 403, "只能编辑自己的消息")
+                .await;
+            return;
+        }
+        if meta.message_type != MessageType::Text {
+            self.send_ws_error(session_id, 0, 400, "仅支持编辑文本消息")
+                .await;
+            return;
+        }
+        if let Err(e) = self
+            .db
+            .update_message_content(message_id, is_group, new_message)
+            .await
+        {
+            error!("更新消息内容失败: {}", e);
+            self.send_ws_error(session_id, 0, 500, "服务器内部错误")
+                .await;
+            return;
+        }
+        self.broadcast_message_updated(
+            &meta,
+            is_group,
+            message_id,
+            user_id,
+            new_message.to_string(),
+        )
+        .await;
+    }
+
+    /// 撤回消息（仅发送者本人；以占位文案覆盖并广播更新）。
+    pub async fn recall_message(&self, session_id: &str, message_id: u64, is_group: bool) {
+        let Some(user_id) = self.check_session(session_id).await else {
+            self.send_ws_error(session_id, 0, 401, "未登录").await;
+            return;
+        };
+        let meta = match self.db.get_message_meta(message_id, is_group).await {
+            Ok(Some(meta)) => meta,
+            Ok(None) => {
+                self.send_ws_error(session_id, 0, 404, "消息不存在").await;
+                return;
+            }
+            Err(e) => {
+                error!("读取消息元信息失败: {}", e);
+                self.send_ws_error(session_id, 0, 500, "服务器内部错误")
+                    .await;
+                return;
+            }
+        };
+        if meta.sender_id != user_id {
+            self.send_ws_error(session_id, 0, 403, "只能撤回自己的消息")
+                .await;
+            return;
+        }
+        if let Err(e) = self
+            .db
+            .update_message_content(message_id, is_group, RECALLED_MESSAGE_TEXT)
+            .await
+        {
+            error!("撤回消息失败: {}", e);
+            self.send_ws_error(session_id, 0, 500, "服务器内部错误")
+                .await;
+            return;
+        }
+        self.broadcast_message_updated(
+            &meta,
+            is_group,
+            message_id,
+            user_id,
+            RECALLED_MESSAGE_TEXT.to_string(),
+        )
+        .await;
+    }
+
+    async fn broadcast_message_updated(
+        &self,
+        meta: &uchat_model::MessageMeta,
+        is_group: bool,
+        message_id: u64,
+        sender_id: u32,
+        message: String,
+    ) {
+        let updated = ServerMessage::MessageUpdated {
+            message_id,
+            sender: sender_id,
+            peer_id: meta.peer_id,
+            is_group,
+            message,
+            timestamp: meta.timestamp,
+        };
+        let frame = match updated.to_frame() {
+            Ok(frame) => frame,
+            Err(e) => {
+                error!("编码消息更新帧失败: {:?}", e);
+                return;
+            }
+        };
+        let recipients = if is_group {
+            match self.get_group_member_ids(meta.peer_id).await {
+                Ok(ids) => ids,
+                Err(e) => {
+                    error!("获取群成员失败: {}", e);
+                    return;
+                }
+            }
+        } else {
+            vec![meta.peer_id, meta.sender_id]
+        };
+        self.event_bus
+            .broadcast_frame(&self.sessions, &recipients, frame)
+            .await;
+    }
+
+    /// 转发输入状态（临时事件，不落库）。
+    pub async fn send_typing(&self, session_id: &str, peer_id: u32, is_group: bool) {
+        let Some(user_id) = self.check_session(session_id).await else {
+            return;
+        };
+        if is_group {
+            match self.get_group_member_ids(peer_id).await {
+                Ok(ids) if ids.contains(&user_id) => {}
+                _ => return,
+            }
+        } else if peer_id == user_id {
+            return;
+        }
+        let frame = match (ServerMessage::Typing {
+            user_id,
+            peer_id,
+            is_group,
+        })
+        .to_frame()
+        {
+            Ok(f) => f,
+            Err(e) => {
+                error!("编码输入状态帧失败: {:?}", e);
+                return;
+            }
+        };
+        let recipients = if is_group {
+            match self.get_group_member_ids(peer_id).await {
+                Ok(ids) => ids.into_iter().filter(|id| *id != user_id).collect(),
+                Err(_) => return,
+            }
+        } else {
+            vec![peer_id]
+        };
+        self.event_bus
+            .broadcast_frame(&self.sessions, &recipients, frame)
+            .await;
     }
 
     /// 上传并发送媒体消息：图片/文件/视频/音频统一存储到对象存储并广播 URL。
@@ -184,9 +492,9 @@ impl Request {
         if bytes.is_empty() || bytes.len() > MAX_MEDIA_BYTES {
             return RequestResponse::bad_request("媒体文件大小超出限制（最大 20 MiB）");
         }
-        if is_group {
+        let member_ids = if is_group {
             match self.get_group_member_ids(peer_id).await {
-                Ok(ids) if ids.contains(&sender_id) => {}
+                Ok(ids) if ids.contains(&sender_id) => ids,
                 Ok(_) => return RequestResponse::forbidden(),
                 Err(e) => {
                     error!("校验群成员失败: {}", e);
@@ -194,6 +502,9 @@ impl Request {
                 }
             }
         } else {
+            Vec::new()
+        };
+        if !is_group {
             if peer_id == sender_id {
                 return RequestResponse::bad_request("不能给自己发送消息");
             }
@@ -209,12 +520,7 @@ impl Request {
 
         let (message_type, ext, content_type) =
             infer_media_type(request_file_name(file_name), bytes);
-        let object_path = format!(
-            "media/{}/{}.{}",
-            sender_id,
-            uuid::Uuid::new_v4(),
-            ext
-        );
+        let object_path = format!("media/{}/{}.{}", sender_id, uuid::Uuid::new_v4(), ext);
         let url = match self.storage.upload(&object_path, bytes, content_type).await {
             Ok(url) => url,
             Err(e) => {
@@ -235,6 +541,29 @@ impl Request {
                     return RequestResponse::err("服务器内部错误");
                 }
             };
+            if self.push.is_enabled() {
+                let online = self.sessions.get_online_user_ids(&member_ids).await;
+                let offline: Vec<u32> = member_ids
+                    .iter()
+                    .copied()
+                    .filter(|id| *id != sender_id && !online.contains(id))
+                    .collect();
+                self.push.notify_offline(
+                    offline,
+                    crate::push::PushPayload {
+                        user_id: 0,
+                        title: "群组新消息".to_string(),
+                        body: media_preview(message_type),
+                        sender_id,
+                        peer_id,
+                        original_peer_id: peer_id,
+                        is_group: true,
+                        message_id,
+                        message_type,
+                        timestamp,
+                    },
+                );
+            }
             let server_message = ServerMessage::GroupMediaMessage {
                 message_id,
                 sender: sender_id,
@@ -282,6 +611,26 @@ impl Request {
                     return RequestResponse::err("服务器内部错误");
                 }
             };
+            if self.push.is_enabled() {
+                let online = self.sessions.get_online_user_ids(&[peer_id]).await;
+                if !online.contains(&peer_id) {
+                    self.push.notify_offline(
+                        vec![peer_id],
+                        crate::push::PushPayload {
+                            user_id: peer_id,
+                            title: "新消息".to_string(),
+                            body: media_preview(message_type),
+                            sender_id,
+                            peer_id: sender_id,
+                            original_peer_id: peer_id,
+                            is_group: false,
+                            message_id,
+                            message_type,
+                            timestamp,
+                        },
+                    );
+                }
+            }
             let server_message = ServerMessage::MediaMessage {
                 message_id,
                 sender: sender_id,
@@ -356,4 +705,14 @@ fn infer_media_type(file_name: &str, bytes: &[u8]) -> (MessageType, String, &'st
         _ => (MessageType::File, "application/octet-stream"),
     };
     (message_type, ext, mime)
+}
+
+fn media_preview(message_type: MessageType) -> String {
+    match message_type {
+        MessageType::Image => "[图片]".to_string(),
+        MessageType::Video => "[视频]".to_string(),
+        MessageType::Audio => "[语音]".to_string(),
+        MessageType::File => "[文件]".to_string(),
+        MessageType::Text => "[消息]".to_string(),
+    }
 }

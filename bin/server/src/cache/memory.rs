@@ -1,7 +1,7 @@
+use super::CacheManagerTrait;
 use async_trait::async_trait;
 use dashmap::DashMap;
 use std::sync::Arc;
-use super::CacheManagerTrait;
 
 pub struct CacheConfig; // 可扩展参数
 

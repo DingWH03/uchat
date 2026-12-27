@@ -32,7 +32,9 @@ async fn request_context(req: Request, next: Next) -> Response {
     let status = response.status().as_u16();
     let elapsed_ms = start.elapsed().as_millis();
     if let Ok(value) = HeaderValue::from_str(&request_id.to_string()) {
-        response.headers_mut().insert(HeaderName::from_static("x-request-id"), value);
+        response
+            .headers_mut()
+            .insert(HeaderName::from_static("x-request-id"), value);
     }
     info!(
         target: "request",

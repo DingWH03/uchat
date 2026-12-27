@@ -26,14 +26,3 @@ pub enum RequestError {
     #[error("协议帧编码失败: {0}")]
     Frame(#[from] FrameError),
 }
-
-#[derive(Debug, Error)]
-pub enum ManagerError {
-    #[error("Database error: {0}")]
-    DBError(#[from] DBError),
-    // #[error("Unauthorized")]
-    // Unauthorized,
-
-    // #[error("User not found")]
-    // UserNotFound,
-}

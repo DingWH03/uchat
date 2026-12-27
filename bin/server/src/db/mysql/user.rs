@@ -23,9 +23,9 @@ impl UserDB for MysqlDB {
             Some(row) => {
                 let password: String = row.get(0);
                 let role_str: String = row.get(1);
-                let role = role_str.parse::<RoleType>().map_err(|_| {
-                    DBError::Other(format!("invalid role: {role_str}"))
-                })?;
+                let role = role_str
+                    .parse::<RoleType>()
+                    .map_err(|_| DBError::Other(format!("invalid role: {role_str}")))?;
                 Ok((password, role))
             }
             None => Err(DBError::NotFound),
@@ -145,9 +145,9 @@ impl UserDB for MysqlDB {
         match row {
             Some(row) => {
                 let role_str: String = row.get(2);
-                let role = role_str.parse::<RoleType>().map_err(|_| {
-                    DBError::Other(format!("invalid role: {role_str}"))
-                })?;
+                let role = role_str
+                    .parse::<RoleType>()
+                    .map_err(|_| DBError::Other(format!("invalid role: {role_str}")))?;
                 Ok(Some(UserDetailedInfo {
                     user_id: row.get(0),
                     username: row.get(1),

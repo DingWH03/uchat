@@ -174,6 +174,22 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiRemoveGroupMember({required int groupId, required int userId});
 
   Future<void> crateApiSetGroupRole({required int groupId, required int userId, required String role});
+
+  Future<void> crateApiSendTyping({
+    required int peerId,
+    required bool isGroup,
+  });
+
+  Future<void> crateApiEditMessage({
+    required BigInt messageId,
+    required bool isGroup,
+    required String message,
+  });
+
+  Future<void> crateApiRecallMessage({
+    required BigInt messageId,
+    required bool isGroup,
+  });
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -1230,6 +1246,110 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiSetGroupRoleConstMeta => const TaskConstMeta(
     debugName: "set_group_role",
     argNames: ["groupId", "userId", "role"],
+  );
+
+  @override
+  Future<void> crateApiSendTyping({
+    required int peerId,
+    required bool isGroup,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(peerId, serializer);
+          sse_encode_bool(isGroup, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 35,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSendTypingConstMeta,
+        argValues: [peerId, isGroup],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSendTypingConstMeta => const TaskConstMeta(
+    debugName: "send_typing",
+    argNames: ["peerId", "isGroup"],
+  );
+
+  @override
+  Future<void> crateApiEditMessage({
+    required BigInt messageId,
+    required bool isGroup,
+    required String message,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_64(messageId, serializer);
+          sse_encode_bool(isGroup, serializer);
+          sse_encode_String(message, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 36,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiEditMessageConstMeta,
+        argValues: [messageId, isGroup, message],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiEditMessageConstMeta => const TaskConstMeta(
+    debugName: "edit_message",
+    argNames: ["messageId", "isGroup", "message"],
+  );
+
+  @override
+  Future<void> crateApiRecallMessage({
+    required BigInt messageId,
+    required bool isGroup,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_64(messageId, serializer);
+          sse_encode_bool(isGroup, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 37,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiRecallMessageConstMeta,
+        argValues: [messageId, isGroup],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiRecallMessageConstMeta => const TaskConstMeta(
+    debugName: "recall_message",
+    argNames: ["messageId", "isGroup"],
   );
 
   @protected

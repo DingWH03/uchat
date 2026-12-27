@@ -1,7 +1,7 @@
+use super::CacheManagerTrait;
+use crate::redis::SharedRedis;
 use async_trait::async_trait;
 use std::sync::Arc;
-use crate::redis::SharedRedis;
-use super::CacheManagerTrait;
 
 pub struct CacheConfig {
     pub redis: SharedRedis,
@@ -37,7 +37,6 @@ impl CacheManagerTrait for RedisCacheManager {
         }
     }
 
-
     async fn set_group_members(&self, group_id: u32, members: Vec<u32>) {
         let key = format!("group:{}:members", group_id);
         let _ = self.redis.del(&key).await;
@@ -67,7 +66,6 @@ impl CacheManagerTrait for RedisCacheManager {
             _ => None,
         }
     }
-
 
     async fn set_friends(&self, user_id: u32, friends: Vec<u32>) {
         let key = format!("user:{}:friends", user_id);

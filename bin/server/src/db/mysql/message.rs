@@ -3,9 +3,9 @@ use crate::db::{MessageDB, error::DBError};
 use anyhow::Result;
 use async_trait::async_trait;
 use chrono::Utc;
-use std::collections::HashMap;
-use uchat_model::{IdMessagePair, MessageType, SessionMessage};
 use sqlx::Row;
+use std::collections::HashMap;
+use uchat_model::{IdMessagePair, MessageMeta, MessageType, SessionMessage};
 
 #[derive(sqlx::FromRow)]
 struct MySqlMessageRow {
@@ -147,7 +147,10 @@ impl MessageDB for MysqlDB {
         .bind(offset_rows)
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows.into_iter().map(MySqlMessageRow::into_session).collect())
+        Ok(rows
+            .into_iter()
+            .map(MySqlMessageRow::into_session)
+            .collect())
     }
 
     /// 获取群聊聊天记录
@@ -175,7 +178,10 @@ impl MessageDB for MysqlDB {
         .bind(offset_rows)
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows.into_iter().map(MySqlMessageRow::into_session).collect())
+        Ok(rows
+            .into_iter()
+            .map(MySqlMessageRow::into_session)
+            .collect())
     }
     /// 获取某群聊最新一条消息时间戳
     async fn get_latest_timestamp_of_group(&self, group_id: u32) -> Result<Option<i64>, DBError> {
@@ -269,7 +275,10 @@ impl MessageDB for MysqlDB {
             .fetch_all(&self.pool)
             .await?
         };
-        Ok(rows.into_iter().map(MySqlMessageRow::into_session).collect())
+        Ok(rows
+            .into_iter()
+            .map(MySqlMessageRow::into_session)
+            .collect())
     }
     // 当前用户所有群某时间之后的消息
     async fn get_all_group_messages_after_timestamp(
@@ -329,7 +338,10 @@ impl MessageDB for MysqlDB {
             .await?
         };
 
-        Ok(rows.into_iter().map(MySqlPeerMessageRow::into_pair).collect())
+        Ok(rows
+            .into_iter()
+            .map(MySqlPeerMessageRow::into_pair)
+            .collect())
     }
     /// 获取与某个用户的最后一条私聊消息时间戳
     async fn get_latest_timestamp_with_user(
@@ -440,7 +452,10 @@ impl MessageDB for MysqlDB {
             .fetch_all(&self.pool)
             .await?
         };
-        Ok(rows.into_iter().map(MySqlMessageRow::into_session).collect())
+        Ok(rows
+            .into_iter()
+            .map(MySqlMessageRow::into_session)
+            .collect())
     }
     /// 获取所有私聊消息中某时间之后的所有聊天记录（带对方 ID）
     async fn get_all_private_messages_after_timestamp(
@@ -508,7 +523,10 @@ impl MessageDB for MysqlDB {
             .await?
         };
 
-        Ok(rows.into_iter().map(MySqlPeerMessageRow::into_pair).collect())
+        Ok(rows
+            .into_iter()
+            .map(MySqlPeerMessageRow::into_pair)
+            .collect())
     }
 
     async fn mark_conversation_read(
@@ -559,5 +577,71 @@ impl MessageDB for MysqlDB {
             last_read_message_id: r.get::<u64, _>(2),
             last_read_timestamp: r.get::<i64, _>(3),
         }))
+    }
+
+    async fn get_message_meta(
+        &self,
+        message_id: u64,
+        is_group: bool,
+    ) -> Result<Option<MessageMeta>, DBError> {
+        if is_group {
+            let row = sqlx::query(
+                "SELECT id, sender_id, group_id, message_type, timestamp
+                 FROM ugroup_messages WHERE id = ?",
+            )
+            .bind(message_id)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|r| {
+                let type_str: String = r.get(3);
+                MessageMeta {
+                    message_id: r.get::<u64, _>(0),
+                    sender_id: r.get::<u32, _>(1),
+                    peer_id: r.get::<u32, _>(2),
+                    message_type: type_str.parse().unwrap_or(MessageType::Text),
+                    timestamp: r.get::<i64, _>(4),
+                }
+            }))
+        } else {
+            let row = sqlx::query(
+                "SELECT id, sender_id, receiver_id, message_type, timestamp
+                 FROM messages WHERE id = ?",
+            )
+            .bind(message_id)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|r| {
+                let type_str: String = r.get(3);
+                MessageMeta {
+                    message_id: r.get::<u64, _>(0),
+                    sender_id: r.get::<u32, _>(1),
+                    peer_id: r.get::<u32, _>(2),
+                    message_type: type_str.parse().unwrap_or(MessageType::Text),
+                    timestamp: r.get::<i64, _>(4),
+                }
+            }))
+        }
+    }
+
+    async fn update_message_content(
+        &self,
+        message_id: u64,
+        is_group: bool,
+        content: &str,
+    ) -> Result<u64, DBError> {
+        let result = if is_group {
+            sqlx::query("UPDATE ugroup_messages SET message = ? WHERE id = ?")
+                .bind(content)
+                .bind(message_id)
+                .execute(&self.pool)
+                .await?
+        } else {
+            sqlx::query("UPDATE messages SET message = ? WHERE id = ?")
+                .bind(content)
+                .bind(message_id)
+                .execute(&self.pool)
+                .await?
+        };
+        Ok(result.rows_affected())
     }
 }

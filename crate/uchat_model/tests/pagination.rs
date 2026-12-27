@@ -1,4 +1,4 @@
-use uchat_model::request::{clamp_after_limit, DEFAULT_AFTER_LIMIT, MAX_AFTER_LIMIT};
+use uchat_model::request::{DEFAULT_AFTER_LIMIT, MAX_AFTER_LIMIT, clamp_after_limit};
 
 #[test]
 fn after_limit_is_clamped() {

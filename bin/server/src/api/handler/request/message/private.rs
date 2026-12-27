@@ -36,9 +36,10 @@ pub async fn handle_get_session_message(
     Query(payload): Query<MessageRequest>,
 ) -> impl IntoResponse {
     debug!("处理获取私聊聊天记录请求: {:?}", payload);
-    auth_with_session(&state, &cookies, move | req, uid | async move {
-                req.get_messages(uid, payload.id, payload.offset).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_messages(uid, payload.id, payload.offset).await
+    })
+    .await
 }
 
 /// 获取与某个用户的最后一条私聊消息时间戳
@@ -60,13 +61,11 @@ pub async fn handle_get_latest_timestamp_with_user(
     TypedHeader(cookies): TypedHeader<Cookie>,
     Path(friend_id): Path<u32>,
 ) -> impl IntoResponse {
-    debug!(
-        "处理获取与用户 {} 的最后一条私聊消息时间戳请求",
-        friend_id
-    );
-    auth_with_session(&state, &cookies, move | req, my_id | async move {
-                req.get_latest_timestamp_with_user(my_id, friend_id).await
-    }).await
+    debug!("处理获取与用户 {} 的最后一条私聊消息时间戳请求", friend_id);
+    auth_with_session(&state, &cookies, move |req, my_id| async move {
+        req.get_latest_timestamp_with_user(my_id, friend_id).await
+    })
+    .await
 }
 
 /// 获取当前用户所有私聊的最后一条消息时间戳（按好友ID映射）
@@ -85,9 +84,10 @@ pub async fn handle_get_latest_timestamps_of_all_private_chats(
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
     debug!("处理获取所有私聊最新消息时间戳请求");
-    auth_with_session(&state, &cookies, move | req, uid | async move {
-                req.get_latest_timestamps_of_all_private_chats(uid).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_latest_timestamps_of_all_private_chats(uid).await
+    })
+    .await
 }
 
 /// 获取当前用户所有私聊中全局最新的一条消息时间戳
@@ -106,9 +106,11 @@ pub async fn handle_get_latest_timestamp_of_all_private_messages(
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
     debug!("处理获取所有私聊最新消息时间戳请求");
-    auth_with_session(&state, &cookies, move | req, user_id | async move {
-                req.get_latest_timestamp_of_all_private_messages(user_id).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, user_id| async move {
+        req.get_latest_timestamp_of_all_private_messages(user_id)
+            .await
+    })
+    .await
 }
 
 /// 获取与某个用户某时间之后的聊天记录（时间递增）
@@ -130,15 +132,21 @@ pub async fn handle_get_private_messages_after_timestamp(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
     Path(friend_id): Path<u32>,
-    Query(AfterTimestampQuery { timestamp, after_id, limit }): Query<AfterTimestampQuery>,
+    Query(AfterTimestampQuery {
+        timestamp,
+        after_id,
+        limit,
+    }): Query<AfterTimestampQuery>,
 ) -> impl IntoResponse {
     debug!(
         "处理获取与用户 {} 某时间之后的聊天记录请求: ts={} after_id={:?}",
         friend_id, timestamp, after_id
     );
-    auth_with_session(&state, &cookies, move | req, my_id | async move {
-                req.get_private_messages_after_timestamp(my_id, friend_id, timestamp, after_id, limit).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, my_id| async move {
+        req.get_private_messages_after_timestamp(my_id, friend_id, timestamp, after_id, limit)
+            .await
+    })
+    .await
 }
 
 /// 获取所有私聊中某时间之后的所有聊天记录（带对方 ID）
@@ -158,15 +166,20 @@ pub async fn handle_get_private_messages_after_timestamp(
 pub async fn handle_get_all_private_messages_after_timestamp(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
-    Query(AfterTimestampQuery { timestamp, after_id, limit }): Query<AfterTimestampQuery>,
+    Query(AfterTimestampQuery {
+        timestamp,
+        after_id,
+        limit,
+    }): Query<AfterTimestampQuery>,
 ) -> impl IntoResponse {
     debug!(
         "处理获取所有私聊某时间之后的聊天记录请求: ts={} after_id={:?}",
         timestamp, after_id
     );
-    auth_with_session(&state, &cookies, move | request_lock, user_id | async move {
-                request_lock
+    auth_with_session(&state, &cookies, move |request_lock, user_id| async move {
+        request_lock
             .get_all_private_messages_after_timestamp(user_id, timestamp, after_id, limit)
             .await
-    }).await
+    })
+    .await
 }

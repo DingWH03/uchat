@@ -93,10 +93,10 @@ impl ObjectStorage for MinioStorage {
 
         if let Some(contents) = resp.contents {
             for obj in contents {
-                if let Some(key) = obj.key {
-                    if !except_keys.contains(&key.as_str()) {
-                        self.delete(&key).await?;
-                    }
+                if let Some(key) = obj.key
+                    && !except_keys.contains(&key.as_str())
+                {
+                    self.delete(&key).await?;
                 }
             }
         }
@@ -113,7 +113,11 @@ impl ObjectStorage for MinioStorage {
             .send()
             .await
             .context("failed to read object from MinIO")?;
-        let data = resp.body.collect().await.context("failed to collect object body")?;
+        let data = resp
+            .body
+            .collect()
+            .await
+            .context("failed to collect object body")?;
         Ok(data.to_vec())
     }
 }

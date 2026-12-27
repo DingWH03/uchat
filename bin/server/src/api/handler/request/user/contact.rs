@@ -21,10 +21,10 @@ pub async fn handle_get_contact_timestamps(
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
     debug!("处理查询用户的好友和群组更新时间戳请求");
-    auth_with_session(&state, &cookies, move | req, uid | async move {
-                req.get_update_timestamps(uid).await
-    }).await
-
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_update_timestamps(uid).await
+    })
+    .await
 }
 
 /// 查询用户的好友和群组列表，相当于同时调用list_friend和list_group
@@ -42,7 +42,8 @@ pub async fn handle_get_contact_list(
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
     debug!("处理查询用户的好友和群组列表");
-    auth_with_session(&state, &cookies, move | req, uid | async move {
-                req.get_contact_list(uid).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_contact_list(uid).await
+    })
+    .await
 }

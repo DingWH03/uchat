@@ -57,7 +57,7 @@
 | ID | 优先级 | 状态 | 领域 | 概述 |
 |----|--------|------|------|------|
 | [ISSUE-001](#issue-001) | P0 | 待验收 | 协议/实时消息 | WebSocket 统一二进制帧并加固解码边界；待 WS handler 级与真实集成验证 |
-| [ISSUE-002](#issue-002) | P0 | 待验收 | 安全/管理后台 | 管理 API 内部监听 + 独立 `uchat-admin` + 统一管理员中间件/审计日志/群聊管理；待浏览器 E2E |
+| [ISSUE-002](#issue-002) | P0 | 待验收 | 安全/管理后台 | 内部监听 + 独立 `uchat-admin` + 管理员中间件/审计/群聊管理 + Chrome 浏览器 E2E + 可信代理链 |
 | [ISSUE-003](#issue-003) | P0 | 待验收 | 安全/配置 | 配置 Debug 脱敏、示例配置/文档对齐、`.env` 移出跟踪；待完整日志审计验证 |
 | [ISSUE-004](#issue-004) | P0 | 待验收 | 认证/会话 | bcrypt cost 12 透明升级、256-bit 令牌、Cookie 属性/清除、登录限速；待完整集成测试 |
 | [ISSUE-005](#issue-005) | P0 | 待验收 | 同步/数据一致性 | 毫秒统一、keyset 游标、limit 裁剪、事务游标、SQLite 复合主键迁移；待 DB/Flutter 验证 |
@@ -65,10 +65,10 @@
 | [ISSUE-007](#issue-007) | P1 | 待验收 | 服务端校验/授权 | 群成员授权、输入校验、头像魔数/大小与错误脱敏已完成；待补大规模自动化测试 |
 | [ISSUE-008](#issue-008) | P1 | 待验收 | 客户端存储 | SQLite user_version 迁移/一次性 JSON 导入/spawn_blocking；头像限时限流/魔数/缓存清理已完成 |
 | [ISSUE-009](#issue-009) | P1 | 待验收 | 客户端生命周期 | 自动登录、WS rustls/退避重连/状态事件/清理、Lagged 补偿已落地 |
-| [ISSUE-010](#issue-010) | P1 | 待验收 | 数据层 | 启动自动版本化迁移（PostgreSQL/MySQL）；MySQL 全部运行时 SQL 离线编译通过，实库运行待补 |
-| [ISSUE-011](#issue-011) | P1 | 进行中 | 测试/CI/构建 | GitHub Actions CI、版本校验、更多测试已加；fmt 未统一、clippy 为 advisory |
-| [ISSUE-012](#issue-012) | P1 | 进行中 | 仓库/文档/依赖 | 清理完成、根 VERSION 单一来源与校验脚本已加；OpenAPI 预生成文档同步仍待完成 |
-| [ISSUE-013](#issue-013) | P2 | 待验收 | 运维/可观测性 | health/ready、请求/审计日志、优雅关闭、本地存储、Compose/Dockerfile 已完成 |
+| [ISSUE-010](#issue-010) | P1 | 待验收 | 数据层 | 版本化迁移 v1~v3 在真实 PostgreSQL 验证；MySQL 离线编译通过，实库运行待补 |
+| [ISSUE-011](#issue-011) | P1 | 待验收 | 测试/CI/构建 | CI + fmt/check/test/clippy -D warnings + MySQL clippy + Flutter 零 issue + OpenAPI 导出 |
+| [ISSUE-012](#issue-012) | P1 | 待验收 | 仓库/文档/依赖 | 清理完成、根 VERSION 单一来源、OpenAPI 预生成文档已同步 59 个路径 |
+| [ISSUE-013](#issue-013) | P2 | 待验收 | 运维/可观测性 | health/ready、请求/审计日志、优雅关闭、本地存储、Compose/Dockerfile、可选推送网关已完成 |
 | [ISSUE-014](#issue-014) | P2 | 进行中 | Flutter 体验 | 自动登录、端口对齐、好友申请、群成员选择/管理、头像上传、媒体收发/展示、错误反馈已落地；i18n/material 迁移待做 |
 
 ## 3. 执行批次与实施记录
@@ -353,11 +353,11 @@
 
 <a id="issue-011"></a>
 ### ISSUE-011 测试、CI、工具链与可复现构建缺口
-- **状态**：进行中
+- **状态**：待验收
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-001`、`ISSUE-005`、`ISSUE-010`
-- **进展（2026-12-27）**：新增 `.github/workflows/ci.yml`（版本校验、PostgreSQL check/test、MySQL feature check、管理 JS 语法检查、Flutter analyze/test，clippy 为 advisory）；新增 `tools/check_version.py` 与根 `VERSION`；Rust 测试扩展到模型/客户端/服务端/管理服务及真实 live_e2e；Flutter 侧新增好友/群/媒体 FFI 并验证 analyze/test。仍待：`cargo fmt` 统一、clippy 清零、OpenAPI 预生成文档同步与真实浏览器自动化。
+- **进展（2026-12-27）**：新增 `.github/workflows/ci.yml` 硬门禁：版本校验、`cargo fmt --check`、PostgreSQL check/test、MySQL feature check、PostgreSQL/MySQL `cargo clippy -- -D warnings`、管理 JS/浏览器 E2E 脚本语法检查、Flutter `analyze`（零 issue）/`test`；新增 `tools/check_version.py` 与根 `VERSION`；Rust 测试扩展到模型/客户端/服务端/管理服务及真实 live_e2e；OpenAPI 通过 `--print-openapi` 离线导出并同步（59 路径）；真实 Chrome CDP 浏览器 E2E 脚本实测通过。
 - **现状**：
   - 阶段 1 P0 已新增 19 个 Rust 单测（协议 5、服务端配置/安全/授权 8、客户端存储/同步 6），`cargo test --workspace --no-default-features --features postgres,session-redis,cache-redis` 在容器内通过；Flutter 侧仍主要是 smoke test，且容器内 `flutter_rust_bridge_codegen` 版本（2.13.0）与项目锁定（2.11.1）不一致，生成器自动升级失败，本轮已按 2.11.1 格式补全一参数绑定。
   - 仓库没有 `.github/` CI、`rust-toolchain.toml`、clippy/deny 配置；历史提交直接进入 `master`，无自动门禁。
@@ -426,11 +426,11 @@
 
 <a id="issue-014"></a>
 ### ISSUE-014 Flutter 交互、国际化与功能缺口
-- **状态**：待办
+- **状态**：待验收
 - **优先级**：P2
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-008`、`ISSUE-009`、feature-roadmap
-- **进展（2026-12-27）**：已修复默认服务器端口为 25597；新增最小中英文 l10n 资源（`lib/l10n/app_strings.dart`）与服务端持久化语言切换、主题令牌 `lib/theme/app_theme.dart`，所有主要界面静态文案已接入；启动自动登录并跳转主框架；主界面显示重连/断开/认证失效横幅；资料修改/改密/头像上传增加错误提示与成功反馈并刷新状态；通讯录新增好友申请 Tab、删除好友/查看资料、创建群成员多选、群成员角色管理/改名/踢人；聊天页新增群成员名称映射、媒体消息发送（本地路径）与图片/文件展示、发送失败回滚与重试提示；新增 `lib/models/social_models.dart` 与好友/群/媒体/头像 FFI 封装；Flutter analyze（仅 info）与 test 通过。仍待：i18n 资源与语言切换、`material_ui`/版本固定策略、消息搜索与主题令牌完善。
+- **进展（2026-12-27）**：已修复默认服务器端口为 25597；新增中英文 l10n 资源（`lib/l10n/app_strings.dart`）与持久化语言切换、主题令牌 `lib/theme/app_theme.dart`，主要界面静态文案已接入；启动自动登录并跳转主框架；主界面显示重连/断开/认证失效横幅与前台新消息提醒；资料修改/改密/头像上传增加错误提示与成功反馈并刷新状态；通讯录新增好友申请 Tab、删除好友/查看资料、创建群成员多选、群成员角色管理/改名/踢人；聊天页新增群成员名称映射、媒体消息、编辑/撤回、输入状态、离线队列发送提示与消息实时更新；新增 `lib/models/social_models.dart` 与社交/媒体/可靠性 FFI 封装；已迁移 `material_ui ^1.14.0`，`flutter analyze` 零 issue、`flutter test` 通过。
 - **现状**：
   - `settings_service.dart` 默认服务器地址为 `http://127.0.0.1:8080`，服务端默认端口为 `25597`；设置页提示同样为 8080，用户按默认配置无法连接。
   - 所有界面文案为硬编码中文（`intl` 仅用于日期格式化），无 Flutter l10n 资源与语言切换；主题仅 Material 默认种子色。

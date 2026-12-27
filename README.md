@@ -8,12 +8,13 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 
 - REST 用户/好友/群组/消息接口：好友申请/同意/拒绝/删除、群主/管理员角色与改名/踢人、群成员详情
 - 媒体消息：图片/文件/视频/音频上传与发送（`/message/media`），二进制 WebSocket 帧携带 `message_type`
+- 消息可靠性：ACK/错误回执、SQLite 离线发送队列与重连补发、消息编辑/撤回、输入状态、可选离线推送 Webhook 与前台提醒
 - 服务端已读游标（`/message/read`）与跨实例事件/消息广播（Redis Pub/Sub）
 - WebSocket 统一二进制帧、rustls `ws/wss`、客户端自动重连与增量补偿；事件带 `actor_user_id` 并驱动在线状态
 - 数据层支持 PostgreSQL 或 MySQL（Cargo feature 选择）；启动自动执行版本化迁移（含旧库升级）
 - 会话与缓存支持 Redis 或内存实现；对象存储支持 MinIO/S3 或本地文件存储
-- Rust 客户端核心：启动自动登录、HTTP/WS、密钥/会话 Cookie 恢复、SQLite `user_version` 迁移、异步阻塞隔离、头像安全缓存
-- Flutter 应用：登录/注册、会话、通讯录（好友/群组/好友申请）、聊天（文本/媒体/错误重试/群成员名）、个人页（头像/资料/改密）、重连状态横幅、服务器设置
+- Rust 客户端核心：启动自动登录、HTTP/WS、会话 Cookie 恢复、SQLite `user_version` 迁移（含 outbox 表）、异步阻塞隔离、头像安全缓存
+- Flutter 应用（`material_ui` + 中英文 i18n）：登录/注册、自动登录、会话、通讯录（好友/群组/好友申请/群管理）、聊天（文本/媒体/编辑撤回/输入状态/错误提示/群成员名）、个人页（头像/资料/改密）、重连状态横幅、服务器设置与语言切换
 - 独立 Web 管理面板（`admin/` + `bin/admin` Rust 服务，内网 `/admin/` 访问）：管理员鉴权中间件、在线会话、用户/好友/私聊/群聊消息管理；管理 API 独立内部监听
 - 运维基础：主服务 `/healthz`、`/readyz`、请求/管理审计日志、优雅关闭；管理服务与主服务 Dockerfile
 

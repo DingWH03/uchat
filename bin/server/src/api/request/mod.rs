@@ -1,23 +1,22 @@
-mod messages;
-mod user;
-mod session;
-mod message;
-mod utils;
-mod group;
 mod friend;
+mod group;
+mod message;
+mod messages;
+mod session;
+mod user;
+mod utils;
 
 use crate::cache::CacheConfig;
-use crate::event_bus::EventBus;
 use crate::cache::CacheManagerTrait;
 use crate::db::DB;
+use crate::event_bus::EventBus;
+use crate::push::PushService;
 use crate::session::SessionConfig;
 use crate::session::SessionManagerTrait;
 use crate::storage::ObjectStorage;
-use log::{error};
+use log::error;
 use std::sync::Arc;
-use uchat_model::{
-    ContactList, request::RequestResponse,
-};
+use uchat_model::{ContactList, request::RequestResponse};
 
 pub struct Request {
     db: Arc<dyn DB>,
@@ -26,6 +25,7 @@ pub struct Request {
     cache: Arc<dyn CacheManagerTrait<Config = CacheConfig>>, // 添加缓存管理器
     login_limiter: crate::security::LoginRateLimiter,
     pub(crate) event_bus: EventBus,
+    pub(crate) push: PushService,
 }
 
 impl Request {
@@ -35,6 +35,7 @@ impl Request {
         storage: Arc<dyn ObjectStorage + Send + Sync>,
         cache: Arc<dyn CacheManagerTrait<Config = CacheConfig>>,
         event_bus: EventBus,
+        push: PushService,
     ) -> Self {
         Self {
             db,
@@ -43,17 +44,14 @@ impl Request {
             cache,
             login_limiter: crate::security::LoginRateLimiter::default(),
             event_bus,
+            push,
         }
     }
 
-
-
     /// 并发获取好友与群组列表，减少远程数据库往返延迟。
     pub async fn get_contact_list(&self, user_id: u32) -> RequestResponse<ContactList> {
-        let (friends_res, groups_res) = tokio::join!(
-            self.db.get_friends(user_id),
-            self.db.get_groups(user_id)
-        );
+        let (friends_res, groups_res) =
+            tokio::join!(self.db.get_friends(user_id), self.db.get_groups(user_id));
         let friends = match friends_res {
             Ok(friends) => friends,
             Err(e) => {
@@ -70,8 +68,6 @@ impl Request {
         };
         RequestResponse::ok("获取成功", ContactList { friends, groups })
     }
-
-
 
     /// 对ping请求的响应
     pub async fn ping(&self) -> RequestResponse<()> {

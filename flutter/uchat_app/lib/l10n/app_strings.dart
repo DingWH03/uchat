@@ -124,6 +124,16 @@ class AppLocalizations {
     '确认删除好友': 'Remove friend',
     '注册成功，用户 ID': 'Registered, user ID',
     '请使用该用户 ID 登录。': 'Please log in with this user ID.',
+    '编辑': 'Edit',
+    '撤回': 'Recall',
+    '编辑消息': 'Edit message',
+    '确认撤回这条消息？': 'Recall this message?',
+    '消息已撤回': 'Message recalled',
+    '正在输入…': 'typing…',
+    '新消息': 'New message',
+    '收到图片': 'Received an image',
+    '已编辑': 'edited',
+    '你正在输入…': 'You are typing…',
   };
 }
 

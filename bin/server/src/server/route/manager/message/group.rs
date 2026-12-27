@@ -6,9 +6,13 @@ use axum::{
 
 pub fn router() -> Router {
     Router::new()
-        .route("/recent", get(group::handle_get_recent_group_messages))
+        .route(
+            "/recent",
+            get(group::handle_manager_get_recent_group_messages),
+        )
         .route(
             "/",
-            delete(group::handle_delete_group_message).get(group::handle_get_group_message),
+            delete(group::handle_manager_delete_group_message)
+                .get(group::handle_manager_get_group_message),
         )
 }

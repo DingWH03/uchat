@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use uchat_model::{ContactList, GroupSimpleInfo, MessageType, SessionMessage, UserSimpleInfo};
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -15,13 +15,23 @@ pub struct Conversation {
     pub avatar_path: Option<String>,
 }
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct OutboxMessage {
+    pub client_id: u64,
+    pub peer_id: u32,
+    pub is_group: bool,
+    pub content: String,
+    pub created_at: i64,
+    pub attempts: u32,
+}
+
 #[derive(Clone)]
 pub struct Storage {
     data_dir: PathBuf,
     conn: Arc<Mutex<Connection>>,
 }
 
-const SCHEMA_VERSION: i32 = 1;
+const SCHEMA_VERSION: i32 = 2;
 const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
 const MAX_AVATAR_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -87,8 +97,7 @@ impl Storage {
 
     /// 按 PRAGMA user_version 顺序执行 schema 迁移。
     fn migrate_schema(conn: &mut Connection) -> anyhow::Result<()> {
-        let version: i32 =
-            conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let mut version: i32 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version > SCHEMA_VERSION {
             anyhow::bail!(
                 "数据库版本 {} 高于客户端支持的版本 {}",
@@ -99,7 +108,21 @@ impl Storage {
         if version < 1 {
             Self::migrate_legacy_messages_schema(conn)?;
             conn.execute_batch(SCHEMA)?;
-            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            conn.pragma_update(None, "user_version", 1)?;
+            version = 1;
+        }
+        if version < 2 {
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS outbox (
+                    client_id INTEGER PRIMARY KEY,
+                    peer_id INTEGER NOT NULL,
+                    is_group INTEGER NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at INTEGER NOT NULL,
+                    attempts INTEGER NOT NULL DEFAULT 0
+                );",
+            )?;
+            conn.pragma_update(None, "user_version", 2)?;
         }
         Ok(())
     }
@@ -269,8 +292,8 @@ impl Storage {
     /// 获取本地保存的会话，用于启动时自动登录校验。
     pub async fn load_saved_session(&self) -> anyhow::Result<Option<(u32, String)>> {
         self.run_blocking(move |conn| {
-            let mut stmt =
-                conn.prepare("SELECT user_id, session_id FROM sessions ORDER BY rowid DESC LIMIT 1")?;
+            let mut stmt = conn
+                .prepare("SELECT user_id, session_id FROM sessions ORDER BY rowid DESC LIMIT 1")?;
             let mut rows = stmt.query([])?;
             if let Some(row) = rows.next()? {
                 Ok(Some((row.get(0)?, row.get(1)?)))
@@ -314,9 +337,8 @@ impl Storage {
         self.run_blocking(|conn| {
             let mut friends = Vec::new();
             {
-                let mut stmt = conn.prepare(
-                    "SELECT user_id, username, avatar_url FROM users ORDER BY username",
-                )?;
+                let mut stmt = conn
+                    .prepare("SELECT user_id, username, avatar_url FROM users ORDER BY username")?;
                 let rows = stmt.query_map([], |row| {
                     Ok(UserSimpleInfo {
                         user_id: row.get(0)?,
@@ -348,8 +370,8 @@ impl Storage {
 
     pub async fn get_user(&self, user_id: u32) -> anyhow::Result<Option<UserSimpleInfo>> {
         self.run_blocking(move |conn| {
-            let mut stmt = conn
-                .prepare("SELECT user_id, username, avatar_url FROM users WHERE user_id = ?1")?;
+            let mut stmt =
+                conn.prepare("SELECT user_id, username, avatar_url FROM users WHERE user_id = ?1")?;
             let mut rows = stmt.query(params![user_id])?;
             if let Some(row) = rows.next()? {
                 Ok(Some(UserSimpleInfo {
@@ -390,7 +412,12 @@ impl Storage {
     }
 
     /// 原子写入头像文件并更新本地记录；扩展名仅允许受支持的图片类型。
-    pub async fn save_avatar(&self, user_id: u32, data: &[u8], ext: &str) -> anyhow::Result<String> {
+    pub async fn save_avatar(
+        &self,
+        user_id: u32,
+        data: &[u8],
+        ext: &str,
+    ) -> anyhow::Result<String> {
         if data.is_empty() || data.len() > MAX_AVATAR_BYTES {
             anyhow::bail!("avatar size out of range");
         }
@@ -487,7 +514,12 @@ impl Storage {
         self.run_blocking(move |conn| {
             let tx = conn.unchecked_transaction()?;
             for pair in &pairs {
-                Self::upsert_messages_tx(&tx, pair.id, is_group, std::slice::from_ref(&pair.message))?;
+                Self::upsert_messages_tx(
+                    &tx,
+                    pair.id,
+                    is_group,
+                    std::slice::from_ref(&pair.message),
+                )?;
             }
             Self::set_sync_meta_tx(&tx, &ts_key, &cursor.0.to_string())?;
             Self::set_sync_meta_tx(&tx, &id_key, &cursor.1.to_string())?;
@@ -594,10 +626,8 @@ impl Storage {
                          WHERE peer_id = ?1 AND is_group = ?2
                          ORDER BY timestamp DESC, message_id DESC LIMIT ?3",
                     )?;
-                    let rows = stmt.query_map(
-                        params![peer_id, is_group as i32, limit],
-                        map_message_row,
-                    )?;
+                    let rows =
+                        stmt.query_map(params![peer_id, is_group as i32, limit], map_message_row)?;
                     collect_messages(rows)?
                 }
             };
@@ -674,11 +704,7 @@ impl Storage {
                     last_ts: row.get(3)?,
                     unread_count: row.get::<_, i32>(4)? as u32,
                     title: row.get(5)?,
-                    avatar_path: if is_group != 0 {
-                        None
-                    } else {
-                        row.get(6)?
-                    },
+                    avatar_path: if is_group != 0 { None } else { row.get(6)? },
                 })
             })?;
             let mut convs = Vec::new();
@@ -690,11 +716,7 @@ impl Storage {
         .await
     }
 
-    pub async fn mark_conversation_read(
-        &self,
-        peer_id: u32,
-        is_group: bool,
-    ) -> anyhow::Result<()> {
+    pub async fn mark_conversation_read(&self, peer_id: u32, is_group: bool) -> anyhow::Result<()> {
         self.run_blocking(move |conn| {
             conn.execute(
                 "UPDATE conversations SET unread_count = 0 WHERE peer_id = ?1 AND is_group = ?2",
@@ -721,6 +743,131 @@ impl Storage {
 
     pub async fn save_contacts(&self, contacts: &ContactList) -> anyhow::Result<()> {
         self.upsert_contacts(contacts).await
+    }
+
+    // --- outbox (offline send queue) ---
+
+    pub async fn enqueue_outbox(
+        &self,
+        client_id: u64,
+        peer_id: u32,
+        is_group: bool,
+        content: &str,
+        created_at: i64,
+    ) -> anyhow::Result<()> {
+        let content = content.to_string();
+        self.run_blocking(move |conn| {
+            conn.execute(
+                "INSERT OR REPLACE INTO outbox
+                 (client_id, peer_id, is_group, content, created_at, attempts)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+                params![
+                    client_id as i64,
+                    peer_id,
+                    is_group as i32,
+                    content,
+                    created_at
+                ],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn remove_outbox(&self, client_id: u64) -> anyhow::Result<()> {
+        self.run_blocking(move |conn| {
+            conn.execute(
+                "DELETE FROM outbox WHERE client_id = ?1",
+                params![client_id as i64],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn increment_outbox_attempts(&self, client_id: u64) -> anyhow::Result<()> {
+        self.run_blocking(move |conn| {
+            conn.execute(
+                "UPDATE outbox SET attempts = attempts + 1 WHERE client_id = ?1",
+                params![client_id as i64],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn list_outbox(&self) -> anyhow::Result<Vec<OutboxMessage>> {
+        self.run_blocking(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT client_id, peer_id, is_group, content, created_at, attempts
+                 FROM outbox ORDER BY created_at ASC",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok(OutboxMessage {
+                    client_id: row.get::<_, i64>(0)? as u64,
+                    peer_id: row.get(1)?,
+                    is_group: row.get::<_, i32>(2)? != 0,
+                    content: row.get(3)?,
+                    created_at: row.get(4)?,
+                    attempts: row.get::<_, i32>(5)? as u32,
+                })
+            })?;
+            let mut list = Vec::new();
+            for row in rows {
+                list.push(row?);
+            }
+            Ok(list)
+        })
+        .await
+    }
+
+    /// 更新消息正文并返回更新后的消息（用于编辑/撤回广播）。
+    pub async fn update_message_content(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+        message_id: u64,
+        content: &str,
+    ) -> anyhow::Result<Option<SessionMessage>> {
+        let content = content.to_string();
+        self.run_blocking(move |conn| {
+            let tx = conn.unchecked_transaction()?;
+            let existing = {
+                let mut stmt = tx.prepare(
+                    "SELECT message_id, sender_id, timestamp, message_type
+                     FROM messages
+                     WHERE peer_id = ?1 AND is_group = ?2 AND message_id = ?3",
+                )?;
+                let mut rows = stmt.query(params![peer_id, is_group as i32, message_id as i64])?;
+                if let Some(row) = rows.next()? {
+                    let type_str: String = row.get(3)?;
+                    Some(SessionMessage {
+                        message_id: row.get::<_, i64>(0)? as u64,
+                        sender_id: row.get(1)?,
+                        message: content.clone(),
+                        timestamp: row.get(2)?,
+                        message_type: type_str.parse().unwrap_or(MessageType::Text),
+                    })
+                } else {
+                    None
+                }
+            };
+            if existing.is_some() {
+                tx.execute(
+                    "UPDATE messages SET content = ?1
+                     WHERE peer_id = ?2 AND is_group = ?3 AND message_id = ?4",
+                    params![content, peer_id, is_group as i32, message_id as i64],
+                )?;
+                tx.execute(
+                    "UPDATE conversations SET last_message = ?1
+                     WHERE peer_id = ?2 AND is_group = ?3",
+                    params![content, peer_id, is_group as i32],
+                )?;
+            }
+            tx.commit()?;
+            Ok(existing)
+        })
+        .await
     }
 
     // --- legacy JSON migration (runs once) ---
@@ -936,7 +1083,9 @@ mod tests {
     async fn new_sets_schema_user_version() {
         let (storage, dir) = temp_storage().await;
         let version = storage
-            .run_blocking(|conn| Ok(conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))?))
+            .run_blocking(|conn| {
+                Ok(conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))?)
+            })
             .await
             .unwrap();
         assert_eq!(version, SCHEMA_VERSION);
@@ -946,14 +1095,24 @@ mod tests {
     #[tokio::test]
     async fn upsert_messages_does_not_advance_sync_cursor() {
         let (storage, dir) = temp_storage().await;
-        storage.set_sync_meta_i64("last_message_ts", 42).await.unwrap();
+        storage
+            .set_sync_meta_i64("last_message_ts", 42)
+            .await
+            .unwrap();
         storage
             .upsert_messages(7, false, &[msg(1, 1_700_000_000_000, "hi")])
             .await
             .unwrap();
-        assert_eq!(storage.get_sync_meta_i64("last_message_ts").await.unwrap(), 42);
         assert_eq!(
-            storage.query_messages(7, false, None, None, 10).await.unwrap().len(),
+            storage.get_sync_meta_i64("last_message_ts").await.unwrap(),
+            42
+        );
+        assert_eq!(
+            storage
+                .query_messages(7, false, None, None, 10)
+                .await
+                .unwrap()
+                .len(),
             1
         );
         let _ = std::fs::remove_dir_all(dir);
@@ -972,7 +1131,10 @@ mod tests {
             .await
             .unwrap();
 
-        let latest = storage.query_messages(1, false, None, None, 2).await.unwrap();
+        let latest = storage
+            .query_messages(1, false, None, None, 2)
+            .await
+            .unwrap();
         assert_eq!(
             latest.iter().map(|m| m.message_id).collect::<Vec<_>>(),
             vec![2, 3]
@@ -981,8 +1143,14 @@ mod tests {
             .query_messages(1, false, Some(ts), Some(2), 10)
             .await
             .unwrap();
-        assert_eq!(older.iter().map(|m| m.message_id).collect::<Vec<_>>(), vec![1]);
-        assert_eq!(storage.get_latest_message_cursor(1, false).await.unwrap(), (ts, 3));
+        assert_eq!(
+            older.iter().map(|m| m.message_id).collect::<Vec<_>>(),
+            vec![1]
+        );
+        assert_eq!(
+            storage.get_latest_message_cursor(1, false).await.unwrap(),
+            (ts, 3)
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -990,11 +1158,23 @@ mod tests {
     async fn private_and_group_message_ids_do_not_collide() {
         let (storage, dir) = temp_storage().await;
         let ts = 1_700_000_000_000;
-        storage.upsert_messages(1, false, &[msg(5, ts, "private")]).await.unwrap();
-        storage.upsert_messages(2, true, &[msg(5, ts, "group")]).await.unwrap();
+        storage
+            .upsert_messages(1, false, &[msg(5, ts, "private")])
+            .await
+            .unwrap();
+        storage
+            .upsert_messages(2, true, &[msg(5, ts, "group")])
+            .await
+            .unwrap();
 
-        let private = storage.query_messages(1, false, None, None, 10).await.unwrap();
-        let group = storage.query_messages(2, true, None, None, 10).await.unwrap();
+        let private = storage
+            .query_messages(1, false, None, None, 10)
+            .await
+            .unwrap();
+        let group = storage
+            .query_messages(2, true, None, None, 10)
+            .await
+            .unwrap();
         assert_eq!(private[0].message, "private");
         assert_eq!(group[0].message, "group");
         let _ = std::fs::remove_dir_all(dir);
@@ -1022,7 +1202,10 @@ mod tests {
         }
 
         let storage = Storage::new(dir.to_string_lossy().as_ref()).unwrap();
-        let messages = storage.query_messages(1, false, None, None, 10).await.unwrap();
+        let messages = storage
+            .query_messages(1, false, None, None, 10)
+            .await
+            .unwrap();
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0].message, "legacy");
         storage
@@ -1030,7 +1213,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            storage.query_messages(2, true, None, None, 10).await.unwrap()[0].message,
+            storage
+                .query_messages(2, true, None, None, 10)
+                .await
+                .unwrap()[0]
+                .message,
             "group"
         );
         let _ = std::fs::remove_dir_all(dir);
@@ -1061,13 +1248,34 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(storage.get_sync_meta_i64("last_message_ts").await.unwrap(), ts + 1);
         assert_eq!(
-            storage.get_sync_meta("last_message_id").await.unwrap().as_deref(),
+            storage.get_sync_meta_i64("last_message_ts").await.unwrap(),
+            ts + 1
+        );
+        assert_eq!(
+            storage
+                .get_sync_meta("last_message_id")
+                .await
+                .unwrap()
+                .as_deref(),
             Some("22")
         );
-        assert_eq!(storage.query_messages(10, false, None, None, 10).await.unwrap().len(), 1);
-        assert_eq!(storage.query_messages(11, false, None, None, 10).await.unwrap().len(), 1);
+        assert_eq!(
+            storage
+                .query_messages(10, false, None, None, 10)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            storage
+                .query_messages(11, false, None, None, 10)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
         assert_eq!(
             storage.get_latest_message_cursor(11, false).await.unwrap(),
             (ts + 1, 22)
@@ -1104,7 +1312,14 @@ mod tests {
         {
             let storage = Storage::new(dir.to_string_lossy().as_ref()).unwrap();
             assert_eq!(storage.load_contacts().await.unwrap().friends.len(), 1);
-            assert_eq!(storage.query_messages(7, false, None, None, 10).await.unwrap().len(), 1);
+            assert_eq!(
+                storage
+                    .query_messages(7, false, None, None, 10)
+                    .await
+                    .unwrap()
+                    .len(),
+                1
+            );
         }
         // 第二次启动不应再次导入新增的 JSON 内容。
         std::fs::write(
@@ -1117,7 +1332,10 @@ mod tests {
         .unwrap();
         {
             let storage = Storage::new(dir.to_string_lossy().as_ref()).unwrap();
-            let messages = storage.query_messages(7, false, None, None, 10).await.unwrap();
+            let messages = storage
+                .query_messages(7, false, None, None, 10)
+                .await
+                .unwrap();
             assert_eq!(messages.len(), 1);
             assert!(dir.join("contacts.json").exists());
             assert!(dir.join("msg_u_7.json").exists());
@@ -1144,7 +1362,11 @@ mod tests {
         .unwrap();
         let storage = Storage::new(dir.to_string_lossy().as_ref()).unwrap();
         assert_eq!(
-            storage.query_messages(7, false, None, None, 10).await.unwrap()[0].message,
+            storage
+                .query_messages(7, false, None, None, 10)
+                .await
+                .unwrap()[0]
+                .message,
             "retry"
         );
         let _ = std::fs::remove_dir_all(dir);
@@ -1156,6 +1378,31 @@ mod tests {
         assert!(storage.save_avatar(1, b"data", "exe").await.is_err());
         let path = storage.save_avatar(1, b"png-data", "png").await.unwrap();
         assert!(Path::new(&path).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn outbox_roundtrip_and_schema_v2() {
+        let (storage, dir) = temp_storage().await;
+        let version = storage
+            .run_blocking(|conn| {
+                Ok(conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        storage
+            .enqueue_outbox(42, 7, false, "offline", 123)
+            .await
+            .unwrap();
+        let list = storage.list_outbox().await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].client_id, 42);
+        assert_eq!(list[0].content, "offline");
+        storage.increment_outbox_attempts(42).await.unwrap();
+        assert_eq!(storage.list_outbox().await.unwrap()[0].attempts, 1);
+        storage.remove_outbox(42).await.unwrap();
+        assert!(storage.list_outbox().await.unwrap().is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

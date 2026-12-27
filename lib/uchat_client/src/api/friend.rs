@@ -7,7 +7,8 @@ use uchat_model::{
 impl ApiClient {
     pub async fn add_friend(&self, user_id: u32) -> anyhow::Result<()> {
         let body = FriendRequest { id: user_id };
-        let resp = self.client
+        let resp = self
+            .client
             .post(self.url("/friend/add"))
             .json(&body)
             .send()
@@ -16,7 +17,8 @@ impl ApiClient {
     }
 
     pub async fn get_friend_info(&self, user_id: u32) -> anyhow::Result<UserDetailedInfo> {
-        let resp = self.client
+        let resp = self
+            .client
             .get(self.url("/friend/info"))
             .query(&FriendRequest { id: user_id })
             .send()
@@ -25,24 +27,19 @@ impl ApiClient {
     }
 
     pub async fn list_friends(&self) -> anyhow::Result<Vec<UserSimpleInfo>> {
-        let resp = self.client
-            .get(self.url("/friend/list"))
-            .send()
-            .await?;
+        let resp = self.client.get(self.url("/friend/list")).send().await?;
         self.handle_response(resp).await
     }
 
     pub async fn list_friends_with_status(&self) -> anyhow::Result<Vec<UserSimpleInfoWithStatus>> {
-        let resp = self.client
-            .get(self.url("/friend/listv2"))
-            .send()
-            .await?;
+        let resp = self.client.get(self.url("/friend/listv2")).send().await?;
         self.handle_response(resp).await
     }
 
     pub async fn check_friend_status(&self, user_ids: Vec<u32>) -> anyhow::Result<Vec<UserStatus>> {
         let body = CheckStatusRequest { user_ids };
-        let resp = self.client
+        let resp = self
+            .client
             .post(self.url("/friend/status"))
             .json(&body)
             .send()

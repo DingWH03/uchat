@@ -29,8 +29,8 @@ pub async fn handle_leave_group(
 ) -> impl IntoResponse {
     debug!("处理退出群聊请求: {:?}", payload);
 
-    auth_with_session(&state, &cookies, move | req, uid | async move {
-                req.leave_group(uid, payload.id).await
-    }).await
-
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.leave_group(uid, payload.id).await
+    })
+    .await
 }

@@ -1,16 +1,42 @@
 use anyhow::{Context, Result};
 use log::info;
 
+#[cfg_attr(not(feature = "postgres"), allow(dead_code))]
 const POSTGRES_MIGRATIONS: &[(i32, &str, &str)] = &[
-    (1, "base", include_str!("../../migrations/postgres/0001_base.sql")),
-    (2, "social_media", include_str!("../../migrations/postgres/0002_social_media.sql")),
-    (3, "contact_timestamp_ms", include_str!("../../migrations/postgres/0003_contact_timestamp_ms.sql")),
+    (
+        1,
+        "base",
+        include_str!("../../migrations/postgres/0001_base.sql"),
+    ),
+    (
+        2,
+        "social_media",
+        include_str!("../../migrations/postgres/0002_social_media.sql"),
+    ),
+    (
+        3,
+        "contact_timestamp_ms",
+        include_str!("../../migrations/postgres/0003_contact_timestamp_ms.sql"),
+    ),
 ];
 
+#[cfg_attr(not(feature = "mysql"), allow(dead_code))]
 const MYSQL_MIGRATIONS: &[(i32, &str, &str)] = &[
-    (1, "base", include_str!("../../migrations/mysql/0001_base.sql")),
-    (2, "social_media", include_str!("../../migrations/mysql/0002_social_media.sql")),
-    (3, "contact_timestamp_ms", include_str!("../../migrations/mysql/0003_contact_timestamp_ms.sql")),
+    (
+        1,
+        "base",
+        include_str!("../../migrations/mysql/0001_base.sql"),
+    ),
+    (
+        2,
+        "social_media",
+        include_str!("../../migrations/mysql/0002_social_media.sql"),
+    ),
+    (
+        3,
+        "contact_timestamp_ms",
+        include_str!("../../migrations/mysql/0003_contact_timestamp_ms.sql"),
+    ),
 ];
 
 #[cfg(feature = "postgres")]
@@ -27,12 +53,11 @@ pub async fn run_postgres(pool: &sqlx::PgPool) -> Result<()> {
     .context("创建迁移记录表失败")?;
 
     for (version, name, sql) in POSTGRES_MIGRATIONS {
-        let applied: Option<i32> = sqlx::query_scalar(
-            "SELECT version FROM _uchat_migrations WHERE version = $1",
-        )
-        .bind(*version)
-        .fetch_optional(pool)
-        .await?;
+        let applied: Option<i32> =
+            sqlx::query_scalar("SELECT version FROM _uchat_migrations WHERE version = $1")
+                .bind(*version)
+                .fetch_optional(pool)
+                .await?;
         if applied.is_some() {
             continue;
         }
@@ -51,6 +76,7 @@ pub async fn run_postgres(pool: &sqlx::PgPool) -> Result<()> {
 }
 
 #[cfg(not(feature = "postgres"))]
+#[allow(dead_code)]
 pub async fn run_postgres(_pool: &()) -> Result<()> {
     Ok(())
 }
@@ -69,12 +95,11 @@ pub async fn run_mysql(pool: &sqlx::MySqlPool) -> Result<()> {
     .context("创建迁移记录表失败")?;
 
     for (version, name, sql) in MYSQL_MIGRATIONS {
-        let applied: Option<i32> = sqlx::query_scalar(
-            "SELECT version FROM _uchat_migrations WHERE version = ?",
-        )
-        .bind(*version)
-        .fetch_optional(pool)
-        .await?;
+        let applied: Option<i32> =
+            sqlx::query_scalar("SELECT version FROM _uchat_migrations WHERE version = ?")
+                .bind(*version)
+                .fetch_optional(pool)
+                .await?;
         if applied.is_some() {
             continue;
         }
@@ -93,6 +118,7 @@ pub async fn run_mysql(pool: &sqlx::MySqlPool) -> Result<()> {
 }
 
 #[cfg(not(feature = "mysql"))]
+#[allow(dead_code)]
 pub async fn run_mysql(_pool: &()) -> Result<()> {
     Ok(())
 }
@@ -107,7 +133,11 @@ mod tests {
         let mut sorted = versions.clone();
         sorted.sort_unstable();
         assert_eq!(versions, sorted);
-        assert!(POSTGRES_MIGRATIONS.iter().all(|(_, _, sql)| !sql.trim().is_empty()));
+        assert!(
+            POSTGRES_MIGRATIONS
+                .iter()
+                .all(|(_, _, sql)| !sql.trim().is_empty())
+        );
     }
 
     #[test]
@@ -116,6 +146,10 @@ mod tests {
         let mut sorted = versions.clone();
         sorted.sort_unstable();
         assert_eq!(versions, sorted);
-        assert!(MYSQL_MIGRATIONS.iter().all(|(_, _, sql)| !sql.trim().is_empty()));
+        assert!(
+            MYSQL_MIGRATIONS
+                .iter()
+                .all(|(_, _, sql)| !sql.trim().is_empty())
+        );
     }
 }

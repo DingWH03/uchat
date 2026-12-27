@@ -115,7 +115,8 @@ mod tests {
     #[test]
     fn rejects_path_traversal() {
         let dir = std::env::temp_dir().join(format!("uchat-local-test-{}", std::process::id()));
-        let storage = LocalStorage::new(dir.to_string_lossy().as_ref(), "http://localhost/files").unwrap();
+        let storage =
+            LocalStorage::new(dir.to_string_lossy().as_ref(), "http://localhost/files").unwrap();
         assert!(storage.safe_path("../secret").is_err());
         assert!(storage.safe_path("/etc/passwd").is_err());
         assert!(storage.safe_path("media/1/a.png").is_ok());

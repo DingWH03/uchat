@@ -28,7 +28,9 @@ pub async fn handle_creat_group(
 ) -> impl IntoResponse {
     debug!("处理创建群聊请求: {:?}", payload);
 
-    auth_with_session(&state, &cookies, move | req, uid | async move {
-                req.create_group(uid, &payload.group_name, payload.members).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.create_group(uid, &payload.group_name, payload.members)
+            .await
+    })
+    .await
 }

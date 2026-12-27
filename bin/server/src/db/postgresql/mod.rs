@@ -24,7 +24,7 @@ impl InitDB for PgSqlDB {
         // 创建连接池，设置最大连接数为 20
         let pool = PgPoolOptions::new()
             .max_connections(20)
-            .connect(&database_url)
+            .connect(database_url)
             .await?;
         crate::db::migrations::run_postgres(&pool).await?;
 

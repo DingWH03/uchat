@@ -301,7 +301,11 @@ impl Request {
         if is_group && !self.is_group_member(peer_id, user_id).await {
             return RequestResponse::forbidden();
         }
-        match self.db.get_conversation_read(user_id, peer_id, is_group).await {
+        match self
+            .db
+            .get_conversation_read(user_id, peer_id, is_group)
+            .await
+        {
             Ok(cursor) => RequestResponse::ok("获取成功", cursor),
             Err(e) => {
                 error!("查询已读游标失败: {}", e);

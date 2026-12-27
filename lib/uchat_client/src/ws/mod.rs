@@ -5,11 +5,11 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
-use tokio::sync::{broadcast, mpsc, watch, Mutex};
+use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
-use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 use uchat_model::frame::FrameCodec;
 use uchat_model::message::{ClientMessage, MAX_MESSAGE_BYTES};
@@ -67,7 +67,12 @@ impl WsClient {
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let (closed_tx, closed_rx) = watch::channel(false);
 
-        tokio::spawn(Self::write_loop(write, rx, shutdown_rx.clone(), closed_tx.clone()));
+        tokio::spawn(Self::write_loop(
+            write,
+            rx,
+            shutdown_rx.clone(),
+            closed_tx.clone(),
+        ));
         tokio::spawn(Self::read_loop(read, ctx, shutdown_rx, closed_tx));
 
         Ok(Self {
@@ -86,8 +91,10 @@ impl WsClient {
         mut shutdown_rx: watch::Receiver<bool>,
         closed_tx: watch::Sender<bool>,
     ) {
-        let mut heartbeat =
-            tokio::time::interval_at(tokio::time::Instant::now() + HEARTBEAT_INTERVAL, HEARTBEAT_INTERVAL);
+        let mut heartbeat = tokio::time::interval_at(
+            tokio::time::Instant::now() + HEARTBEAT_INTERVAL,
+            HEARTBEAT_INTERVAL,
+        );
         loop {
             if *shutdown_rx.borrow() {
                 let _ = write.send(Message::Close(None)).await;
@@ -186,11 +193,21 @@ impl WsClient {
         false
     }
 
-    pub async fn send_private_message(&self, receiver: u32, message: &str) -> anyhow::Result<()> {
+    pub async fn send_private_message(
+        &self,
+        client_id: u64,
+        receiver: u32,
+        message: &str,
+    ) -> anyhow::Result<()> {
         if message.len() > MAX_MESSAGE_BYTES {
-            anyhow::bail!("message too long: {} > {}", message.len(), MAX_MESSAGE_BYTES);
+            anyhow::bail!(
+                "message too long: {} > {}",
+                message.len(),
+                MAX_MESSAGE_BYTES
+            );
         }
         let msg = ClientMessage::SendMessage {
+            client_id,
             receiver,
             message: message.to_string(),
         };
@@ -198,15 +215,65 @@ impl WsClient {
         Ok(())
     }
 
-    pub async fn send_group_message(&self, group_id: u32, message: &str) -> anyhow::Result<()> {
+    pub async fn send_group_message(
+        &self,
+        client_id: u64,
+        group_id: u32,
+        message: &str,
+    ) -> anyhow::Result<()> {
         if message.len() > MAX_MESSAGE_BYTES {
-            anyhow::bail!("message too long: {} > {}", message.len(), MAX_MESSAGE_BYTES);
+            anyhow::bail!(
+                "message too long: {} > {}",
+                message.len(),
+                MAX_MESSAGE_BYTES
+            );
         }
         let msg = ClientMessage::SendGroupMessage {
+            client_id,
             group_id,
             message: message.to_string(),
         };
         self.tx.send(msg).await?;
+        Ok(())
+    }
+
+    pub async fn send_edit_message(
+        &self,
+        message_id: u64,
+        is_group: bool,
+        message: &str,
+    ) -> anyhow::Result<()> {
+        if message.len() > MAX_MESSAGE_BYTES {
+            anyhow::bail!(
+                "message too long: {} > {}",
+                message.len(),
+                MAX_MESSAGE_BYTES
+            );
+        }
+        self.tx
+            .send(ClientMessage::EditMessage {
+                message_id,
+                is_group,
+                message: message.to_string(),
+            })
+            .await?;
+        Ok(())
+    }
+
+    pub async fn send_recall_message(&self, message_id: u64, is_group: bool) -> anyhow::Result<()> {
+        self.tx
+            .send(ClientMessage::RecallMessage {
+                message_id,
+                is_group,
+            })
+            .await?;
+        Ok(())
+    }
+
+    pub async fn send_typing(&self, peer_id: u32, is_group: bool) -> anyhow::Result<()> {
+        self.tx
+            .send(ClientMessage::Typing { peer_id, is_group })
+            .await?;
         Ok(())
     }
 

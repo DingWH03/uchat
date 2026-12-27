@@ -1,7 +1,7 @@
 use std::net::IpAddr;
 use std::time::Duration;
 
-use anyhow::{anyhow, bail, Context};
+use anyhow::{Context, anyhow, bail};
 use url::{Host, Url};
 
 pub const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
@@ -9,7 +9,7 @@ const AVATAR_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// 校验头像 URL：仅允许 http/https，禁止内嵌凭据，禁止在公网 API 下访问内网/回环地址。
 pub fn validate_avatar_url(url_str: &str, api_base: &str) -> anyhow::Result<Url> {
-    let url = Url::parse(url_str).with_context(|| format!("invalid avatar url"))?;
+    let url = Url::parse(url_str).with_context(|| "invalid avatar url")?;
     match url.scheme() {
         "http" | "https" => {}
         other => bail!("unsupported avatar url scheme: {other}"),
@@ -17,12 +17,14 @@ pub fn validate_avatar_url(url_str: &str, api_base: &str) -> anyhow::Result<Url>
     if !url.username().is_empty() || url.password().is_some() {
         bail!("avatar url must not contain credentials");
     }
-    let host = url.host().ok_or_else(|| anyhow!("avatar url missing host"))?;
+    let host = url
+        .host()
+        .ok_or_else(|| anyhow!("avatar url missing host"))?;
     let api_url = Url::parse(api_base).ok();
-    if let Some(api_host) = api_url.as_ref().and_then(|u| u.host()) {
-        if host == api_host {
-            return Ok(url);
-        }
+    if let Some(api_host) = api_url.as_ref().and_then(|u| u.host())
+        && host == api_host
+    {
+        return Ok(url);
     }
     if is_internal_host(&host) {
         bail!("avatar url points to an internal host");
@@ -111,14 +113,18 @@ pub async fn fetch_avatar(
         .and_then(|v| v.to_str().ok())
     {
         let mime = content_type.split(';').next().unwrap_or("").trim();
-        if !matches!(mime, "image/png" | "image/jpeg" | "image/jpg" | "image/webp") {
+        if !matches!(
+            mime,
+            "image/png" | "image/jpeg" | "image/jpg" | "image/webp"
+        ) {
             bail!("unsupported avatar content-type: {mime}");
         }
     }
-    if let Some(len) = resp.content_length() {
-        if len as usize > MAX_AVATAR_BYTES {
-            bail!("avatar exceeds {MAX_AVATAR_BYTES} bytes");
-        }
+    if resp
+        .content_length()
+        .is_some_and(|len| len as usize > MAX_AVATAR_BYTES)
+    {
+        bail!("avatar exceeds {MAX_AVATAR_BYTES} bytes");
     }
     let mut bytes = Vec::new();
     while let Some(chunk) = resp.chunk().await.context("avatar read failed")? {
@@ -156,9 +162,15 @@ mod tests {
 
     #[test]
     fn detects_supported_image_magic() {
-        assert_eq!(detect_image_type(b"\x89PNG\r\n\x1a\nrest").unwrap().0, "png");
+        assert_eq!(
+            detect_image_type(b"\x89PNG\r\n\x1a\nrest").unwrap().0,
+            "png"
+        );
         assert_eq!(detect_image_type(b"\xff\xd8\xff\xe0rest").unwrap().0, "jpg");
-        assert_eq!(detect_image_type(b"RIFF\x00\x00\x00\x00WEBP").unwrap().0, "webp");
+        assert_eq!(
+            detect_image_type(b"RIFF\x00\x00\x00\x00WEBP").unwrap().0,
+            "webp"
+        );
         assert!(detect_image_type(b"<svg></svg>").is_none());
         assert!(detect_image_type(b"").is_none());
     }

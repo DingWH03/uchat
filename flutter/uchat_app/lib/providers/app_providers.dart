@@ -9,6 +9,8 @@ final settingsServiceProvider = Provider((ref) => SettingsService());
 
 final appLocaleProvider = StateProvider<Locale>((ref) => const Locale('zh'));
 
+final activeChatProvider = StateProvider<({int peerId, bool isGroup})?>((ref) => null);
+
 final chatRepositoryProvider = Provider((ref) => ChatRepository());
 
 final serverUrlProvider = FutureProvider<String>((ref) async {

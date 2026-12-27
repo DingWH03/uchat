@@ -1,8 +1,6 @@
-use std::collections::HashMap;
-use uchat_model::{
-    ContactList, GroupSimpleInfo, UserDetailedInfo, UserSimpleInfo,
-};
 use crate::storage::Storage;
+use std::collections::HashMap;
+use uchat_model::{ContactList, GroupSimpleInfo, UserDetailedInfo, UserSimpleInfo};
 
 pub struct AppState {
     pub logged_in: bool,
@@ -13,6 +11,12 @@ pub struct AppState {
     pub groups: Vec<GroupSimpleInfo>,
     pub contacts: Option<ContactList>,
     pub online_friends: HashMap<u32, bool>,
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl AppState {

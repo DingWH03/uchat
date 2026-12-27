@@ -26,7 +26,7 @@
   ```
 - `.sqlx/` 仅包含 PostgreSQL 查询缓存；MySQL 侧查询已改为运行时 `sqlx::query`，离线 `cargo check -p uchat-server --no-default-features --features mysql,session-redis,cache-redis` 可编译验证；MySQL 真实数据库运行验证仍未执行（无 MySQL 编排/镜像）。
 - 容器内 `flutter_rust_bridge_codegen` 当前为 2.13.0，而项目依赖锁定 `flutter_rust_bridge = 2.11.1`；直接执行生成器会尝试升级依赖失败并产生版本不匹配的生成文件。本轮新增的好友/群管理/媒体/头像 FFI 绑定已按 2.11.1 格式手工同步并通过 Flutter analyze/test；在安装匹配 2.11.1 生成器前，谨慎运行代码生成。
-- Flutter 3.50.3 已将 `package:flutter/material.dart` 标记为 deprecated（建议迁移到官方 `material_ui` 包）；当前静态分析剩余 16 条 info（其中 13 条为 `material.dart` 弃用提示），使用 `flutter analyze --no-fatal-infos` 可通过且 `flutter test` 通过。迁移/版本策略见 `ISSUE-014`/`ISSUE-011`。
+- Flutter UI 已迁移到官方 `material_ui ^1.14.0`（移除对废弃 `package:flutter/material.dart` 的直接依赖），`flutter analyze` 零 issue，`flutter test` 通过；`flutter_localizations` SDK 由 `material_ui` 的 `GlobalMaterialLocalizations.delegates` 提供。
 - 本地 `docker-compose.yml` 已验证启动 PostgreSQL/Redis/`pgsty/silo`；服务端启动自动执行版本化迁移，无需先运行 Python 初始化脚本。`docker/Dockerfile.server` 与 `docker/Dockerfile.admin` 提供服务镜像构建定义（尚未在 CI 中构建）。
 
 ### 1.2 容器内常用检查
@@ -58,7 +58,7 @@ docker run --rm -v "$PWD":/workspace -v /home/dwh/.cargo/registry:/home/dev/.car
 # Flutter 依赖、静态分析与测试（建议挂载持久 pub-cache 避免每次重下）
 docker run --rm -v "$PWD":/workspace -v /tmp/opencode/uchat-pub-cache:/home/dev/.pub-cache \
   -w /workspace/flutter/uchat_app flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
-  'flutter --no-version-check pub get && flutter --no-version-check analyze --no-fatal-infos && flutter --no-version-check test'
+  'flutter --no-version-check pub get && flutter --no-version-check analyze && flutter --no-version-check test'
 ```
 
 真实服务端端到端测试（`docker compose up -d` 后启动 server，迁移会自动建表；脚本位于 `lib/uchat_client/tests/live_e2e.rs`，覆盖好友申请、群角色、媒体消息、已读游标、二进制 WS/事件/keyset，未设置 `UCHAT_LIVE_URL` 时自动跳过）：
@@ -152,6 +152,13 @@ base_url = "http://public-access-url:9000"
 # enabled = true 时使用本地文件存储，否则使用 MinIO/S3
 enabled = false
 storage_dir = "./data"
+
+[push]
+# 可选：离线消息推送到外部推送网关（POST JSON，Bearer token 可选）
+enabled = false
+endpoint = "https://push-gateway.example.com/send"
+token = ""
+timeout_secs = 5
 ```
 
 - 真实 `config.toml` 已在 `.gitignore` 中忽略；不要提交真实凭据。当前工作区存在一份带真实凭据的本地 `config.toml`，只用于本机调试，不得进入版本库或日志/文档。
@@ -270,16 +277,18 @@ flutter pub get && flutter analyze && flutter test
 
 ### 5.2 CI 与分阶段门禁
 
-`.github/workflows/ci.yml` 已配置：
+`.github/workflows/ci.yml` 已配置并通过本地等价验证：
 
 - 版本一致性 `python3 tools/check_version.py`
+- `cargo fmt --all -- --check`
 - PostgreSQL workspace `cargo check` / `cargo test`（`SQLX_OFFLINE=true`）
-- MySQL feature `cargo check`
-- `node --check admin/app.js`
-- Flutter `pub get` / `analyze --no-fatal-infos` / `test`
-- `cargo clippy` 当前为 advisory（`continue-on-error`），`cargo fmt --check` 仍未纳入硬门禁（存量格式待独立 `style:` 提交处理）。
+- MySQL feature `cargo check` 与 `cargo clippy -- -D warnings`
+- PostgreSQL workspace `cargo clippy -- -D warnings`
+- `node --check admin/app.js` 与 `tools/admin_browser_e2e.mjs`
+- Flutter `pub get` / `flutter analyze` / `flutter test`
+- OpenAPI 生成：`cargo run -p uchat-server --no-default-features --features postgres -- --print-openapi > docs/api/openapi.json` + `python3 tools/apidoc2md.py`
 
-后续目标：统一 `cargo fmt`、逐步清零 clippy warning 并启用 `-D warnings`、补充 OpenAPI 生成一致性检查与更多 Flutter widget 测试。
+浏览器 E2E `tools/admin_browser_e2e.mjs` 需要真实 Chrome 与已启动服务/管理员账号，作为本地或独立集成任务执行，说明见 `tools/README.md`。
 
 ## 6. 安全与文档纪律
 

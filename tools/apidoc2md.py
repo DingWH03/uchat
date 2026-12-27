@@ -87,6 +87,7 @@ def convert_to_markdown(openapi_data):
 
 # Convert the JSON to Markdown
 markdown_content = convert_to_markdown(openapi_data)
+markdown_content = "\n".join(line.rstrip() for line in markdown_content.splitlines()) + "\n"
 
 # Save to a file
 with open("docs/api/openapi.md", "w", encoding='utf-8') as file:

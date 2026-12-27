@@ -4,7 +4,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use chrono::Utc;
 use std::collections::HashMap;
-use uchat_model::{IdMessagePair, MessageType, SessionMessage};
+use uchat_model::{IdMessagePair, MessageMeta, MessageType, SessionMessage};
 
 #[derive(sqlx::FromRow)]
 struct PgMessageRow {
@@ -613,5 +613,72 @@ impl MessageDB for PgSqlDB {
             last_read_message_id: r.get::<i64, _>(2) as u64,
             last_read_timestamp: r.get::<i64, _>(3),
         }))
+    }
+
+    async fn get_message_meta(
+        &self,
+        message_id: u64,
+        is_group: bool,
+    ) -> Result<Option<MessageMeta>, DBError> {
+        use sqlx::Row;
+        if is_group {
+            let row = sqlx::query(
+                "SELECT id, sender_id, group_id, message_type::text, timestamp
+                 FROM ugroup_messages WHERE id = $1",
+            )
+            .bind(message_id as i64)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|r| {
+                let type_str: String = r.get(3);
+                MessageMeta {
+                    message_id: r.get::<i64, _>(0) as u64,
+                    sender_id: r.get::<i32, _>(1) as u32,
+                    peer_id: r.get::<i32, _>(2) as u32,
+                    message_type: type_str.parse().unwrap_or(MessageType::Text),
+                    timestamp: r.get::<i64, _>(4),
+                }
+            }))
+        } else {
+            let row = sqlx::query(
+                "SELECT id, sender_id, receiver_id, message_type::text, timestamp
+                 FROM messages WHERE id = $1",
+            )
+            .bind(message_id as i64)
+            .fetch_optional(&self.pool)
+            .await?;
+            Ok(row.map(|r| {
+                let type_str: String = r.get(3);
+                MessageMeta {
+                    message_id: r.get::<i64, _>(0) as u64,
+                    sender_id: r.get::<i32, _>(1) as u32,
+                    peer_id: r.get::<i32, _>(2) as u32,
+                    message_type: type_str.parse().unwrap_or(MessageType::Text),
+                    timestamp: r.get::<i64, _>(4),
+                }
+            }))
+        }
+    }
+
+    async fn update_message_content(
+        &self,
+        message_id: u64,
+        is_group: bool,
+        content: &str,
+    ) -> Result<u64, DBError> {
+        let result = if is_group {
+            sqlx::query("UPDATE ugroup_messages SET message = $1 WHERE id = $2")
+                .bind(content)
+                .bind(message_id as i64)
+                .execute(&self.pool)
+                .await?
+        } else {
+            sqlx::query("UPDATE messages SET message = $1 WHERE id = $2")
+                .bind(content)
+                .bind(message_id as i64)
+                .execute(&self.pool)
+                .await?
+        };
+        Ok(result.rows_affected())
     }
 }

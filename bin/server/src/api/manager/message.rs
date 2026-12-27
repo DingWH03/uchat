@@ -1,7 +1,8 @@
 use log::{error, info};
 
 use uchat_model::{
-    FullGroupMessage, FullPrivateMessage, ManagerResponse, PreviewGroupMessage, PreviewPrivateMessage,
+    FullGroupMessage, FullPrivateMessage, ManagerResponse, PreviewGroupMessage,
+    PreviewPrivateMessage,
 };
 
 use super::Manager;
@@ -88,10 +89,7 @@ impl Manager {
         }
     }
 
-    pub async fn get_group_message(
-        &self,
-        message_id: u64,
-    ) -> ManagerResponse<FullGroupMessage> {
+    pub async fn get_group_message(&self, message_id: u64) -> ManagerResponse<FullGroupMessage> {
         match self.db.get_group_message(message_id).await {
             Ok(message) => ManagerResponse::ok("获取成功", message),
             Err(_) => ManagerResponse::err("找不到群聊消息"),

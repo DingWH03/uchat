@@ -1,6 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,12 +41,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _loadingMore = false;
   bool _sending = false;
   String? _error;
+  DateTime? _lastTypingSent;
+  final Map<int, Timer> _typingTimers = {};
+  final Set<int> _typingUsers = {};
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    ref.read(activeChatProvider.notifier).state =
+        (peerId: widget.peerId, isGroup: widget.isGroup);
     _loadInitial();
+  }
+
+  void _notifyTyping() {
+    final now = DateTime.now();
+    if (_lastTypingSent != null &&
+        now.difference(_lastTypingSent!).inSeconds < 2) {
+      return;
+    }
+    _lastTypingSent = now;
+    ref
+        .read(chatRepositoryProvider)
+        .sendTyping(widget.peerId, widget.isGroup)
+        .catchError((_) {});
   }
 
   void _onScroll() {
@@ -148,11 +168,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       } else {
         await repo.sendMessage(widget.peerId, text);
       }
-      final messages = await repo.openConversation(widget.peerId, widget.isGroup);
-      if (mounted) {
-        setState(() => _messages = messages);
-        _scrollToBottom();
-      }
+      // 消息真实落库后会通过 WebSocket 回显替换乐观消息；离线时保留在本地发送队列。
+      _scrollToBottom();
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -221,6 +238,121 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
+  void _appendOrUpdateMessage(ChatMessageDto msg) {
+    if (!mounted) return;
+    final index = _messages.indexWhere((m) => m.messageId == msg.messageId);
+    if (index >= 0) {
+      setState(() => _messages[index] = msg);
+      return;
+    }
+    var replacedOptimistic = false;
+    if (msg.senderId == _myUserId) {
+      final threshold = BigInt.from(1) << 60;
+      final optIndex = _messages.lastIndexWhere(
+        (m) => m.messageId > threshold && m.message == msg.message,
+      );
+      if (optIndex >= 0) {
+        setState(() => _messages[optIndex] = msg);
+        replacedOptimistic = true;
+      }
+    }
+    if (!replacedOptimistic) {
+      setState(() => _messages = [..._messages, msg]);
+    }
+    _scrollToBottom();
+  }
+
+  Future<void> _showMessageActions(ChatMessageDto msg) async {
+    final canEdit = msg.messageType == 'text' && msg.message != '消息已撤回';
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (canEdit)
+              ListTile(
+                leading: const Icon(Icons.edit),
+                title: Text(context.tr('编辑')),
+                onTap: () => Navigator.pop(context, 'edit'),
+              ),
+            ListTile(
+              leading: const Icon(Icons.undo),
+              title: Text(context.tr('撤回')),
+              onTap: () => Navigator.pop(context, 'recall'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (action == 'edit') {
+      await _editMessage(msg);
+    } else if (action == 'recall') {
+      await _recallMessage(msg);
+    }
+  }
+
+  Future<void> _editMessage(ChatMessageDto msg) async {
+    final controller = TextEditingController(text: msg.message);
+    final newText = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.tr('编辑消息')),
+        content: TextField(controller: controller, maxLines: null),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.tr('取消')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: Text(context.tr('保存')),
+          ),
+        ],
+      ),
+    );
+    if (newText == null || newText.isEmpty || newText == msg.message) return;
+    try {
+      await ref
+          .read(chatRepositoryProvider)
+          .editMessage(msg.messageId, widget.isGroup, newText);
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, context.tr('修改失败'), detail: e.toString());
+      }
+    }
+  }
+
+  Future<void> _recallMessage(ChatMessageDto msg) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.tr('撤回')),
+        content: Text(context.tr('确认撤回这条消息？')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.tr('取消')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.tr('确定')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ref
+          .read(chatRepositoryProvider)
+          .recallMessage(msg.messageId, widget.isGroup);
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, context.tr('操作失败'), detail: e.toString());
+      }
+    }
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
@@ -237,16 +369,42 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   Widget build(BuildContext context) {
     ref.listen(eventStreamProvider, (prev, next) {
       next.whenData((event) {
-        if (event.kind != 'new_message') return;
+        if (event.kind == 'message_failed') {
+          final raw = event.messageJson ?? '';
+          final message = raw.contains('|') ? raw.split('|').skip(1).join('|') : raw;
+          AppToast.error(context, context.tr('发送失败'), detail: message);
+          return;
+        }
         if (event.peerId != widget.peerId || event.isGroup != widget.isGroup) {
           return;
         }
-        final msg = ref.read(chatRepositoryProvider).parseEventMessage(event);
-        if (msg == null || !mounted) return;
-        final exists = _messages.any((m) => m.messageId == msg.messageId);
-        if (!exists) {
-          setState(() => _messages = [..._messages, msg]);
-          _scrollToBottom();
+        if (event.kind == 'new_message' || event.kind == 'message_updated') {
+          final msg = ref.read(chatRepositoryProvider).parseEventMessage(event);
+          if (msg == null) return;
+          _appendOrUpdateMessage(msg);
+        } else if (event.kind == 'typing') {
+          final raw = event.messageJson;
+          if (raw == null) return;
+          try {
+            final data = jsonDecode(raw) as Map<String, dynamic>;
+            final userId = (data['user_id'] as num?)?.toInt() ?? 0;
+            if (userId == 0 || userId == _myUserId) return;
+            setState(() => _typingUsers.add(userId));
+            _typingTimers[userId]?.cancel();
+            _typingTimers[userId] = Timer(const Duration(seconds: 3), () {
+              if (mounted) {
+                setState(() => _typingUsers.remove(userId));
+              }
+            });
+          } catch (_) {}
+        } else if (event.kind == 'message_failed') {
+          final raw = event.messageJson ?? '';
+          final message = raw.contains('|') ? raw.split('|').skip(1).join('|') : raw;
+          AppToast.error(
+            context,
+            context.tr('发送失败'),
+            detail: message,
+          );
         }
       });
     });
@@ -294,7 +452,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                             itemBuilder: (context, index) {
                               final msg = _messages[index];
                               final isMine = msg.senderId == _myUserId;
-                              return MessageBubble(
+                              final bubble = MessageBubble(
                                 message: msg,
                                 isMine: isMine,
                                 avatarPath: isMine ? null : widget.avatarPath,
@@ -303,9 +461,25 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                                         '用户 ${msg.senderId}')
                                     : null,
                               );
+                              if (!isMine) return bubble;
+                              return GestureDetector(
+                                onLongPress: () => _showMessageActions(msg),
+                                child: bubble,
+                              );
                             },
                           ),
           ),
+          if (_typingUsers.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  '${_typingUsers.map((id) => widget.isGroup ? (_memberNames[id] ?? 'ID $id') : widget.peerName).join(', ')} ${context.tr('正在输入…')}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ),
           _buildInputBar(),
         ],
       ),
@@ -344,6 +518,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 ),
                 maxLines: null,
                 textInputAction: TextInputAction.send,
+                onChanged: (_) => _notifyTyping(),
                 onSubmitted: (_) => _sendMessage(),
               ),
             ),
@@ -366,6 +541,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   @override
   void dispose() {
+    final active = ref.read(activeChatProvider);
+    if (active?.peerId == widget.peerId && active?.isGroup == widget.isGroup) {
+      ref.read(activeChatProvider.notifier).state = null;
+    }
+    for (final timer in _typingTimers.values) {
+      timer.cancel();
+    }
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();

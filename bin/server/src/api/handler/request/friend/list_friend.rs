@@ -23,9 +23,10 @@ pub async fn handle_list_friend(
 ) -> impl IntoResponse {
     debug!("处理获取好友列表请求");
 
-    auth_with_session(&state, &cookies, move | req, uid | async move {
-                req.get_friends(uid).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_friends(uid).await
+    })
+    .await
 }
 
 /// 获取好友列表(带状态信息)
@@ -45,7 +46,8 @@ pub async fn handle_list_friend_with_status(
 ) -> impl IntoResponse {
     debug!("处理获取好友列表请求");
 
-    auth_with_session(&state, &cookies, move | req, uid | async move {
-                req.get_friends_with_status(uid).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_friends_with_status(uid).await
+    })
+    .await
 }

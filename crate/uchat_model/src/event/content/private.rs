@@ -1,7 +1,6 @@
-use std::net::{IpAddr};
-use serde::{Serialize, Deserialize};
-use crate::{model::UserId, GroupId};
-
+use crate::{GroupId, model::UserId};
+use serde::{Deserialize, Serialize};
+use std::net::IpAddr;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
 pub struct LoginInfo {

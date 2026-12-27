@@ -7,7 +7,19 @@ use axum_extra::extract::TypedHeader;
 use headers::Cookie;
 use uchat_model::manager::{DeleteMessageRequest, GetMessageRequest, GetRecentMessageRequest};
 
-pub async fn handle_get_recent_group_messages(
+/// 查看服务器近期群聊消息
+#[utoipa::path(
+    get,
+    path = "/manager/message/group/recent",
+    params(GetRecentMessageRequest),
+    responses(
+        (status = 200, description = "获取成功", body = uchat_model::ManagerResponse<Vec<uchat_model::PreviewGroupMessage>>),
+        (status = 401, description = "认证失败", body = uchat_model::ManagerResponse<uchat_model::Empty>),
+        (status = 403, description = "权限不足", body = uchat_model::ManagerResponse<uchat_model::Empty>)
+    ),
+    tag = "manager/message"
+)]
+pub async fn handle_manager_get_recent_group_messages(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
     Query(payload): Query<GetRecentMessageRequest>,
@@ -26,7 +38,19 @@ pub async fn handle_get_recent_group_messages(
     }
 }
 
-pub async fn handle_get_group_message(
+/// 获取单条群聊消息详情
+#[utoipa::path(
+    get,
+    path = "/manager/message/group",
+    params(GetMessageRequest),
+    responses(
+        (status = 200, description = "获取成功", body = uchat_model::ManagerResponse<uchat_model::FullGroupMessage>),
+        (status = 401, description = "认证失败", body = uchat_model::ManagerResponse<uchat_model::Empty>),
+        (status = 403, description = "权限不足", body = uchat_model::ManagerResponse<uchat_model::Empty>)
+    ),
+    tag = "manager/message"
+)]
+pub async fn handle_manager_get_group_message(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
     Query(payload): Query<GetMessageRequest>,
@@ -45,7 +69,19 @@ pub async fn handle_get_group_message(
     }
 }
 
-pub async fn handle_delete_group_message(
+/// 删除群聊消息
+#[utoipa::path(
+    delete,
+    path = "/manager/message/group",
+    params(DeleteMessageRequest),
+    responses(
+        (status = 200, description = "删除成功", body = uchat_model::ManagerResponse<u64>),
+        (status = 401, description = "认证失败", body = uchat_model::ManagerResponse<uchat_model::Empty>),
+        (status = 403, description = "权限不足", body = uchat_model::ManagerResponse<uchat_model::Empty>)
+    ),
+    tag = "manager/message"
+)]
+pub async fn handle_manager_delete_group_message(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
     Query(payload): Query<DeleteMessageRequest>,

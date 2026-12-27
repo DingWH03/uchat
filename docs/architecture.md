@@ -134,20 +134,20 @@ flowchart LR
 - `GET /manager`（兼容 `/manager/`）的 `handle_admin_dashboard` 为**只读概览**：必须管理员会话访问；不再接受 `clear_all` / `remove_user` 等写操作 query；页面不输出原始 `session_id`（仅显示会话序号、IP、创建时间）。HTML 渲染有单元测试确保不泄露 session_id 与操作表单（`ISSUE-002`）。
 - **独立管理服务 `bin/admin`（`uchat-admin`）**：axum 服务，默认监听 `127.0.0.1:25600`（`UCHAT_ADMIN_LISTEN`），上游 `http://127.0.0.1:25598`（`UCHAT_ADMIN_UPSTREAM`）。它内嵌 `admin/` 静态面板并通过 `/admin/`（及 `/admin/app.js`、`/admin/style.css`）提供；根路径 `/` 重定向到 `/admin/`；`/healthz` 返回健康文本。
 - **同源代理与安全**：`uchat-admin` 仅代理白名单路径 `/auth/login`、`/auth/logout`、`/auth/check_session`、`/manager` 与 `/manager/**`；对 POST/DELETE 等状态变更校验 `Origin`/`Referer` 与请求 `Host` 同源；所有响应附加 CSP、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy` 安全头；代理覆盖写 `X-Forwarded-For` 为连接对端地址，主服务仅在内部管理监听器中间件中信任该头（用于 session IP 与登录限速）。面板不直接连接 DB/Redis/S3。
-- 面板支持管理员登录、概览统计、在线用户/会话管理、用户列表/详情/角色调整/删除、好友关系查看/删除、近期私聊/群聊消息查看/详情/删除；说明见 [admin/README.md](../admin/README.md)，决策见 [ADR-0003](adr/0003-admin-panel-service.md)。
+- 面板支持管理员登录、概览统计、在线用户/会话管理、用户列表/详情/角色调整/删除、好友关系查看/删除、近期私聊/群聊消息查看/详情/删除；说明见 [admin/README.md](../admin/README.md)，决策见 [ADR-0003](adr/0003-admin-panel-service.md)。面板已迁移到 `material_ui`，并有基于真实 Chrome CDP 的自动化 E2E（`tools/admin_browser_e2e.mjs`）。
 - 管理服务提供 `/healthz`；管理操作记录审计日志；多级可信代理配置与真实浏览器自动化 E2E 仍待补（`ISSUE-002`）。
 
 ### 2.4 WebSocket 实时通道与协议
 
 按 [ADR-0002](adr/0002-websocket-protocol.md) 拍板结果，WebSocket 数据通道统一采用自定义二进制帧，REST 继续使用 JSON：
 
-- 帧头固定 11 字节（当前协议版本 `VERSION=2`；v2 在事件载荷中加入 `actor_user_id` 并新增媒体帧，旧 v1 帧会被明确拒绝）：
+- 帧头固定 11 字节（当前协议版本 `VERSION=3`；v3 增加消息 ACK、编辑/撤回、输入状态帧，v2 事件载荷加入 `actor_user_id` 并新增媒体帧，旧版本帧会被明确拒绝）：
 
   ```text
-  [ magic(2)="IM" | version(1)=2 | dir(1) | kind(1) | flags(2) | payload_len(4) | payload... ]
+  [ magic(2)="IM" | version(1)=3 | dir(1) | kind(1) | flags(2) | payload_len(4) | payload... ]
   ```
 
-- `ClientMessage`（C2S）、`ServerMessage`（S2C）实现 `FrameCodec`；`ServerMessage` 支持文本私聊/群聊、媒体私聊/群聊（携带 `message_type`）与事件；`PublicEvent` 在 `ServerMessage::Event` 内使用独立二进制内容编码，并带 `actor_user_id` 可选字段。
+- `ClientMessage`（C2S）、`ServerMessage`（S2C）实现 `FrameCodec`；`ServerMessage` 支持文本/媒体私聊群聊、事件、ACK、消息更新（编辑/撤回）、输入状态与错误回执；`PublicEvent` 在 `ServerMessage::Event` 内使用独立二进制内容编码，并带 `actor_user_id` 可选字段。
 - 编解码边界：`MAX_FRAME_PAYLOAD = 1 MiB`、`MAX_MESSAGE_BYTES = 16 KiB`、事件内容/字符串长度上限；拒绝截断帧、尾随字节、错误方向/kind、非法 UTF-8 与超限声明，长度校验发生在分配前。
 - 服务端 `ws/mod.rs` 只处理 `Message::Binary` 并调用 `ClientMessage::from_frame`；收到 `Message::Text` 时记录告警并关闭连接。服务端私聊/群聊消息与 `event_broadcast` 统一用 `ServerMessage::to_frame()` 生成 `Message::Binary` 广播。
 - 客户端 `ws/mod.rs` 通过 `connect_async` 支持 `ws://`/`wss://`（rustls native roots，10s 连接超时），发送/接收二进制帧；读/写循环由 watch 取消信号停止。`UchatClient` 监督任务负责连接状态事件、断线指数退避重连（约 0.75s~30s 带抖动）、401/403 认证失败识别，以及重连成功后按游标补偿同步；`logout/reset_client` 中止监督任务并关闭连接。
@@ -178,6 +178,9 @@ flowchart LR
 - `SyncService::open_conversation` 按本地最新 `(ts, id)` 循环拉取直到不足一页，再标记本地已读并调用 `POST /message/read` 上报服务端单调游标；本地历史分页通过 `before_ts + before_id` 使用 `(timestamp, message_id)` 稳定翻页（FRB `queryLocalMessages` 参数已同步更新）。
 - 服务端 PostgreSQL/MySQL 增量查询与新增媒体/已读/好友申请/群管理/管理查询均使用运行时 SQL；MySQL feature 已通过离线编译检查但真实数据库运行验证仍待环境（`ISSUE-010`）；本地 PostgreSQL 实测迁移、同毫秒分页、`after_id` 边界与 `limit=0` 裁剪通过。
 - 客户端事件通过 `tokio::sync::broadcast` 广播，FRB 侧 `register_event_listener` 转为 `ClientEventDto` 推给 Dart `StreamProvider`；遇到 `Lagged` 时触发 `sync_all` 补偿同步。`UchatClient` 网络操作不再跨全局锁；同步任务使用独立短锁序列化游标推进。
+- 消息可靠性：文本发送先写入 SQLite outbox，再经 WS 发送；服务端成功落库返回 `Ack`，客户端收到后移除 outbox 并广播 `MessageAck`；校验失败返回 `Error` 并广播 `MessageFailed`；断线/重连成功及启动连接后自动补发 outbox。发送失败不会无限重试，错误回执会清理对应队列项并提示。
+- 消息编辑/撤回通过 WS `EditMessage`/`RecallMessage`，服务端校验发送者身份后更新正文并向会话成员广播 `MessageUpdated`（撤回写入占位文案）；输入状态 `Typing` 仅在会话内临时广播，不落库。Flutter 聊天页支持长按自己的消息编辑/撤回、正在输入提示及消息更新实时刷新。
+- 推送通知：可选 `[push]` 配置启用外部 Webhook；文本/媒体消息落库后检测离线接收者并异步 POST 推送网关（支持 Bearer token、超时控制），失败仅记录日志不影响主链路；Flutter 前台收到非当前会话新消息时显示应用内通知。
 - 头像缓存下载限制 10s 超时、2 MiB 大小、Content-Type 与魔数校验，拒绝公网 API 下访问内网/回环 URL（允许同主机本地开发），缓存包含当前用户自己的头像。
 
 ### 2.6 事件与在线状态

@@ -1,22 +1,19 @@
 // api/request/user
-use super::utils::{
-    validate_password, validate_username, MAX_AVATAR_BYTES, MAX_PASSWORD_BYTES,
-};
 use super::Request;
+use super::utils::{MAX_AVATAR_BYTES, MAX_PASSWORD_BYTES, validate_password, validate_username};
 use crate::db::error::DBError;
 use crate::security::{
-    generate_session_token, hash_password_blocking, password_needs_rehash,
-    verify_password_blocking,
+    generate_session_token, hash_password_blocking, password_needs_rehash, verify_password_blocking,
 };
 use log::{error, info, warn};
 use std::net::IpAddr;
 use uchat_model::{
+    UpdateTimestamps, UserDetailedInfo,
     event::{
-        content::private::{LoginInfo, LoginStatus, ProfileInfo},
         ActorKind, Event, EventContent, EventKind,
+        content::private::{LoginInfo, LoginStatus, ProfileInfo},
     },
     request::{PatchUserRequest, RequestResponse, UpdateUserRequest},
-    UpdateTimestamps, UserDetailedInfo,
 };
 
 impl Request {
@@ -82,11 +79,7 @@ impl Request {
             }
         };
 
-        match verify_password_blocking(
-            old_password_hashed.to_string(),
-            password_hash.clone(),
-        )
-        .await
+        match verify_password_blocking(old_password_hashed.to_string(), password_hash.clone()).await
         {
             Ok(true) => {
                 let new_hashed_password =
@@ -146,13 +139,14 @@ impl Request {
             }
         };
 
-        let valid = match verify_password_blocking(password.to_string(), password_hash.clone()).await {
-            Ok(valid) => valid,
-            Err(e) => {
-                error!("密码校验失败: {}", e);
-                return RequestResponse::err("服务器内部错误");
-            }
-        };
+        let valid =
+            match verify_password_blocking(password.to_string(), password_hash.clone()).await {
+                Ok(valid) => valid,
+                Err(e) => {
+                    error!("密码校验失败: {}", e);
+                    return RequestResponse::err("服务器内部错误");
+                }
+            };
         if !valid {
             self.login_limiter.record_failure(ip);
             warn!("登录失败: userid={} ip={} 原因=凭据无效", id, ip);
@@ -331,10 +325,10 @@ impl Request {
         id: u32,
         update: PatchUserRequest,
     ) -> RequestResponse<()> {
-        if let Some(username) = update.username.as_deref() {
-            if let Err(message) = validate_username(username) {
-                return RequestResponse::bad_request(message);
-            }
+        if let Some(username) = update.username.as_deref()
+            && let Err(message) = validate_username(username)
+        {
+            return RequestResponse::bad_request(message);
         }
         let has_update = update.username.is_some();
         let update = PatchUserRequest {

@@ -236,6 +236,25 @@ pub async fn get_local_avatar_path(user_id: u32) -> anyhow::Result<Option<String
     client.get_local_avatar_path(user_id).await
 }
 
+pub async fn send_typing(peer_id: u32, is_group: bool) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.send_typing(peer_id, is_group).await
+}
+
+pub async fn edit_message(
+    message_id: u64,
+    is_group: bool,
+    message: String,
+) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.edit_message(message_id, is_group, &message).await
+}
+
+pub async fn recall_message(message_id: u64, is_group: bool) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.recall_message(message_id, is_group).await
+}
+
 #[derive(Clone, Debug)]
 pub struct ClientStateDto {
     pub logged_in: bool,
@@ -443,6 +462,51 @@ fn event_to_dto(event: ClientEvent) -> ClientEventDto {
             peer_id: Some(peer_id),
             is_group: Some(is_group),
             message_json: None,
+        },
+        ClientEvent::MessageAck {
+            client_id,
+            message_id,
+            timestamp,
+            peer_id,
+            is_group,
+        } => ClientEventDto {
+            kind: "message_ack".to_string(),
+            peer_id: Some(peer_id),
+            is_group: Some(is_group),
+            message_json: Some(
+                serde_json::json!({
+                    "client_id": client_id,
+                    "message_id": message_id,
+                    "timestamp": timestamp,
+                })
+                .to_string(),
+            ),
+        },
+        ClientEvent::MessageFailed { client_id, error } => ClientEventDto {
+            kind: "message_failed".to_string(),
+            peer_id: None,
+            is_group: None,
+            message_json: Some(format!("{}|{}", client_id, error)),
+        },
+        ClientEvent::MessageUpdated {
+            peer_id,
+            is_group,
+            message,
+        } => ClientEventDto {
+            kind: "message_updated".to_string(),
+            peer_id: Some(peer_id),
+            is_group: Some(is_group),
+            message_json: serde_json::to_string(&message).ok(),
+        },
+        ClientEvent::Typing {
+            peer_id,
+            is_group,
+            user_id,
+        } => ClientEventDto {
+            kind: "typing".to_string(),
+            peer_id: Some(peer_id),
+            is_group: Some(is_group),
+            message_json: Some(serde_json::json!({ "user_id": user_id }).to_string()),
         },
     }
 }

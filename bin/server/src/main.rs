@@ -3,7 +3,7 @@ mod cache;
 mod config;
 mod db;
 mod event_bus;
-mod error;
+mod push;
 #[cfg(feature = "redis-support")]
 mod redis;
 mod security;
@@ -19,6 +19,18 @@ use std::net::SocketAddr;
 
 #[tokio::main]
 async fn main() {
+    if std::env::args().any(|arg| arg == "--print-openapi") {
+        match serde_json::to_string_pretty(&api::doc::openapi()) {
+            Ok(json) => {
+                println!("{json}");
+                return;
+            }
+            Err(e) => {
+                eprintln!("生成 OpenAPI 失败: {e}");
+                std::process::exit(1);
+            }
+        }
+    }
     // 初始化日志
     env_logger::init();
     // 读取环境变量

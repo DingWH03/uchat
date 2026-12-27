@@ -12,8 +12,8 @@ use uchat_model::{
     request::{LoginRequest, RequestResponse},
 };
 
-use crate::server::AppState;
 use super::cookie::{session_cookie_header, to_header_value};
+use crate::server::AppState;
 
 /// 登陆处理函数
 #[utoipa::path(
@@ -32,7 +32,11 @@ pub async fn handle_login(
     Extension(state): Extension<AppState>,
     Json(payload): Json<LoginRequest>,
 ) -> impl IntoResponse {
-    debug!("处理登录请求: userid={} 来自 IP: {}", payload.userid, addr.ip());
+    debug!(
+        "处理登录请求: userid={} 来自 IP: {}",
+        payload.userid,
+        addr.ip()
+    );
 
     let request = state.request.clone();
     let resp = request
@@ -40,26 +44,21 @@ pub async fn handle_login(
         .await;
 
     // 后续鉴权都依赖 Cookie `session_id`；登录成功时必须写入 Set-Cookie
-    if resp.status {
-        if let Some(session_id) = resp.data.as_ref() {
-            let cfg = crate::config::get_config();
-            let cookie = session_cookie_header(
-                session_id,
-                cfg.server.session_expire_secs,
-                cfg.server.cookie_secure,
-            );
-            match to_header_value(&cookie) {
-                Some(value) => {
-                    return (
-                        StatusCode::OK,
-                        [(header::SET_COOKIE, value)],
-                        Json(resp),
-                    )
-                        .into_response();
-                }
-                None => {
-                    log::error!("构造 session Cookie 失败");
-                }
+    if resp.status
+        && let Some(session_id) = resp.data.as_ref()
+    {
+        let cfg = crate::config::get_config();
+        let cookie = session_cookie_header(
+            session_id,
+            cfg.server.session_expire_secs,
+            cfg.server.cookie_secure,
+        );
+        match to_header_value(&cookie) {
+            Some(value) => {
+                return (StatusCode::OK, [(header::SET_COOKIE, value)], Json(resp)).into_response();
+            }
+            None => {
+                log::error!("构造 session Cookie 失败");
             }
         }
     }

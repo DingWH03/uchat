@@ -40,30 +40,6 @@ impl FriendDB for PgSqlDB {
             .collect())
     }
 
-    /// 添加好友，user_id是发送者的id，friend_id是接收者的id
-    async fn add_friend(&self, user_id: u32, friend_id: u32) -> Result<(), DBError> {
-        let mut tx = self.pool.begin().await?;
-
-        sqlx::query!(
-            "INSERT INTO friendships (user_id, friend_id) VALUES ($1, $2)",
-            user_id as i32,
-            friend_id as i32
-        )
-        .execute(&mut *tx)
-        .await?;
-
-        sqlx::query!(
-            "INSERT INTO friendships (user_id, friend_id) VALUES ($1, $2)",
-            friend_id as i32,
-            user_id as i32
-        )
-        .execute(&mut *tx)
-        .await?;
-
-        tx.commit().await?;
-        Ok(())
-    }
-
     /// 删除好友
     async fn delete_friendship(&self, user_id: u32, friend_id: u32) -> Result<(), DBError> {
         let mut tx = self.pool.begin().await?;
@@ -98,7 +74,11 @@ impl FriendDB for PgSqlDB {
         .await?;
         Ok(count > 0)
     }
-    async fn has_friend_request(&self, from_user_id: u32, to_user_id: u32) -> Result<bool, DBError> {
+    async fn has_friend_request(
+        &self,
+        from_user_id: u32,
+        to_user_id: u32,
+    ) -> Result<bool, DBError> {
         let exists: Option<i32> = sqlx::query_scalar(
             "SELECT 1 FROM friend_requests WHERE from_user_id = $1 AND to_user_id = $2",
         )
@@ -108,7 +88,11 @@ impl FriendDB for PgSqlDB {
         .await?;
         Ok(exists.is_some())
     }
-    async fn create_friend_request(&self, from_user_id: u32, to_user_id: u32) -> Result<(), DBError> {
+    async fn create_friend_request(
+        &self,
+        from_user_id: u32,
+        to_user_id: u32,
+    ) -> Result<(), DBError> {
         sqlx::query(
             "INSERT INTO friend_requests (from_user_id, to_user_id) VALUES ($1, $2)
              ON CONFLICT (from_user_id, to_user_id) DO NOTHING",
@@ -119,7 +103,10 @@ impl FriendDB for PgSqlDB {
         .await?;
         Ok(())
     }
-    async fn get_friend_requests(&self, user_id: u32) -> Result<Vec<uchat_model::FriendRequestInfo>, DBError> {
+    async fn get_friend_requests(
+        &self,
+        user_id: u32,
+    ) -> Result<Vec<uchat_model::FriendRequestInfo>, DBError> {
         let rows = sqlx::query(
             "SELECT fr.from_user_id, u.username, COALESCE(u.avatar_url, '') AS avatar_url
              FROM friend_requests fr

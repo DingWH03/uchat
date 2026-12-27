@@ -13,10 +13,10 @@ use async_trait::async_trait;
 use crate::db::error::DBError;
 
 use uchat_model::{
-    ConversationReadCursor, FriendRequestInfo, FullGroupMessage, FullPrivateMessage, GroupDetailedInfo,
-    GroupMemberInfo, GroupSimpleInfo, IdMessagePair, ManagerUserSimpleInfo, MessageType,
-    PreviewPrivateMessage, RoleType, SessionMessage, UpdateTimestamps, UserDetailedInfo,
-    UserSimpleInfo,
+    ConversationReadCursor, FriendRequestInfo, FullGroupMessage, FullPrivateMessage,
+    GroupDetailedInfo, GroupMemberInfo, GroupSimpleInfo, IdMessagePair, ManagerUserSimpleInfo,
+    MessageMeta, MessageType, PreviewPrivateMessage, RoleType, SessionMessage, UpdateTimestamps,
+    UserDetailedInfo, UserSimpleInfo,
     request::{PatchUserRequest, UpdateUserRequest},
 };
 
@@ -71,17 +71,19 @@ pub trait FriendDB: Send + Sync {
     /// 根据user_id🔍好友列表，一般是自己查找自己的好友列表
     async fn get_friends(&self, user_id: u32) -> Result<Vec<UserSimpleInfo>, DBError>;
 
-    /// 添加好友，user_id是发送者的id，friend_id是接收者的id
-    /// 直接双向成为好友，暂不支持请求与同意机制
-    async fn add_friend(&self, user_id: u32, friend_id: u32) -> Result<(), DBError>;
     /// 删除好友
     async fn delete_friendship(&self, user_id: u32, friend_id: u32) -> Result<(), DBError>;
     /// 是否已经是好友
     async fn are_friends(&self, user_id: u32, friend_id: u32) -> Result<bool, DBError>;
     /// 是否存在待处理好友申请（from -> to）
-    async fn has_friend_request(&self, from_user_id: u32, to_user_id: u32) -> Result<bool, DBError>;
+    async fn has_friend_request(&self, from_user_id: u32, to_user_id: u32)
+    -> Result<bool, DBError>;
     /// 创建好友申请；若存在反向申请由业务层决定直接接受
-    async fn create_friend_request(&self, from_user_id: u32, to_user_id: u32) -> Result<(), DBError>;
+    async fn create_friend_request(
+        &self,
+        from_user_id: u32,
+        to_user_id: u32,
+    ) -> Result<(), DBError>;
     /// 查询收到的好友申请
     async fn get_friend_requests(&self, user_id: u32) -> Result<Vec<FriendRequestInfo>, DBError>;
     /// 同意好友申请（to_user_id 同意 from_user_id）
@@ -110,15 +112,27 @@ pub trait GroupDB: Send + Sync {
     /// 退出群聊
     async fn leave_group(&self, user_id: u32, group_id: u32) -> Result<(), DBError>;
     /// 查询群成员角色 (owner/admin/member)
-    async fn get_group_member_role(&self, group_id: u32, user_id: u32) -> Result<Option<String>, DBError>;
+    async fn get_group_member_role(
+        &self,
+        group_id: u32,
+        user_id: u32,
+    ) -> Result<Option<String>, DBError>;
     /// 群成员及角色列表
-    async fn get_group_members_with_roles(&self, group_id: u32) -> Result<Vec<GroupMemberInfo>, DBError>;
+    async fn get_group_members_with_roles(
+        &self,
+        group_id: u32,
+    ) -> Result<Vec<GroupMemberInfo>, DBError>;
     /// 修改群名称
     async fn update_group_name(&self, group_id: u32, title: &str) -> Result<(), DBError>;
     /// 移除群成员
     async fn remove_group_member(&self, group_id: u32, user_id: u32) -> Result<(), DBError>;
     /// 设置群成员角色
-    async fn set_group_member_role(&self, group_id: u32, user_id: u32, role: &str) -> Result<(), DBError>;
+    async fn set_group_member_role(
+        &self,
+        group_id: u32,
+        user_id: u32,
+        role: &str,
+    ) -> Result<(), DBError>;
 }
 
 #[async_trait]
@@ -233,6 +247,19 @@ pub trait MessageDB: Send + Sync {
         peer_id: u32,
         is_group: bool,
     ) -> Result<Option<ConversationReadCursor>, DBError>;
+    /// 获取消息元信息（用于编辑/撤回鉴权与广播路由）
+    async fn get_message_meta(
+        &self,
+        message_id: u64,
+        is_group: bool,
+    ) -> Result<Option<MessageMeta>, DBError>;
+    /// 更新消息正文（编辑/撤回），返回受影响行数
+    async fn update_message_content(
+        &self,
+        message_id: u64,
+        is_group: bool,
+        content: &str,
+    ) -> Result<u64, DBError>;
 }
 
 #[async_trait]

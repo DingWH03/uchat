@@ -131,7 +131,7 @@ impl UserDB for PgSqlDB {
 
         if let Some(username) = patch.username {
             sets.push(format!("username = ${}", param_index));
-            args.add(username);
+            let _ = args.add(username);
             param_index += 1;
         }
 
@@ -141,7 +141,7 @@ impl UserDB for PgSqlDB {
 
         sql.push_str(&sets.join(", "));
         sql.push_str(&format!(" WHERE id = ${}", param_index));
-        args.add(id as i32);
+        let _ = args.add(id as i32);
 
         sqlx::query_with(&sql, args).execute(&self.pool).await?;
 

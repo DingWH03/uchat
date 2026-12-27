@@ -7,9 +7,10 @@ pub mod sync;
 pub mod ws;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use tokio::sync::{broadcast, watch, Mutex};
+use tokio::sync::{Mutex, broadcast, watch};
 use tokio::task::JoinHandle;
 
 use api::ApiClient;
@@ -20,6 +21,41 @@ use storage::Storage;
 use sync::SyncService;
 use uchat_model::SessionMessage;
 use ws::WsClient;
+
+static CLIENT_ID_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn generate_client_id() -> u64 {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    let seq = CLIENT_ID_COUNTER.fetch_add(1, Ordering::Relaxed) & 0x3ff;
+    ((now & 0x001f_ffff_ffff) << 10) | seq
+}
+
+async fn flush_outbox_with_ws(storage: &Storage, ws: &WsClient) {
+    let pending = match storage.list_outbox().await {
+        Ok(list) => list,
+        Err(e) => {
+            log::warn!("list outbox failed: {}", e);
+            return;
+        }
+    };
+    for msg in pending {
+        let result = if msg.is_group {
+            ws.send_group_message(msg.client_id, msg.peer_id, &msg.content)
+                .await
+        } else {
+            ws.send_private_message(msg.client_id, msg.peer_id, &msg.content)
+                .await
+        };
+        if let Err(e) = result {
+            log::warn!("flush outbox {} failed: {}", msg.client_id, e);
+            let _ = storage.increment_outbox_attempts(msg.client_id).await;
+            break;
+        }
+    }
+}
 
 struct SupervisorHandle {
     cancel: watch::Sender<bool>,
@@ -132,10 +168,10 @@ impl UchatClient {
     pub async fn upload_avatar(&self, file_name: &str, data: Vec<u8>) -> anyhow::Result<String> {
         let url = self.api.upload_avatar(file_name, data.clone()).await?;
         let info = self.api.get_me().await?;
-        if let Some((ext, _)) = avatar::detect_image_type(&data) {
-            if let Err(e) = self.storage.save_avatar(info.user_id, &data, ext).await {
-                log::warn!("cache uploaded avatar failed: {}", e);
-            }
+        if let Some((ext, _)) = avatar::detect_image_type(&data)
+            && let Err(e) = self.storage.save_avatar(info.user_id, &data, ext).await
+        {
+            log::warn!("cache uploaded avatar failed: {}", e);
         }
         {
             let mut state = self.state.lock().await;
@@ -166,7 +202,9 @@ impl UchatClient {
         Ok(msg)
     }
 
-    pub async fn list_friend_requests(&self) -> anyhow::Result<Vec<uchat_model::FriendRequestInfo>> {
+    pub async fn list_friend_requests(
+        &self,
+    ) -> anyhow::Result<Vec<uchat_model::FriendRequestInfo>> {
         self.api.list_friend_requests().await
     }
 
@@ -200,7 +238,12 @@ impl UchatClient {
         self.api.remove_group_member(group_id, user_id).await
     }
 
-    pub async fn set_group_role(&self, group_id: u32, user_id: u32, role: &str) -> anyhow::Result<()> {
+    pub async fn set_group_role(
+        &self,
+        group_id: u32,
+        user_id: u32,
+        role: &str,
+    ) -> anyhow::Result<()> {
         self.api.set_group_role(group_id, user_id, role).await
     }
 
@@ -249,15 +292,7 @@ impl UchatClient {
 
         let task = tokio::spawn(async move {
             run_ws_supervisor(
-                api,
-                ws_url,
-                session_id,
-                state,
-                storage,
-                events,
-                ws_slot,
-                sync_lock,
-                cancel_rx,
+                api, ws_url, session_id, state, storage, events, ws_slot, sync_lock, cancel_rx,
                 init_tx,
             )
             .await;
@@ -270,6 +305,7 @@ impl UchatClient {
         match init_rx.await {
             Ok(Ok(())) => {
                 self.sync_all().await?;
+                self.flush_outbox().await?;
                 Ok(())
             }
             Ok(Err(e)) => {
@@ -293,14 +329,8 @@ impl UchatClient {
         peer_id: u32,
         is_group: bool,
     ) -> anyhow::Result<Vec<SessionMessage>> {
-        SyncService::open_conversation(
-            &self.api,
-            &self.storage,
-            peer_id,
-            is_group,
-            &self.events,
-        )
-        .await
+        SyncService::open_conversation(&self.api, &self.storage, peer_id, is_group, &self.events)
+            .await
     }
 
     pub async fn get_conversations(&self) -> anyhow::Result<Vec<Conversation>> {
@@ -311,16 +341,56 @@ impl UchatClient {
         self.storage.get_avatar_local_path(user_id).await
     }
 
+    /// 消息先写入本地 outbox 再尝试发送：断线/失败时自动排队，重连后补发，收到 ACK 后移除。
     pub async fn send_message(&self, receiver: u32, message: &str) -> anyhow::Result<()> {
-        let ws = self.ws.lock().await.clone();
-        let ws = ws.ok_or_else(|| anyhow::anyhow!("websocket not connected"))?;
-        ws.send_private_message(receiver, message).await
+        let client_id = generate_client_id();
+        let now = chrono::Utc::now().timestamp_millis();
+        self.storage
+            .enqueue_outbox(client_id, receiver, false, message, now)
+            .await?;
+        self.flush_outbox().await
     }
 
     pub async fn send_group_message(&self, group_id: u32, message: &str) -> anyhow::Result<()> {
+        let client_id = generate_client_id();
+        let now = chrono::Utc::now().timestamp_millis();
+        self.storage
+            .enqueue_outbox(client_id, group_id, true, message, now)
+            .await?;
+        self.flush_outbox().await
+    }
+
+    pub async fn flush_outbox(&self) -> anyhow::Result<()> {
+        let ws = self.ws.lock().await.clone();
+        if let Some(ws) = ws {
+            flush_outbox_with_ws(&self.storage, &ws).await;
+        }
+        Ok(())
+    }
+
+    pub async fn edit_message(
+        &self,
+        message_id: u64,
+        is_group: bool,
+        message: &str,
+    ) -> anyhow::Result<()> {
         let ws = self.ws.lock().await.clone();
         let ws = ws.ok_or_else(|| anyhow::anyhow!("websocket not connected"))?;
-        ws.send_group_message(group_id, message).await
+        ws.send_edit_message(message_id, is_group, message).await
+    }
+
+    pub async fn recall_message(&self, message_id: u64, is_group: bool) -> anyhow::Result<()> {
+        let ws = self.ws.lock().await.clone();
+        let ws = ws.ok_or_else(|| anyhow::anyhow!("websocket not connected"))?;
+        ws.send_recall_message(message_id, is_group).await
+    }
+
+    pub async fn send_typing(&self, peer_id: u32, is_group: bool) -> anyhow::Result<()> {
+        let ws = self.ws.lock().await.clone();
+        if let Some(ws) = ws {
+            let _ = ws.send_typing(peer_id, is_group).await;
+        }
+        Ok(())
     }
 
     pub async fn refresh_contacts(&self) -> anyhow::Result<()> {
@@ -452,11 +522,12 @@ async fn run_ws_supervisor(
                 if let Some(tx) = initial.take() {
                     let _ = tx.send(Ok(()));
                 } else {
-                    // 断线重连成功后按游标补偿同步。
+                    // 断线重连成功后按游标补偿同步并补发离线队列。
                     let _guard = sync_lock.lock().await;
                     if let Err(e) = SyncService::sync_all(&api, &storage, &state, &events).await {
                         log::warn!("ws reconnect sync failed: {}", e);
                     }
+                    flush_outbox_with_ws(&storage, &client).await;
                 }
 
                 tokio::select! {

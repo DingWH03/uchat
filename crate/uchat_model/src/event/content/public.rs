@@ -1,12 +1,19 @@
-use std::net::{IpAddr, Ipv6Addr};
-use serde::{Serialize, Deserialize};
 use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
+use serde::{Deserialize, Serialize};
 use std::io::{Cursor, Read};
+use std::net::{IpAddr, Ipv6Addr};
 
 use crate::{
-    event::{content::{private::{LoginStatus, ProfileInfo}, EventContent}, ActorKind, Event},
+    EventId,
+    event::{
+        ActorKind, Event,
+        content::{
+            EventContent,
+            private::{LoginStatus, ProfileInfo},
+        },
+    },
     frame::{FrameError, ensure_consumed, ensure_remaining},
-    model::{GroupId, Timestamp, UserId}, EventId
+    model::{GroupId, Timestamp, UserId},
 };
 
 /// 公共事件内容区最大长度。
@@ -16,7 +23,10 @@ const MAX_EVENT_STRING_BYTES: usize = 128;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub enum PublicLoginStatus { Success, Failed }
+pub enum PublicLoginStatus {
+    Success,
+    Failed,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
 #[serde(tag = "type", content = "data", rename_all = "snake_case")]
@@ -63,15 +73,16 @@ impl PublicEvent {
     #[inline]
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(64);
-        out.write_u64::<BigEndian>(self.event_id as u64).unwrap();
-        out.write_i64::<BigEndian>(self.timestamp as i64).unwrap();
+        out.write_u64::<BigEndian>(self.event_id).unwrap();
+        out.write_i64::<BigEndian>(self.timestamp).unwrap();
         out.write_u8(actor_kind_to_u8(&self.actor)).unwrap();
         write_opt_u32(&mut out, self.actor_user_id);
 
         let mut content_buf = Vec::with_capacity(32);
         encode_public_event_content(&mut content_buf, &self.event_name);
 
-        out.write_u32::<BigEndian>(content_buf.len() as u32).unwrap();
+        out.write_u32::<BigEndian>(content_buf.len() as u32)
+            .unwrap();
         out.extend_from_slice(&content_buf);
         out
     }
@@ -121,12 +132,10 @@ impl From<&Event> for PublicEvent {
             }
             // LoginFailed 事件对 public 不可见
             Some(EventContent::LoginFailed(_)) => PublicEventContent::NoContent,
-            Some(EventContent::LoginOut) => {
-                PublicEventContent::LoginOut
-            }
-            Some(EventContent::UpdateProfile(info)) => {
-                PublicEventContent::UpdateProfile { profile_info: info.clone() }
-            }
+            Some(EventContent::LoginOut) => PublicEventContent::LoginOut,
+            Some(EventContent::UpdateProfile(info)) => PublicEventContent::UpdateProfile {
+                profile_info: info.clone(),
+            },
             None => panic!("No content found for event"),
         };
 
@@ -181,30 +190,52 @@ fn read_string(c: &mut Cursor<&[u8]>) -> Result<String, FrameError> {
 #[inline]
 fn write_opt_u32(out: &mut Vec<u8>, v: Option<u32>) {
     match v {
-        Some(x) => { out.write_u8(1).unwrap(); out.write_u32::<BigEndian>(x).unwrap(); }
-        None => { out.write_u8(0).unwrap(); }
+        Some(x) => {
+            out.write_u8(1).unwrap();
+            out.write_u32::<BigEndian>(x).unwrap();
+        }
+        None => {
+            out.write_u8(0).unwrap();
+        }
     }
 }
 #[inline]
 fn read_opt_u32(c: &mut Cursor<&[u8]>) -> Result<Option<u32>, FrameError> {
     let tag = c.read_u8()?;
-    Ok(if tag == 1 { Some(c.read_u32::<BigEndian>()?) } else { None })
+    Ok(if tag == 1 {
+        Some(c.read_u32::<BigEndian>()?)
+    } else {
+        None
+    })
 }
 
 #[inline]
 fn actor_kind_to_u8(a: &ActorKind) -> u8 {
-    match a { ActorKind::System => 0, ActorKind::User => 1, ActorKind::Group => 2 }
+    match a {
+        ActorKind::System => 0,
+        ActorKind::User => 1,
+        ActorKind::Group => 2,
+    }
 }
 #[inline]
 fn actor_kind_from_u8(x: u8) -> Result<ActorKind, FrameError> {
-    match x { 0 => Ok(ActorKind::System), 1 => Ok(ActorKind::User), 2 => Ok(ActorKind::Group), _ => Err(FrameError::InvalidKind(x)) }
+    match x {
+        0 => Ok(ActorKind::System),
+        1 => Ok(ActorKind::User),
+        2 => Ok(ActorKind::Group),
+        _ => Err(FrameError::InvalidKind(x)),
+    }
 }
 
 fn encode_public_event_content(out: &mut Vec<u8>, ev: &PublicEventContent) {
     match ev {
         PublicEventContent::LoginIn { status, ip_prefix } => {
             out.write_u8(0).unwrap();
-            out.write_u8(match status { PublicLoginStatus::Success => 0, PublicLoginStatus::Failed => 1 }).unwrap();
+            out.write_u8(match status {
+                PublicLoginStatus::Success => 0,
+                PublicLoginStatus::Failed => 1,
+            })
+            .unwrap();
             write_string(out, ip_prefix);
         }
         PublicEventContent::LoginOut => {
@@ -213,8 +244,8 @@ fn encode_public_event_content(out: &mut Vec<u8>, ev: &PublicEventContent) {
         PublicEventContent::UpdateProfile { profile_info } => {
             out.write_u8(2).unwrap();
             // 假定 UserId/GroupId 底层为 u32；若是别的整数类型请替换
-            write_opt_u32(out, profile_info.user_id.map(|v| v as u32));
-            write_opt_u32(out, profile_info.group_id.map(|v| v as u32));
+            write_opt_u32(out, profile_info.user_id);
+            write_opt_u32(out, profile_info.group_id);
         }
         PublicEventContent::NoContent => {
             out.write_u8(3).unwrap();
@@ -238,7 +269,9 @@ fn decode_public_event_content(mut c: Cursor<&[u8]>) -> Result<PublicEventConten
         2 => {
             let user_id = read_opt_u32(&mut c)?.map(|v| v as UserId);
             let group_id = read_opt_u32(&mut c)?.map(|v| v as GroupId);
-            PublicEventContent::UpdateProfile { profile_info: ProfileInfo { user_id, group_id } }
+            PublicEventContent::UpdateProfile {
+                profile_info: ProfileInfo { user_id, group_id },
+            }
         }
         3 => PublicEventContent::NoContent,
         x => return Err(FrameError::InvalidKind(x)),

@@ -1,4 +1,7 @@
-use std::{env, fs, path::{Path, PathBuf}};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
 use toml::Value;
 
 // 只取主/次/补丁三段；忽略 -pre/+build
@@ -15,7 +18,12 @@ fn parse_semver_three_parts(s: &str) -> (u32, u32, u32) {
 fn make_version_code(version: &str) -> u32 {
     let (maj, min, pat) = parse_semver_three_parts(version);
     for (name, v) in [("major", maj), ("minor", min), ("patch", pat)] {
-        assert!(v <= 255, "version {}={} exceeds 255; adjust packing scheme", name, v);
+        assert!(
+            v <= 255,
+            "version {}={} exceeds 255; adjust packing scheme",
+            name,
+            v
+        );
     }
     (maj << 24) | (min << 16) | (pat << 8)
 }

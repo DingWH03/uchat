@@ -1,10 +1,10 @@
-use uchat_model::event::content::public::{
-    PublicEvent, PublicEventContent, PublicLoginStatus,
-};
-use uchat_model::event::content::private::ProfileInfo;
 use uchat_model::event::ActorKind;
-use uchat_model::frame::{decode_raw, encode_raw, Direction, FrameCodec, FrameError, MAX_FRAME_PAYLOAD};
-use uchat_model::message::{ClientMessage, ServerMessage, MAX_MESSAGE_BYTES};
+use uchat_model::event::content::private::ProfileInfo;
+use uchat_model::event::content::public::{PublicEvent, PublicEventContent, PublicLoginStatus};
+use uchat_model::frame::{
+    Direction, FrameCodec, FrameError, MAX_FRAME_PAYLOAD, decode_raw, encode_raw,
+};
+use uchat_model::message::{ClientMessage, MAX_MESSAGE_BYTES, ServerMessage};
 
 #[test]
 fn frame_roundtrip_and_boundaries() {
@@ -18,8 +18,14 @@ fn frame_roundtrip_and_boundaries() {
     // 尾随字节与截断都必须被拒绝。
     let mut trailing = encoded.clone();
     trailing.push(0xff);
-    assert!(matches!(decode_raw(&trailing), Err(FrameError::TrailingBytes(1))));
-    assert!(matches!(decode_raw(&encoded[..encoded.len() - 1]), Err(FrameError::Truncated)));
+    assert!(matches!(
+        decode_raw(&trailing),
+        Err(FrameError::TrailingBytes(1))
+    ));
+    assert!(matches!(
+        decode_raw(&encoded[..encoded.len() - 1]),
+        Err(FrameError::Truncated)
+    ));
 
     // 超过帧负载上限的编码/解码应被拒绝，且不应根据声明长度分配内存。
     let oversized = vec![0u8; MAX_FRAME_PAYLOAD + 1];
@@ -42,7 +48,10 @@ fn frame_roundtrip_and_boundaries() {
     // 错误方向与魔数。
     let mut bad_magic = encoded.clone();
     bad_magic[0] = b'X';
-    assert!(matches!(decode_raw(&bad_magic), Err(FrameError::InvalidMagic(_))));
+    assert!(matches!(
+        decode_raw(&bad_magic),
+        Err(FrameError::InvalidMagic(_))
+    ));
     let mut bad_version = encoded.clone();
     bad_version[2] = uchat_model::frame::VERSION.wrapping_add(1);
     assert!(matches!(
@@ -59,12 +68,18 @@ fn frame_roundtrip_and_boundaries() {
 #[test]
 fn client_message_roundtrip_and_limits() {
     let private = ClientMessage::SendMessage {
+        client_id: 1001,
         receiver: 42,
         message: "hello 世界".to_string(),
     };
     let frame = private.to_frame().unwrap();
     match ClientMessage::from_frame(&frame).unwrap() {
-        ClientMessage::SendMessage { receiver, message } => {
+        ClientMessage::SendMessage {
+            client_id,
+            receiver,
+            message,
+        } => {
+            assert_eq!(client_id, 1001);
             assert_eq!(receiver, 42);
             assert_eq!(message, "hello 世界");
         }
@@ -72,20 +87,67 @@ fn client_message_roundtrip_and_limits() {
     }
 
     let group = ClientMessage::SendGroupMessage {
+        client_id: 1002,
         group_id: 9,
         message: "group".to_string(),
     };
     let frame = group.to_frame().unwrap();
     match ClientMessage::from_frame(&frame).unwrap() {
-        ClientMessage::SendGroupMessage { group_id, message } => {
+        ClientMessage::SendGroupMessage {
+            client_id,
+            group_id,
+            message,
+        } => {
+            assert_eq!(client_id, 1002);
             assert_eq!(group_id, 9);
             assert_eq!(message, "group");
         }
         other => panic!("unexpected message: {other:?}"),
     }
 
+    let edit = ClientMessage::EditMessage {
+        message_id: 77,
+        is_group: true,
+        message: "edited".to_string(),
+    };
+    match ClientMessage::from_frame(&edit.to_frame().unwrap()).unwrap() {
+        ClientMessage::EditMessage {
+            message_id,
+            is_group,
+            message,
+        } => {
+            assert_eq!(message_id, 77);
+            assert!(is_group);
+            assert_eq!(message, "edited");
+        }
+        other => panic!("unexpected edit message: {other:?}"),
+    }
+    let recall = ClientMessage::RecallMessage {
+        message_id: 88,
+        is_group: false,
+    };
+    assert!(matches!(
+        ClientMessage::from_frame(&recall.to_frame().unwrap()).unwrap(),
+        ClientMessage::RecallMessage {
+            message_id: 88,
+            is_group: false
+        }
+    ));
+    let typing = ClientMessage::Typing {
+        peer_id: 9,
+        is_group: true,
+    };
+    assert!(matches!(
+        ClientMessage::from_frame(&typing.to_frame().unwrap()).unwrap(),
+        ClientMessage::Typing {
+            peer_id: 9,
+            is_group: true
+        }
+    ));
+
     // 声明长度超过上限时在分配前拒绝。
     let mut payload = Vec::new();
+    payload.extend_from_slice(&1u64.to_be_bytes()); // client_id
     payload.extend_from_slice(&1u32.to_be_bytes()); // receiver
     payload.extend_from_slice(&((MAX_MESSAGE_BYTES + 1) as u32).to_be_bytes());
     let oversized_claim = encode_raw(Direction::C2S, 0, &payload, 0).unwrap();
@@ -139,13 +201,16 @@ fn server_message_roundtrip_and_limits() {
     };
     let frame = group.to_frame().unwrap();
     match ServerMessage::from_frame(&frame).unwrap() {
-        ServerMessage::SendGroupMessage { message_id, group_id, .. } => {
+        ServerMessage::SendGroupMessage {
+            message_id,
+            group_id,
+            ..
+        } => {
             assert_eq!(message_id, 5);
             assert_eq!(group_id, 3);
         }
         other => panic!("unexpected message: {other:?}"),
     }
-
 
     let media = ServerMessage::MediaMessage {
         message_id: 8,
@@ -157,7 +222,12 @@ fn server_message_roundtrip_and_limits() {
     };
     let frame = media.to_frame().unwrap();
     match ServerMessage::from_frame(&frame).unwrap() {
-        ServerMessage::MediaMessage { message_id, message_type, message, .. } => {
+        ServerMessage::MediaMessage {
+            message_id,
+            message_type,
+            message,
+            ..
+        } => {
             assert_eq!(message_id, 8);
             assert_eq!(message_type, uchat_model::MessageType::Image);
             assert_eq!(message, "https://cdn.example.com/a.png");
@@ -174,12 +244,68 @@ fn server_message_roundtrip_and_limits() {
     };
     let frame = group_media.to_frame().unwrap();
     match ServerMessage::from_frame(&frame).unwrap() {
-        ServerMessage::GroupMediaMessage { group_id, message_type, .. } => {
+        ServerMessage::GroupMediaMessage {
+            group_id,
+            message_type,
+            ..
+        } => {
             assert_eq!(group_id, 3);
             assert_eq!(message_type, uchat_model::MessageType::File);
         }
         other => panic!("unexpected group media message: {other:?}"),
     }
+
+    let ack = ServerMessage::Ack {
+        client_id: 42,
+        message_id: 99,
+        timestamp: 1234,
+        peer_id: 7,
+        is_group: true,
+    };
+    assert!(matches!(
+        ServerMessage::from_frame(&ack.to_frame().unwrap()).unwrap(),
+        ServerMessage::Ack {
+            client_id: 42,
+            message_id: 99,
+            timestamp: 1234,
+            peer_id: 7,
+            is_group: true
+        }
+    ));
+    let updated = ServerMessage::MessageUpdated {
+        message_id: 99,
+        sender: 7,
+        peer_id: 8,
+        is_group: false,
+        message: "updated".to_string(),
+        timestamp: 1234,
+    };
+    assert!(matches!(
+        ServerMessage::from_frame(&updated.to_frame().unwrap()).unwrap(),
+        ServerMessage::MessageUpdated { message_id: 99, message, .. } if message == "updated"
+    ));
+    let typing = ServerMessage::Typing {
+        user_id: 7,
+        peer_id: 8,
+        is_group: true,
+    };
+    assert!(matches!(
+        ServerMessage::from_frame(&typing.to_frame().unwrap()).unwrap(),
+        ServerMessage::Typing {
+            user_id: 7,
+            peer_id: 8,
+            is_group: true
+        }
+    ));
+    let error = ServerMessage::Error {
+        client_id: 5,
+        code: 400,
+        message: "bad".to_string(),
+    };
+    assert!(matches!(
+        ServerMessage::from_frame(&error.to_frame().unwrap()).unwrap(),
+        ServerMessage::Error { client_id: 5, code: 400, message } if message == "bad"
+    ));
 
     let event = PublicEvent {
         event_id: 7,
@@ -190,7 +316,13 @@ fn server_message_roundtrip_and_limits() {
     };
     let frame = ServerMessage::Event(event).to_frame().unwrap();
     match ServerMessage::from_frame(&frame).unwrap() {
-        ServerMessage::Event(PublicEvent { event_id, timestamp, actor, actor_user_id, event_name }) => {
+        ServerMessage::Event(PublicEvent {
+            event_id,
+            timestamp,
+            actor,
+            actor_user_id,
+            event_name,
+        }) => {
             assert_eq!(event_id, 7);
             assert_eq!(timestamp, 99);
             assert_eq!(actor, ActorKind::User);
@@ -268,7 +400,7 @@ fn public_event_roundtrip_and_bounds() {
         event_id: 1,
         timestamp: 10,
         actor: ActorKind::User,
-            actor_user_id: Some(1),
+        actor_user_id: Some(1),
         event_name: PublicEventContent::LoginIn {
             status: PublicLoginStatus::Success,
             ip_prefix: "203.0.113.0/24".to_string(),

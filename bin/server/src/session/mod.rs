@@ -12,7 +12,11 @@ use axum::extract::ws::Message;
 use chrono::DateTime;
 use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
-use std::{collections::{HashMap, HashSet}, net::{IpAddr}, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    net::IpAddr,
+    sync::Arc,
+};
 use tokio::sync::mpsc::UnboundedSender;
 use uchat_model::{RoleType, manager::UserSessionInfo};
 
@@ -76,13 +80,6 @@ impl SenderStore {
             self.send(session_id, msg.clone());
         }
     }
-
-    pub fn clear_all(&self) {
-        for entry in self.inner.iter() {
-            let _ = entry.send(Message::Close(None));
-        }
-        self.inner.clear();
-    }
 }
 
 #[async_trait]
@@ -127,7 +124,6 @@ pub trait SessionManagerTrait: Send + Sync {
     async fn send_to_user(&self, user_id: u32, msg: Message);
     async fn send_to_session(&self, session_id: &str, msg: Message);
     async fn get_all_online_users_tree(&self) -> HashMap<u32, Vec<(String, SessionInfo)>>;
-    async fn clear_all_sessions(&self);
     async fn health_check(&self) -> bool {
         true
     }

@@ -2,8 +2,10 @@ use super::MysqlDB;
 use crate::db::{ManagerDB, error::DBError};
 use anyhow::Result;
 use async_trait::async_trait;
-use uchat_model::{FullPrivateMessage, ManagerUserSimpleInfo, MessageType, PreviewPrivateMessage, RoleType};
 use sqlx::Row;
+use uchat_model::{
+    FullPrivateMessage, ManagerUserSimpleInfo, MessageType, PreviewPrivateMessage, RoleType,
+};
 
 #[async_trait]
 impl ManagerDB for MysqlDB {
@@ -129,9 +131,9 @@ impl ManagerDB for MysqlDB {
         match row {
             Some(row) => {
                 let type_str: String = row.get(5);
-                let message_type = type_str.parse::<MessageType>().map_err(|_| {
-                    DBError::Other("Invalid message_type".into())
-                })?;
+                let message_type = type_str
+                    .parse::<MessageType>()
+                    .map_err(|_| DBError::Other("Invalid message_type".into()))?;
                 Ok(FullPrivateMessage {
                     id: row.get(0),
                     sender_id: row.get(1),
@@ -172,10 +174,7 @@ impl ManagerDB for MysqlDB {
                 group_name: r.get::<String, _>(2),
                 sender_id: r.get::<u32, _>(3),
                 sender_username: r.get::<String, _>(4),
-                message_type: r
-                    .get::<String, _>(5)
-                    .parse()
-                    .unwrap_or(MessageType::Text),
+                message_type: r.get::<String, _>(5).parse().unwrap_or(MessageType::Text),
                 message_preview: r.get::<String, _>(6),
                 timestamp: r.get::<i64, _>(7),
             })
@@ -203,10 +202,7 @@ impl ManagerDB for MysqlDB {
                 group_name: r.get::<String, _>(2),
                 sender_id: r.get::<u32, _>(3),
                 sender_username: r.get::<String, _>(4),
-                message_type: r
-                    .get::<String, _>(5)
-                    .parse()
-                    .unwrap_or(MessageType::Text),
+                message_type: r.get::<String, _>(5).parse().unwrap_or(MessageType::Text),
                 message: r.get::<String, _>(6),
                 timestamp: r.get::<i64, _>(7),
             }),

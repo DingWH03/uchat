@@ -64,20 +64,16 @@ impl ApiClient {
     /// 服务端应同时返回 Set-Cookie；这里作为兼容兜底（防止仅 JSON body 返回 session）。
     pub fn set_session_cookie(&self, session_id: &str) -> anyhow::Result<()> {
         let url = Url::parse(&self.base_url)?;
-        self.jar.add_cookie_str(
-            &format!("session_id={}; Path=/", session_id),
-            &url,
-        );
+        self.jar
+            .add_cookie_str(&format!("session_id={}; Path=/", session_id), &url);
         Ok(())
     }
 
     pub fn clear_session_cookie(&self) {
         if let Ok(url) = Url::parse(&self.base_url) {
             // 过期 cookie，清空本地 jar 中的 session_id
-            self.jar.add_cookie_str(
-                "session_id=; Path=/; Max-Age=0",
-                &url,
-            );
+            self.jar
+                .add_cookie_str("session_id=; Path=/; Max-Age=0", &url);
         }
     }
 

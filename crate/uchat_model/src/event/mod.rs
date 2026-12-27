@@ -1,11 +1,11 @@
 pub mod content;
 
-use serde::{Serialize, Deserialize};
-use std::sync::atomic::{AtomicU64, Ordering};
+use super::model::{EventId, GroupId, Timestamp, UserId};
+pub use content::EventContent;
+use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
-use super::model::{UserId, GroupId, Timestamp, EventId};
-pub use content::{EventContent};
 
 // Snowflake 风格事件 ID（42 位毫秒时间戳 + 10 位节点 + 12 位序列），
 // 同一节点单进程内严格递增，跨进程/实例通过随机节点位降低碰撞概率。
@@ -21,11 +21,20 @@ static NODE_ID: OnceLock<u64> = OnceLock::new();
 
 #[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub enum ActorKind { System, User, Group }
+pub enum ActorKind {
+    System,
+    User,
+    Group,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub enum EventKind { LoginIn, LoginOut, UpdateProfile, MessageSent }
+pub enum EventKind {
+    LoginIn,
+    LoginOut,
+    UpdateProfile,
+    MessageSent,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
 pub struct Event {
@@ -57,7 +66,8 @@ fn node_id() -> u64 {
         let pid = std::process::id() as u64;
         let local = 0u8;
         let stack_entropy = (&local as *const u8 as usize as u64).rotate_left(17);
-        (nanos ^ pid.rotate_left(29) ^ stack_entropy.wrapping_mul(0x9e37_79b9_7f4a_7c15)) & NODE_MASK
+        (nanos ^ pid.rotate_left(29) ^ stack_entropy.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+            & NODE_MASK
     })
 }
 
@@ -101,4 +111,3 @@ mod tests {
         assert!(c > b);
     }
 }
-

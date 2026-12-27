@@ -172,6 +172,26 @@ Future<void> setGroupRole({
   role: role,
 );
 
+
+Future<void> sendTyping({required int peerId, required bool isGroup}) =>
+    RustLib.instance.api.crateApiSendTyping(peerId: peerId, isGroup: isGroup);
+
+Future<void> editMessage({
+  required BigInt messageId,
+  required bool isGroup,
+  required String message,
+}) => RustLib.instance.api.crateApiEditMessage(
+  messageId: messageId,
+  isGroup: isGroup,
+  message: message,
+);
+
+Future<void> recallMessage({required BigInt messageId, required bool isGroup}) =>
+    RustLib.instance.api.crateApiRecallMessage(
+      messageId: messageId,
+      isGroup: isGroup,
+    );
+
 class ChatMessageDto {
   final BigInt messageId;
   final int senderId;

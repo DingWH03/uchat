@@ -10,6 +10,8 @@ pub struct AppConfig {
     pub admin: AdminConfig,
     pub minio: MinioConfig,
     pub local: LocalStorageConfig,
+    #[serde(default)]
+    pub push: PushConfig,
 }
 
 fn default_admin_enabled() -> bool {
@@ -107,6 +109,33 @@ impl fmt::Debug for MinioConfig {
     }
 }
 
+fn default_push_timeout_secs() -> u64 {
+    5
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct PushConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub endpoint: String,
+    #[serde(default)]
+    pub token: Option<String>,
+    #[serde(default = "default_push_timeout_secs")]
+    pub timeout_secs: u64,
+}
+
+impl Default for PushConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            endpoint: String::new(),
+            token: None,
+            timeout_secs: default_push_timeout_secs(),
+        }
+    }
+}
+
 #[derive(Debug, Deserialize, Clone)]
 pub struct LocalStorageConfig {
     pub storage_dir: String,
@@ -144,6 +173,8 @@ mod tests {
         assert_eq!(cfg.redis.events.url, "redis://:your_password@host:6379/1");
         assert_eq!(cfg.redis.cache.url, "redis://:your_password@host:6379/2");
         assert_eq!(cfg.minio.bucket, "uchat");
+        assert!(!cfg.push.enabled);
+        assert_eq!(cfg.push.timeout_secs, 5);
     }
 
     #[test]

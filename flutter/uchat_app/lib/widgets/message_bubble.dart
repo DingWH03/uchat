@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
 import 'package:intl/intl.dart';
@@ -104,7 +104,7 @@ class MessageBubble extends StatelessWidget {
           value,
           width: 220,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => Row(
+          errorBuilder: (context, error, stackTrace) => Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               const Icon(Icons.broken_image),

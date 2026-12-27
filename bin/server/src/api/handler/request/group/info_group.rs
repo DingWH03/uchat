@@ -1,7 +1,7 @@
 use axum::{Extension, extract::Query, response::IntoResponse};
 use log::debug;
 
-use crate::{api::handler::{auth::auth_with_session}, server::AppState};
+use crate::{api::handler::auth::auth_with_session, server::AppState};
 use axum_extra::extract::TypedHeader;
 use headers::Cookie;
 use uchat_model::{

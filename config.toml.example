@@ -41,3 +41,10 @@ base_url = "http://public-access-url:9000"
 enabled = false
 # 本地存储目录；base_url 复用 [minio].base_url（例如 http://127.0.0.1:25597/files）
 storage_dir = "./data"
+
+[push]
+# 可选：离线消息推送到外部推送网关（POST JSON，Bearer token 可选）
+enabled = false
+endpoint = "https://push-gateway.example.com/send"
+token = ""
+timeout_secs = 5

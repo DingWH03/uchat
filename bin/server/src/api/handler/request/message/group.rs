@@ -38,7 +38,8 @@ pub async fn handle_get_group_message(
     debug!("处理获取群聊聊天记录请求: {:?}", payload);
 
     auth_with_session(&state, &cookies, move |req, uid| async move {
-        req.get_group_messages(uid, payload.id, payload.offset).await
+        req.get_group_messages(uid, payload.id, payload.offset)
+            .await
     })
     .await
 }
@@ -86,9 +87,10 @@ pub async fn handle_get_latest_timestamps_of_all_groups(
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
     debug!("处理获取所有群聊最后一条消息时间戳请求");
-    auth_with_session(&state, &cookies, move | req, uid | async move {
-                req.get_latest_timestamps_of_all_groups(uid).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_latest_timestamps_of_all_groups(uid).await
+    })
+    .await
 }
 
 /// 获取当前用户所有群聊中最新的一条消息时间戳（全局最大）
@@ -107,11 +109,10 @@ pub async fn handle_get_latest_timestamp_of_all_group_messages(
     TypedHeader(cookies): TypedHeader<Cookie>,
 ) -> impl IntoResponse {
     debug!("处理获取所有群聊最新消息时间戳请求");
-    auth_with_session(&state, &cookies, move | req, uid | async move {
-                req
-            .get_latest_timestamp_of_all_group_messages(uid)
-            .await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_latest_timestamp_of_all_group_messages(uid).await
+    })
+    .await
 }
 
 /// 获取某个群某时间之后的消息
@@ -134,7 +135,11 @@ pub async fn handle_get_group_messages_after_timestamp(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
     Path(group_id): Path<u32>,
-    Query(AfterTimestampQuery { timestamp, after_id, limit }): Query<AfterTimestampQuery>,
+    Query(AfterTimestampQuery {
+        timestamp,
+        after_id,
+        limit,
+    }): Query<AfterTimestampQuery>,
 ) -> impl IntoResponse {
     debug!(
         "处理获取群聊 {} 某时间之后消息请求: ts={} after_id={:?}",
@@ -164,15 +169,19 @@ pub async fn handle_get_group_messages_after_timestamp(
 pub async fn handle_get_all_group_messages_after_timestamp(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
-    Query(AfterTimestampQuery { timestamp, after_id, limit }): Query<AfterTimestampQuery>,
+    Query(AfterTimestampQuery {
+        timestamp,
+        after_id,
+        limit,
+    }): Query<AfterTimestampQuery>,
 ) -> impl IntoResponse {
     debug!(
         "处理获取所有群聊某时间之后消息请求: ts={} after_id={:?}",
         timestamp, after_id
     );
-    auth_with_session(&state, &cookies, move | req, uid | async move {
-                req
-            .get_all_group_messages_after_timestamp(uid, timestamp, after_id, limit)
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_all_group_messages_after_timestamp(uid, timestamp, after_id, limit)
             .await
-    }).await
+    })
+    .await
 }

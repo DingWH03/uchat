@@ -127,17 +127,23 @@ impl GroupDB for MysqlDB {
         Ok(())
     }
 
-    async fn get_group_member_role(&self, group_id: u32, user_id: u32) -> Result<Option<String>, DBError> {
-        let role: Option<String> = sqlx::query_scalar(
-            "SELECT role FROM group_members WHERE group_id = ? AND user_id = ?",
-        )
-        .bind(group_id)
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?;
+    async fn get_group_member_role(
+        &self,
+        group_id: u32,
+        user_id: u32,
+    ) -> Result<Option<String>, DBError> {
+        let role: Option<String> =
+            sqlx::query_scalar("SELECT role FROM group_members WHERE group_id = ? AND user_id = ?")
+                .bind(group_id)
+                .bind(user_id)
+                .fetch_optional(&self.pool)
+                .await?;
         Ok(role)
     }
-    async fn get_group_members_with_roles(&self, group_id: u32) -> Result<Vec<uchat_model::GroupMemberInfo>, DBError> {
+    async fn get_group_members_with_roles(
+        &self,
+        group_id: u32,
+    ) -> Result<Vec<uchat_model::GroupMemberInfo>, DBError> {
         let rows = sqlx::query(
             "SELECT gm.user_id, u.username, COALESCE(u.avatar_url, '') AS avatar_url, gm.role
              FROM group_members gm JOIN users u ON u.id = gm.user_id
@@ -175,14 +181,21 @@ impl GroupDB for MysqlDB {
         Ok(())
     }
     async fn remove_group_member(&self, group_id: u32, user_id: u32) -> Result<(), DBError> {
-        sqlx::query("DELETE FROM group_members WHERE group_id = ? AND user_id = ? AND role != 'owner'")
-            .bind(group_id)
-            .bind(user_id)
-            .execute(&self.pool)
-            .await?;
+        sqlx::query(
+            "DELETE FROM group_members WHERE group_id = ? AND user_id = ? AND role != 'owner'",
+        )
+        .bind(group_id)
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
-    async fn set_group_member_role(&self, group_id: u32, user_id: u32, role: &str) -> Result<(), DBError> {
+    async fn set_group_member_role(
+        &self,
+        group_id: u32,
+        user_id: u32,
+        role: &str,
+    ) -> Result<(), DBError> {
         sqlx::query("UPDATE group_members SET role = ? WHERE group_id = ? AND user_id = ?")
             .bind(role)
             .bind(group_id)

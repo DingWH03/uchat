@@ -30,8 +30,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  flutter_localizations:
-    sdk: flutter
+  material_ui: ^1.14.0
   cupertino_icons: ^1.0.8
   flutter_rust_bridge: 2.11.1
   rust_lib_uchat_app:

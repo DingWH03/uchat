@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use axum::extract::ws::Message;
-use serde::{Deserialize, Serialize};
 use log::{debug, warn};
+use serde::{Deserialize, Serialize};
 
 use crate::session::{SessionConfig, SessionManagerTrait};
 
@@ -97,10 +97,7 @@ impl EventBus {
     }
 
     /// 启动 Redis 订阅任务，接收其他实例发布的广播并投递给本机会话。
-    pub fn spawn_subscriber(
-        &self,
-        sessions: Arc<dyn SessionManagerTrait<Config = SessionConfig>>,
-    ) {
+    pub fn spawn_subscriber(&self, sessions: Arc<dyn SessionManagerTrait<Config = SessionConfig>>) {
         #[cfg(feature = "redis-support")]
         if let Some(redis) = self.redis.clone() {
             let instance_id = self.instance_id.clone();
@@ -124,13 +121,14 @@ impl EventBus {
                                         continue;
                                     }
                                 };
-                                let envelope: BroadcastEnvelope = match serde_json::from_str(&payload) {
-                                    Ok(env) => env,
-                                    Err(e) => {
-                                        warn!("解析跨实例广播消息失败: {}", e);
-                                        continue;
-                                    }
-                                };
+                                let envelope: BroadcastEnvelope =
+                                    match serde_json::from_str(&payload) {
+                                        Ok(env) => env,
+                                        Err(e) => {
+                                            warn!("解析跨实例广播消息失败: {}", e);
+                                            continue;
+                                        }
+                                    };
                                 if envelope.origin == instance_id {
                                     continue;
                                 }

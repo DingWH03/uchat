@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/app_providers.dart';
+import '../widgets/app_toast.dart';
 import 'chats_tab.dart';
 import 'contacts_tab.dart';
 import 'profile_tab.dart';
@@ -76,6 +77,28 @@ class _MainShellState extends ConsumerState<MainShell> {
       next.whenData((event) {
         switch (event.kind) {
           case 'new_message':
+            ref.invalidate(conversationsProvider);
+            final active = ref.read(activeChatProvider);
+            final sameChat = active != null &&
+                active.peerId == event.peerId &&
+                active.isGroup == event.isGroup;
+            if (!sameChat && event.peerId != null && event.isGroup != null) {
+              final msg = ref
+                  .read(chatRepositoryProvider)
+                  .parseEventMessage(event);
+              final myId = ref.read(clientStateProvider).asData?.value.userId;
+              if (msg != null && msg.senderId != myId) {
+                final preview = msg.messageType == 'image'
+                    ? context.tr('收到图片')
+                    : msg.message;
+                AppToast.info(
+                  context,
+                  context.tr('新消息'),
+                  detail: preview,
+                );
+              }
+            }
+          case 'message_updated':
           case 'sync_completed':
           case 'conversation_read':
             ref.invalidate(conversationsProvider);
@@ -132,7 +155,7 @@ class _MainShellState extends ConsumerState<MainShell> {
           return Scaffold(
             body: Column(
               children: [
-                if (banner != null) banner,
+                ?banner,
                 Expanded(
                   child: IndexedStack(
                     index: _index,
@@ -159,7 +182,7 @@ class _MainShellState extends ConsumerState<MainShell> {
         return Scaffold(
           body: Column(
             children: [
-              if (banner != null) banner,
+              ?banner,
               Expanded(
                 child: Row(
                   children: [

@@ -28,19 +28,6 @@ impl FriendDB for MysqlDB {
             .collect())
     }
 
-    async fn add_friend(&self, user_id: u32, friend_id: u32) -> Result<(), DBError> {
-        let mut tx = self.pool.begin().await?;
-        for (a, b) in [(user_id, friend_id), (friend_id, user_id)] {
-            sqlx::query("INSERT INTO friendships (user_id, friend_id) VALUES (?, ?)")
-                .bind(a)
-                .bind(b)
-                .execute(&mut *tx)
-                .await?;
-        }
-        tx.commit().await?;
-        Ok(())
-    }
-
     async fn delete_friendship(&self, user_id: u32, friend_id: u32) -> Result<(), DBError> {
         let mut tx = self.pool.begin().await?;
         for (a, b) in [(user_id, friend_id), (friend_id, user_id)] {
@@ -65,7 +52,11 @@ impl FriendDB for MysqlDB {
         Ok(count > 0)
     }
 
-    async fn has_friend_request(&self, from_user_id: u32, to_user_id: u32) -> Result<bool, DBError> {
+    async fn has_friend_request(
+        &self,
+        from_user_id: u32,
+        to_user_id: u32,
+    ) -> Result<bool, DBError> {
         let exists: Option<i32> = sqlx::query_scalar(
             "SELECT 1 FROM friend_requests WHERE from_user_id = ? AND to_user_id = ?",
         )
@@ -76,7 +67,11 @@ impl FriendDB for MysqlDB {
         Ok(exists.is_some())
     }
 
-    async fn create_friend_request(&self, from_user_id: u32, to_user_id: u32) -> Result<(), DBError> {
+    async fn create_friend_request(
+        &self,
+        from_user_id: u32,
+        to_user_id: u32,
+    ) -> Result<(), DBError> {
         sqlx::query(
             "INSERT INTO friend_requests (from_user_id, to_user_id) VALUES (?, ?)
              ON DUPLICATE KEY UPDATE from_user_id = VALUES(from_user_id)",
@@ -88,7 +83,10 @@ impl FriendDB for MysqlDB {
         Ok(())
     }
 
-    async fn get_friend_requests(&self, user_id: u32) -> Result<Vec<uchat_model::FriendRequestInfo>, DBError> {
+    async fn get_friend_requests(
+        &self,
+        user_id: u32,
+    ) -> Result<Vec<uchat_model::FriendRequestInfo>, DBError> {
         let rows = sqlx::query(
             "SELECT fr.from_user_id, u.username, COALESCE(u.avatar_url, '') AS avatar_url
              FROM friend_requests fr JOIN users u ON u.id = fr.from_user_id

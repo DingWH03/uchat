@@ -30,4 +30,25 @@ pub enum ClientEvent {
         peer_id: u32,
         is_group: bool,
     },
+    MessageAck {
+        client_id: u64,
+        message_id: u64,
+        timestamp: i64,
+        peer_id: u32,
+        is_group: bool,
+    },
+    MessageFailed {
+        client_id: u64,
+        error: String,
+    },
+    MessageUpdated {
+        peer_id: u32,
+        is_group: bool,
+        message: SessionMessage,
+    },
+    Typing {
+        peer_id: u32,
+        is_group: bool,
+        user_id: u32,
+    },
 }

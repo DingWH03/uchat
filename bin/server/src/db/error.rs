@@ -11,6 +11,7 @@ pub enum DBError {
     #[error("数据不存在")]
     NotFound,
 
+    #[cfg_attr(not(feature = "mysql"), allow(dead_code))]
     #[error("其他数据库错误")]
     Other(String),
     // #[error("违反约束条件: {0}")]

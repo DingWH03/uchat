@@ -101,7 +101,10 @@ pub struct FullPrivateMessage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[cfg_attr(any(feature = "mysql", feature = "postgres"), derive(Type))]
 #[cfg_attr(feature = "mysql", sqlx(type_name = "ENUM", rename_all = "lowercase"))]
-#[cfg_attr(feature = "postgres", sqlx(type_name = "role_type", rename_all = "lowercase"))]
+#[cfg_attr(
+    feature = "postgres",
+    sqlx(type_name = "role_type", rename_all = "lowercase")
+)]
 #[serde(rename_all = "PascalCase")]
 pub enum RoleType {
     #[cfg_attr(any(feature = "mysql", feature = "postgres"), sqlx(rename = "user"))]
@@ -146,7 +149,10 @@ impl RoleType {
 #[cfg_attr(any(feature = "mysql", feature = "postgres"), derive(Type))]
 #[cfg_attr(feature = "mysql", sqlx(type_name = "text"))]
 #[cfg_attr(feature = "postgres", sqlx(type_name = "message_type"))]
-#[cfg_attr(any(feature = "mysql", feature = "postgres"), sqlx(rename_all = "lowercase"))]
+#[cfg_attr(
+    any(feature = "mysql", feature = "postgres"),
+    sqlx(rename_all = "lowercase")
+)]
 pub enum MessageType {
     #[serde(rename = "text")]
     #[cfg_attr(any(feature = "mysql", feature = "postgres"), sqlx(rename = "text"))]
@@ -314,5 +320,15 @@ pub struct FullGroupMessage {
     pub sender_username: String,
     pub message_type: MessageType,
     pub message: String,
+    pub timestamp: Timestamp,
+}
+
+/// 消息元信息（编辑/撤回权限校验与广播路由使用）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MessageMeta {
+    pub message_id: MessageId,
+    pub sender_id: UserId,
+    pub peer_id: u32,
+    pub message_type: MessageType,
     pub timestamp: Timestamp,
 }

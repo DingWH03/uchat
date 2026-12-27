@@ -63,7 +63,9 @@ impl SessionManagerTrait for SessionManager {
             ticker.tick().await;
             loop {
                 ticker.tick().await;
-                let Some(manager) = weak.upgrade() else { break; };
+                let Some(manager) = weak.upgrade() else {
+                    break;
+                };
                 manager.cleanup_expired();
             }
         });
@@ -170,12 +172,6 @@ impl SessionManagerTrait for SessionManager {
 
     async fn send_to_session(&self, session_id: &str, msg: Message) {
         self.senders.send(session_id, msg);
-    }
-
-    async fn clear_all_sessions(&self) {
-        self.senders.clear_all();
-        self.sessions.clear();
-        self.user_index.clear();
     }
 
     async fn get_all_online_users_tree(&self) -> HashMap<u32, Vec<(String, SessionInfo)>> {

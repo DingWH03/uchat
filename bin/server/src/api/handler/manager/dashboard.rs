@@ -36,10 +36,10 @@ pub async fn handle_admin_dashboard(
     }
 
     let response = manager.get_online_user().await;
-    if response.status {
-        if let Some(tree) = response.data.as_ref() {
-            return Html(render_dashboard(tree)).into_response();
-        }
+    if response.status
+        && let Some(tree) = response.data.as_ref()
+    {
+        return Html(render_dashboard(tree)).into_response();
     }
     response.into_response()
 }

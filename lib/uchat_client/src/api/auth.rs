@@ -31,7 +31,8 @@ impl ApiClient {
             username: username.to_string(),
             password: password.to_string(),
         };
-        let resp = self.client
+        let resp = self
+            .client
             .post(self.url("/auth/register"))
             .json(&body)
             .send()
@@ -41,7 +42,8 @@ impl ApiClient {
     }
 
     pub async fn check_session(&self) -> anyhow::Result<RoleType> {
-        let resp = self.client
+        let resp = self
+            .client
             .get(self.url("/auth/check_session"))
             .send()
             .await?;
@@ -49,13 +51,19 @@ impl ApiClient {
         Ok(role)
     }
 
-    pub async fn change_password(&self, user_id: u32, old_password: &str, new_password: &str) -> anyhow::Result<()> {
+    pub async fn change_password(
+        &self,
+        user_id: u32,
+        old_password: &str,
+        new_password: &str,
+    ) -> anyhow::Result<()> {
         let body = uchat_model::request::PasswordRequest {
             user_id,
             old_password: old_password.to_string(),
             new_password: new_password.to_string(),
         };
-        let resp = self.client
+        let resp = self
+            .client
             .post(self.url("/auth/password"))
             .json(&body)
             .send()

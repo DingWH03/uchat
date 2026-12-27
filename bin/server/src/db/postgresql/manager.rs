@@ -2,7 +2,9 @@ use super::PgSqlDB;
 use crate::db::{ManagerDB, error::DBError};
 use anyhow::Result;
 use async_trait::async_trait;
-use uchat_model::{FullPrivateMessage, ManagerUserSimpleInfo, MessageType, PreviewPrivateMessage, RoleType};
+use uchat_model::{
+    FullPrivateMessage, ManagerUserSimpleInfo, MessageType, PreviewPrivateMessage, RoleType,
+};
 
 #[async_trait]
 impl ManagerDB for PgSqlDB {
@@ -204,10 +206,7 @@ impl ManagerDB for PgSqlDB {
                 group_name: r.get::<String, _>(2),
                 sender_id: r.get::<i32, _>(3) as u32,
                 sender_username: r.get::<String, _>(4),
-                message_type: r
-                    .get::<String, _>(5)
-                    .parse()
-                    .unwrap_or(MessageType::Text),
+                message_type: r.get::<String, _>(5).parse().unwrap_or(MessageType::Text),
                 message_preview: r.get::<String, _>(6),
                 timestamp: r.get::<i64, _>(7),
             })
@@ -236,10 +235,7 @@ impl ManagerDB for PgSqlDB {
                 group_name: r.get::<String, _>(2),
                 sender_id: r.get::<i32, _>(3) as u32,
                 sender_username: r.get::<String, _>(4),
-                message_type: r
-                    .get::<String, _>(5)
-                    .parse()
-                    .unwrap_or(MessageType::Text),
+                message_type: r.get::<String, _>(5).parse().unwrap_or(MessageType::Text),
                 message: r.get::<String, _>(6),
                 timestamp: r.get::<i64, _>(7),
             }),

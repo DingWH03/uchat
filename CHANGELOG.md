@@ -12,6 +12,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Reliability / Tooling (2026-12-27)
+- 消息可靠性：WebSocket 协议 v3 增加 ACK/Error/MessageUpdated/Typing 帧；客户端新增 SQLite outbox 离线发送队列、重连自动补发、ACK 清理与失败回滚/提示。
+- 消息编辑/撤回：仅发送者本人可操作，服务端更新正文并广播给会话成员；Flutter 长按消息触发编辑/撤回并实时更新。
+- 输入状态：WS 临时 Typing 帧与 Flutter 正在输入提示（2 秒节流、3 秒自动消失）。
+- 推送通知：可选 `[push]` Webhook 配置，离线接收者异步 POST 推送（Bearer token/超时/失败日志不阻塞主链路）；Flutter 前台非当前会话新消息应用内提醒。
+- 管理面板：`UCHAT_ADMIN_TRUSTED_PROXIES` 多级可信代理 CIDR 链解析（防伪造 XFF）；新增真实 Chrome CDP 浏览器 E2E 脚本并实测通过登录/概览/用户/私聊/群聊/退出完整流程。
+- OpenAPI：新增接口补齐 `utoipa` 注解与 doc 注册，提供 `--print-openapi` 离线导出，重新生成 `docs/api/openapi.json` / `openapi.md`（59 个路径，版本 1.0.2）。
+- Flutter 迁移到 `material_ui ^1.14.0`，移除废弃 `flutter/material.dart` 直接依赖；`flutter analyze` 零 issue。
+- `cargo fmt --all` 完成；清理 dead code/unused 警告，`cargo clippy --workspace --all-targets ... -- -D warnings`（PostgreSQL 与 MySQL feature）通过；CI 硬门禁更新。
+
 ### Verification / Media (2026-12-27)
 - 在真实 PostgreSQL 18.7、Redis 与 RustFS(S3) 环境完成迁移 v1~v3、`/readyz`、`live_e2e` 全链路验证（迁移、好友/群管理、媒体上传、已读游标、事件、keyset 同步）；RustFS 媒体对象公开读取返回正确 `image/png`。
 - 媒体上传按魔数/扩展名返回精确 Content-Type（不再使用 `image/*` 等通配 MIME），确保浏览器/Flutter 图片渲染兼容。

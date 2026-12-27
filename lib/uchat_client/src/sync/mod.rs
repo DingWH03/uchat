@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use futures_util::stream::{self, StreamExt};
-use tokio::sync::{broadcast, Mutex};
+use tokio::sync::{Mutex, broadcast};
 
 use crate::api::ApiClient;
 use crate::avatar;
@@ -157,7 +157,8 @@ impl SyncService {
         is_group: bool,
         events: &broadcast::Sender<ClientEvent>,
     ) -> anyhow::Result<Vec<SessionMessage>> {
-        let (mut cursor_ts, mut cursor_id) = storage.get_latest_message_cursor(peer_id, is_group).await?;
+        let (mut cursor_ts, mut cursor_id) =
+            storage.get_latest_message_cursor(peer_id, is_group).await?;
         loop {
             let batch = if is_group {
                 api.get_group_messages_after(
@@ -187,9 +188,7 @@ impl SyncService {
             if next_cursor <= (cursor_ts, cursor_id) {
                 break;
             }
-            storage
-                .upsert_messages(peer_id, is_group, &batch)
-                .await?;
+            storage.upsert_messages(peer_id, is_group, &batch).await?;
             for msg in &batch {
                 let _ = events.send(ClientEvent::NewMessage {
                     peer_id,
@@ -205,15 +204,13 @@ impl SyncService {
         }
 
         storage.mark_conversation_read(peer_id, is_group).await?;
-        if let Ok((last_ts, last_id)) = storage.get_latest_message_cursor(peer_id, is_group).await {
-            if last_id > 0 {
-                if let Err(e) = api
-                    .mark_conversation_read(peer_id, is_group, last_id, last_ts)
-                    .await
-                {
-                    log::debug!("report read cursor failed: {}", e);
-                }
-            }
+        if let Ok((last_ts, last_id)) = storage.get_latest_message_cursor(peer_id, is_group).await
+            && last_id > 0
+            && let Err(e) = api
+                .mark_conversation_read(peer_id, is_group, last_id, last_ts)
+                .await
+        {
+            log::debug!("report read cursor failed: {}", e);
         }
         let _ = events.send(ClientEvent::ConversationRead { peer_id, is_group });
 
@@ -238,10 +235,10 @@ impl SyncService {
             .filter(|f| !f.avatar_url.is_empty())
             .map(|f| (f.user_id, f.avatar_url))
             .collect();
-        if let Some(info) = self_info {
-            if let Some(url) = info.avatar_url.as_ref().filter(|u| !u.is_empty()) {
-                targets.push((info.user_id, url.clone()));
-            }
+        if let Some(info) = self_info
+            && let Some(url) = info.avatar_url.as_ref().filter(|u| !u.is_empty())
+        {
+            targets.push((info.user_id, url.clone()));
         }
         if targets.is_empty() {
             return;
@@ -255,10 +252,10 @@ impl SyncService {
                 let base = base.clone();
                 let storage = storage.clone_handle();
                 async move {
-                    if let Ok(Some(path)) = storage.get_avatar_local_path(user_id).await {
-                        if Path::new(&path).exists() {
-                            return false;
-                        }
+                    if let Ok(Some(path)) = storage.get_avatar_local_path(user_id).await
+                        && Path::new(&path).exists()
+                    {
+                        return false;
                     }
                     match avatar::fetch_avatar(&client, &url, &base).await {
                         Ok((bytes, ext)) => match storage.save_avatar(user_id, &bytes, ext).await {

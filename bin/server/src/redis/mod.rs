@@ -27,12 +27,6 @@ impl RedisClient {
         })
     }
 
-    /// 设置指定 key 的值
-    pub async fn set(&self, key: &str, value: &str) -> RedisResult<()> {
-        let mut conn = self.get_conn().await?; // 获取连接
-        conn.set(key, value).await // 执行 set 命令
-    }
-
     /// 设置指定 key 的值，并设置过期时间（秒）
     pub async fn set_with_expire(
         &self,
@@ -63,12 +57,6 @@ impl RedisClient {
             conn.expire::<_, ()>(key, ttl_seconds).await?; // 如果存在则刷新过期时间
         }
         Ok(result)
-    }
-
-    /// 获取 Redis 中指定集合键的元素数量
-    pub async fn scard(&self, key: &str) -> RedisResult<usize> {
-        let mut conn = self.get_conn().await?;
-        conn.scard(key).await
     }
 
     /// 批量获取多个 key 的值，返回每个 key 对应的 Option<String>

@@ -5,6 +5,16 @@ use uchat_model::request::FriendRequest;
 
 use crate::{api::handler::auth::auth_with_session, server::AppState};
 
+/// 获取收到的好友申请列表
+#[utoipa::path(
+    get,
+    path = "/friend/requests",
+    responses(
+        (status = 200, description = "获取成功", body = uchat_model::request::RequestResponse<Vec<uchat_model::FriendRequestInfo>>),
+        (status = 401, description = "认证失败", body = uchat_model::request::RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/friend"
+)]
 pub async fn handle_get_friend_requests(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
@@ -15,6 +25,19 @@ pub async fn handle_get_friend_requests(
     .await
 }
 
+/// 同意好友申请
+#[utoipa::path(
+    post,
+    path = "/friend/request/accept",
+    request_body = FriendRequest,
+    responses(
+        (status = 200, description = "同意好友申请成功", body = uchat_model::request::RequestResponse<uchat_model::Empty>),
+        (status = 400, description = "请求格式错误", body = uchat_model::request::RequestResponse<uchat_model::Empty>),
+        (status = 401, description = "认证失败", body = uchat_model::request::RequestResponse<uchat_model::Empty>),
+        (status = 404, description = "申请不存在", body = uchat_model::request::RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/friend"
+)]
 pub async fn handle_accept_friend_request(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
@@ -26,6 +49,19 @@ pub async fn handle_accept_friend_request(
     .await
 }
 
+/// 拒绝好友申请
+#[utoipa::path(
+    post,
+    path = "/friend/request/reject",
+    request_body = FriendRequest,
+    responses(
+        (status = 200, description = "拒绝好友申请成功", body = uchat_model::request::RequestResponse<uchat_model::Empty>),
+        (status = 400, description = "请求格式错误", body = uchat_model::request::RequestResponse<uchat_model::Empty>),
+        (status = 401, description = "认证失败", body = uchat_model::request::RequestResponse<uchat_model::Empty>),
+        (status = 404, description = "申请不存在", body = uchat_model::request::RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/friend"
+)]
 pub async fn handle_reject_friend_request(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,
@@ -37,6 +73,18 @@ pub async fn handle_reject_friend_request(
     .await
 }
 
+/// 删除好友
+#[utoipa::path(
+    post,
+    path = "/friend/remove",
+    request_body = FriendRequest,
+    responses(
+        (status = 200, description = "删除成功", body = uchat_model::request::RequestResponse<uchat_model::Empty>),
+        (status = 400, description = "请求格式错误", body = uchat_model::request::RequestResponse<uchat_model::Empty>),
+        (status = 401, description = "认证失败", body = uchat_model::request::RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/friend"
+)]
 pub async fn handle_delete_friend(
     Extension(state): Extension<AppState>,
     TypedHeader(cookies): TypedHeader<Cookie>,

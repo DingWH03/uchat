@@ -1,4 +1,4 @@
 pub mod loader;
 pub mod model;
 
-pub use loader::{init_config, get_config};
+pub use loader::{get_config, init_config};

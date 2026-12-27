@@ -11,10 +11,11 @@ use crate::redis::RedisClient;
 use crate::session::SessionConfig;
 use crate::session::create_session_manager;
 
-use crate::cache::{create_cache_manager, CacheConfig};
+use crate::cache::{CacheConfig, create_cache_manager};
 use crate::event_bus::EventBus;
+use crate::push::PushService;
 use crate::storage::{StorageBackend, StorageConfig, init_storage};
-use crate::utils::build_info::{PKG_NAME, PKG_AUTHORS, VERSION, BUILD_TIME, VERSION_CODE};
+use crate::utils::build_info::{BUILD_TIME, PKG_AUTHORS, PKG_NAME, VERSION, VERSION_CODE};
 use axum::{
     Extension, Router,
     extract::{ConnectInfo, Request as AxumRequest},
@@ -58,23 +59,19 @@ async fn trust_forwarded_ip(mut req: AxumRequest, next: Next) -> Response {
 impl Server {
     pub async fn new(addr: SocketAddr) -> anyhow::Result<Self> {
         // 从全局配置文件中获取数据库连接字符串，完成初始化数据库操作
-        let config= get_config();
+        let config = get_config();
         let database_url = config.database.url.clone();
-        let db_type = match config.database.db_type
-            .parse::<DbType>()
-        {
+        let db_type = match config.database.db_type.parse::<DbType>() {
             Ok(db_type) => db_type,
             Err(e) => {
                 error!("未识别的数据库类型: {}", e);
                 return Err(anyhow::anyhow!("未识别的数据库类型: {}", e));
             }
         };
-        let db = create_database(db_type, &database_url)
-            .await
-            .map_err(|e| {
-                error!("数据库连接失败: {}", e);
-                anyhow::anyhow!("数据库连接失败: {}", e)
-            })?;
+        let db = create_database(db_type, &database_url).await.map_err(|e| {
+            error!("数据库连接失败: {}", e);
+            anyhow::anyhow!("数据库连接失败: {}", e)
+        })?;
 
         // 初始化redis连接池
         #[cfg(feature = "session-redis")]
@@ -123,7 +120,7 @@ impl Server {
         };
         // 选择缓存存储配置
         #[cfg(not(feature = "cache-redis"))]
-        let cache_config = { CacheConfig {}};
+        let cache_config = { CacheConfig {} };
         #[cfg(feature = "cache-redis")]
         let cache_config = {
             CacheConfig {
@@ -167,14 +164,19 @@ impl Server {
             }
         };
         event_bus.spawn_subscriber(sessions.clone());
+        let push = PushService::from_config(&config.push).map_err(|e| {
+            error!("推送服务初始化失败: {}", e);
+            anyhow::anyhow!("推送服务初始化失败: {}", e)
+        })?;
         let request = Arc::new(Request::new(
             db.clone(),
             sessions.clone(),
             storage.clone(),
             cache,
             event_bus,
+            push,
         ));
-        let manager = Arc::new(Manager::new(db, sessions, storage));
+        let manager = Arc::new(Manager::new(db, sessions));
         let state = AppState { request, manager };
 
         let admin_addr = if config.admin.enabled {

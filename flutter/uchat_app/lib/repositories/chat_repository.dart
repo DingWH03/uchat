@@ -55,6 +55,19 @@ class ChatRepository {
   Future<List<ChatMessageDto>> openConversation(int peerId, bool isGroup) =>
       rust_api.openConversation(peerId: peerId, isGroup: isGroup);
 
+  Future<void> sendTyping(int peerId, bool isGroup) =>
+      rust_api.sendTyping(peerId: peerId, isGroup: isGroup);
+
+  Future<void> editMessage(BigInt messageId, bool isGroup, String message) =>
+      rust_api.editMessage(
+        messageId: messageId,
+        isGroup: isGroup,
+        message: message,
+      );
+
+  Future<void> recallMessage(BigInt messageId, bool isGroup) =>
+      rust_api.recallMessage(messageId: messageId, isGroup: isGroup);
+
   Future<List<ChatMessageDto>> queryLocalMessages({
     required int peerId,
     required bool isGroup,
