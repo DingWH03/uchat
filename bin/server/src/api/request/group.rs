@@ -131,7 +131,26 @@ impl Request {
             }
         }
         match self.db.update_group_name(group_id, title.trim()).await {
-            Ok(()) => RequestResponse::ok("修改成功", ()),
+            Ok(()) => {
+                let ev = uchat_model::event::Event {
+                    event_id: uchat_model::event::Event::next_id(),
+                    timestamp: chrono::Utc::now().timestamp_millis(),
+                    actor_kind: uchat_model::event::ActorKind::Group,
+                    actor_user_id: Some(user_id),
+                    actor_group_id: Some(group_id),
+                    event_kind: uchat_model::event::EventKind::UpdateProfile,
+                    content: Some(uchat_model::event::EventContent::UpdateProfile(
+                        uchat_model::event::content::private::ProfileInfo {
+                            user_id: None,
+                            group_id: Some(group_id),
+                        },
+                    )),
+                };
+                if let Err(e) = self.group_event_broadcast(group_id, ev.to_public()).await {
+                    error!("广播群 {} 资料更新事件失败: {}", group_id, e);
+                }
+                RequestResponse::ok("修改成功", ())
+            }
             Err(crate::db::error::DBError::NotFound) => RequestResponse::not_found(),
             Err(e) => {
                 error!("修改群名称失败: {}", e);

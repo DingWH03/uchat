@@ -94,6 +94,20 @@ impl Request {
         }
     }
 
+    /// 仅向指定群成员广播事件。
+    pub async fn group_event_broadcast(
+        &self,
+        group_id: u32,
+        event: PublicEvent,
+    ) -> Result<(), RequestError> {
+        let frame = ServerMessage::Event(event).to_frame()?;
+        let ids = self.get_group_member_ids(group_id).await?;
+        self.event_bus
+            .broadcast_frame(&self.sessions, &ids, frame)
+            .await;
+        Ok(())
+    }
+
     /// 广播事件（二进制协议帧，支持跨实例）。
     /// - 登录/下线等在线状态事件只发送给好友，避免向群成员泄露在线状态与 IP 前缀；
     /// - 资料更新事件发送给好友与同群成员，便于群聊/通讯录刷新名称与头像。

@@ -56,6 +56,7 @@ impl WsClient {
         let my_user_id = state.lock().await.user_id.unwrap_or(0);
 
         let ctx = Arc::new(WsContext {
+            state,
             storage,
             events,
             my_user_id,

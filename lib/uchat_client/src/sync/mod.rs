@@ -25,6 +25,7 @@ impl SyncService {
             state.lock().await.update_contacts(contacts);
         }
         Self::sync_messages(api, storage, events).await?;
+        Self::sync_presence(api, state, events).await;
         let self_info = state.lock().await.user_info.clone();
         Self::cache_avatars(api, storage, self_info.as_ref(), events).await;
         let _ = events.send(ClientEvent::SyncCompleted);
@@ -56,6 +57,33 @@ impl SyncService {
             return Ok(Some(contacts));
         }
         Ok(None)
+    }
+
+    /// 重连/同步后拉取好友在线状态快照，补偿可能遗漏的在线状态事件。
+    async fn sync_presence(
+        api: &ApiClient,
+        state: &Arc<Mutex<AppState>>,
+        events: &broadcast::Sender<ClientEvent>,
+    ) {
+        let friends = match api.list_friends_with_status().await {
+            Ok(list) => list,
+            Err(e) => {
+                log::debug!("sync presence skipped: {}", e);
+                return;
+            }
+        };
+        let mut changed = Vec::new();
+        {
+            let mut guard = state.lock().await;
+            for friend in friends {
+                if guard.set_online(friend.base.user_id, friend.online) {
+                    changed.push((friend.base.user_id, friend.online));
+                }
+            }
+        }
+        for (user_id, online) in changed {
+            let _ = events.send(ClientEvent::OnlineStatusChanged { user_id, online });
+        }
     }
 
     pub async fn sync_messages(

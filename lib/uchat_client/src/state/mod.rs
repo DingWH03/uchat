@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use uchat_model::{
     ContactList, GroupSimpleInfo, UserDetailedInfo, UserSimpleInfo,
 };
@@ -11,6 +12,7 @@ pub struct AppState {
     pub friends: Vec<UserSimpleInfo>,
     pub groups: Vec<GroupSimpleInfo>,
     pub contacts: Option<ContactList>,
+    pub online_friends: HashMap<u32, bool>,
 }
 
 impl AppState {
@@ -23,6 +25,7 @@ impl AppState {
             friends: Vec::new(),
             groups: Vec::new(),
             contacts: None,
+            online_friends: HashMap::new(),
         }
     }
 
@@ -52,6 +55,12 @@ impl AppState {
         self.friends = contacts.friends.clone();
         self.groups = contacts.groups.clone();
         self.contacts = Some(contacts);
+    }
+
+    /// 更新好友在线状态，返回是否有变化（用于事件去重）。
+    pub fn set_online(&mut self, user_id: u32, online: bool) -> bool {
+        let previous = self.online_friends.insert(user_id, online);
+        previous != Some(online)
     }
 
     pub fn snapshot(&self) -> StateSnapshot {

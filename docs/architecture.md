@@ -184,7 +184,9 @@ flowchart LR
 - 用户登录/退出/资料变更时，服务端构造 `Event`（`event_id` 为 Snowflake 风格：42 位毫秒时间戳 + 10 位节点 + 12 位序列，单实例内递增、跨实例通过节点位降低碰撞；`EventKind::LoginIn/LoginOut/UpdateProfile` 独立，时间戳毫秒）并转为 `PublicEvent`（携带 `actor_user_id`）。
 - 在线状态事件仅在用户首个会话登录 / 最后一个会话退出时广播；资料变更（用户名/头像）推进好友与同群成员的联系人更新时间戳，确保离线客户端重连后同步到新资料。
 - `event_broadcast` 按事件类型控制可见范围：登录/登出仅广播给好友，避免向群成员泄露在线状态与 IP 前缀；资料更新广播给好友与同群成员（排除触发者本人）。消息经 `EventBus` 以二进制帧投递：本机直接按目标用户投递，同时发布到 Redis Pub/Sub 频道 `uchat:ws:broadcast`，其他实例订阅后投递本机会话；普通消息私聊/群聊广播也复用该总线。未启用 redis-support 或配置 URL 为空时退化为仅本机投递。
-- 设计限制：Redis Pub/Sub 为 fire-and-forget，不提供离线事件重放/至少一次投递；客户端依赖消息 keyset 同步、联系人时间戳与重连补偿恢复最终一致性，事件 ID 当前不参与客户端去重/断点续传。
+- 客户端在每次 `sync_all`（登录、重连补偿）时调用 `GET /friend/listv2` 拉取在线状态快照，与本地已记录的在线状态比较后补发 `OnlineStatusChanged`，缓解 Pub/Sub 丢事件导致的在线状态陈旧。
+- 群改名会向该群全部成员广播 `UpdateProfile` 事件（`profile_info.group_id`），群成员离线重连则通过群组联系人的 `groups_updated_at` 时间戳同步新群名。
+- 设计限制：Redis Pub/Sub 为 fire-and-forget，不提供离线事件重放/至少一次投递；客户端依赖消息 keyset 同步、联系人时间戳、在线状态快照与重连补偿恢复最终一致性，事件 ID 当前不参与客户端去重/断点续传。
 - 客户端收到 `LoginIn`/`LoginOut` 时根据 `actor_user_id` 发出 `ClientEvent::OnlineStatusChanged` 与 `ContactsUpdated`；连接状态通过 `ClientEvent::ConnectionStateChanged` 透传。
 
 ### 2.7 数据存储层
