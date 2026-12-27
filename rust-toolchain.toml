@@ -1,0 +1,5 @@
+[toolchain]
+# 始终跟随最新 stable 工具链；CI 通过 rustup update/最新 stable 安装。
+channel = "stable"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

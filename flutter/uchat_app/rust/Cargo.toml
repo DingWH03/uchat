@@ -11,10 +11,13 @@ crate-type = ["cdylib", "staticlib"]
 [dependencies]
 uchat_client = { path = "../../../lib/uchat_client" }
 uchat_model = { path = "../../../crate/uchat_model", default-features = false }
-flutter_rust_bridge = "=2.11.1"
+flutter_rust_bridge = "=2.13.0"
 serde = { version = "1.0.219", features = ["derive"] }
 serde_json = "1.0.140"
 tokio = { version = "1.45.1", features = ["rt-multi-thread", "sync", "macros"] }
 anyhow = "1.0.98"
 log = "0.4"
 once_cell = "1.21"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(frb_expand)"] }

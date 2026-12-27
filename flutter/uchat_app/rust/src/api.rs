@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use once_cell::sync::Lazy;
 use tokio::sync::Mutex;
-use uchat_client::event::{ClientEvent, ConnectionState};
 use uchat_client::UchatClient;
+use uchat_client::event::{ClientEvent, ConnectionState};
 use uchat_model::{ContactList, SessionMessage, UserDetailedInfo};
 
 static CLIENT: Lazy<Mutex<Option<Arc<UchatClient>>>> = Lazy::new(|| Mutex::new(None));
@@ -110,7 +110,10 @@ pub async fn get_conversations() -> anyhow::Result<Vec<ConversationDto>> {
     Ok(convs.into_iter().map(ConversationDto::from).collect())
 }
 
-pub async fn open_conversation(peer_id: u32, is_group: bool) -> anyhow::Result<Vec<ChatMessageDto>> {
+pub async fn open_conversation(
+    peer_id: u32,
+    is_group: bool,
+) -> anyhow::Result<Vec<ChatMessageDto>> {
     let client = get_client().await?;
     let messages = client.open_conversation(peer_id, is_group).await?;
     Ok(messages.into_iter().map(ChatMessageDto::from).collect())
@@ -167,8 +170,10 @@ pub async fn send_media_message(
     data: Vec<u8>,
 ) -> anyhow::Result<String> {
     let client = get_client().await?;
-    let msg = client.send_media(peer_id, is_group, &file_name, data).await?;
-    Ok(serde_json::to_string(&msg)?)
+    let queued = client
+        .send_media(peer_id, is_group, &file_name, data)
+        .await?;
+    Ok(serde_json::json!({ "queued": queued }).to_string())
 }
 
 pub async fn get_friend_requests_json() -> anyhow::Result<String> {
@@ -241,11 +246,7 @@ pub async fn send_typing(peer_id: u32, is_group: bool) -> anyhow::Result<()> {
     client.send_typing(peer_id, is_group).await
 }
 
-pub async fn edit_message(
-    message_id: u64,
-    is_group: bool,
-    message: String,
-) -> anyhow::Result<()> {
+pub async fn edit_message(message_id: u64, is_group: bool, message: String) -> anyhow::Result<()> {
     let client = get_client().await?;
     client.edit_message(message_id, is_group, &message).await
 }

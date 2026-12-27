@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
@@ -44,13 +44,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   DateTime? _lastTypingSent;
   final Map<int, Timer> _typingTimers = {};
   final Set<int> _typingUsers = {};
+  ProviderContainer? _container;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _container = ProviderScope.containerOf(context, listen: false);
+  }
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
-    ref.read(activeChatProvider.notifier).state =
-        (peerId: widget.peerId, isGroup: widget.isGroup);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(activeChatProvider.notifier).state =
+            (peerId: widget.peerId, isGroup: widget.isGroup);
+      }
+    });
     _loadInitial();
   }
 
@@ -186,42 +197,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   Future<void> _sendMedia() async {
-    final controller = TextEditingController();
-    final path = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.tr('发送文件/图片')),
-        content: TextField(
-          controller: controller,
-          decoration: InputDecoration(
-            labelText: context.tr('本地文件路径'),
-            hintText: '/path/to/file.png',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.tr('取消')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: Text(context.tr('发送')),
-          ),
-        ],
-      ),
-    );
-    if (path == null || path.isEmpty || _sending) return;
+    if (_sending) return;
+    final file = await openFile();
+    if (file == null) return;
     try {
-      final file = File(path);
       final bytes = await file.readAsBytes();
-      final name = path.split(Platform.pathSeparator).last;
       setState(() => _sending = true);
       final repo = ref.read(chatRepositoryProvider);
       await repo.sendMediaMessage(
         peerId: widget.peerId,
         isGroup: widget.isGroup,
-        fileName: name,
+        fileName: file.name,
         bytes: bytes,
       );
       final messages = await repo.openConversation(widget.peerId, widget.isGroup);
@@ -541,9 +527,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   @override
   void dispose() {
-    final active = ref.read(activeChatProvider);
-    if (active?.peerId == widget.peerId && active?.isGroup == widget.isGroup) {
-      ref.read(activeChatProvider.notifier).state = null;
+    final container = _container;
+    if (container != null) {
+      final active = container.read(activeChatProvider);
+      if (active?.peerId == widget.peerId &&
+          active?.isGroup == widget.isGroup) {
+        container.read(activeChatProvider.notifier).state = null;
+      }
     }
     for (final timer in _typingTimers.values) {
       timer.cancel();

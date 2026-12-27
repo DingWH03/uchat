@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions-rust-lang/setup-rust-toolchain@v1
         with:
-          toolchain: 1.100.0
+          toolchain: stable
           components: rustfmt, clippy
       - name: Version consistency
         run: python3 tools/check_version.py
@@ -32,6 +32,10 @@ jobs:
           SQLX_OFFLINE: "true"
         run: |
           cargo check -p uchat-server --no-default-features --features mysql,session-redis,cache-redis
+      - name: Flutter Rust bridge fmt/clippy
+        run: |
+          cargo fmt --manifest-path flutter/uchat_app/rust/Cargo.toml -- --check
+          cargo clippy --manifest-path flutter/uchat_app/rust/Cargo.toml --all-targets -- -D warnings
       - name: Test workspace
         env:
           SQLX_OFFLINE: "true"
@@ -64,7 +68,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.50.3
           channel: stable
       - name: Pub get
         run: flutter pub get

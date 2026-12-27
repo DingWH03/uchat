@@ -1,5 +1,5 @@
-import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
@@ -71,36 +71,20 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
   }
 
   Future<void> _uploadAvatar() async {
-    final controller = TextEditingController();
-    final path = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.tr('上传头像')),
-        content: TextField(
-          controller: controller,
-          decoration: InputDecoration(
-            labelText: context.tr('本地图片路径（PNG/JPEG/WebP，≤2MiB）'),
-            border: OutlineInputBorder(),
-          ),
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(
+          label: 'Images',
+          extensions: ['png', 'jpg', 'jpeg', 'webp'],
+          mimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.tr('取消')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: Text(context.tr('上传')),
-          ),
-        ],
-      ),
+      ],
     );
-    if (path == null || path.isEmpty) return;
+    if (file == null) return;
     try {
       final repo = ref.read(chatRepositoryProvider);
-      final bytes = await repo.readLocalFile(path);
-      final name = path.split(Platform.pathSeparator).last;
-      await repo.uploadAvatar(name, bytes);
+      final bytes = await file.readAsBytes();
+      await repo.uploadAvatar(file.name, bytes);
       await _loadAvatar();
       ref.invalidate(clientStateProvider);
       if (mounted) {
