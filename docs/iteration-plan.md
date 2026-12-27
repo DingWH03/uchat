@@ -57,7 +57,7 @@
 | ID | 优先级 | 状态 | 领域 | 概述 |
 |----|--------|------|------|------|
 | [ISSUE-001](#issue-001) | P0 | 待验收 | 协议/实时消息 | WebSocket 统一二进制帧并加固解码边界；待 WS handler 级与真实集成验证 |
-| [ISSUE-002](#issue-002) | P0 | 待验收 | 安全/管理后台 | `/manager/` 仪表盘已鉴权、只读并隐藏 session_id；待 HTTP 级 401/403 集成验证 |
+| [ISSUE-002](#issue-002) | P0 | 待验收 | 安全/管理后台 | 管理 API 仅内部监听 + 独立 `uchat-admin` 面板（同源代理/Origin 校验/安全头）；待完整自动化代理/浏览器 E2E |
 | [ISSUE-003](#issue-003) | P0 | 待验收 | 安全/配置 | 配置 Debug 脱敏、示例配置/文档对齐、`.env` 移出跟踪；待完整日志审计验证 |
 | [ISSUE-004](#issue-004) | P0 | 待验收 | 认证/会话 | bcrypt cost 12 透明升级、256-bit 令牌、Cookie 属性/清除、登录限速；待完整集成测试 |
 | [ISSUE-005](#issue-005) | P0 | 待验收 | 同步/数据一致性 | 毫秒统一、keyset 游标、limit 裁剪、事务游标、SQLite 复合主键迁移；待 DB/Flutter 验证 |
@@ -135,7 +135,7 @@
 - **优先级**：P0
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-004`
-- **进展**：已重写 `handle_admin_dashboard`：校验管理员 Cookie/session（401/403）、移除全部写操作 query、页面只读且仅显示会话序号/IP/创建时间而不输出原始 session_id；有 HTML 脱敏单元测试；本地直连实测匿名/普通用户 401/403、管理员 200，`/manager` 与 `/manager/` 均兼容且页面无原始 session_id。新增独立 `admin/` Web 管理面板模块（原生 HTML/CSS/JS，服务端内嵌于 `/admin/`），覆盖概览、在线会话、用户/好友/角色与聊天记录管理，提供管理员登录与退出。剩余：统一管理路由中间件与 CSRF/安全头（目前其它管理 handler 仍各自重复校验）、面板的自动化浏览器/E2E 测试。
+- **进展**：已按 ADR-0003 完成管理面拆分。主服务公网路由移除 `/manager/**` 与 `/admin/**`；新增 `[admin]` 内部管理监听（默认 `127.0.0.1:25598`，可 `enabled=false` 关闭），仅内部管理监听器通过中间件信任 `X-Forwarded-For` 还原客户端 IP；公网与内部路由分别由 `public_router` / `admin_router` 构建。新增独立 Rust 服务 `bin/admin`（`uchat-admin`，默认 `127.0.0.1:25600`，上游 `UCHAT_ADMIN_UPSTREAM`）：内嵌 `admin/` 静态面板，/admin/ 提供页面；同源代理白名单 `/auth/{login,logout,check_session}`、`/manager`、`/manager/**`；对 POST/DELETE 等校验 `Origin`/`Referer` 与 `Host` 同源；所有响应添加 CSP、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`；代理覆盖写 `X-Forwarded-For`。原有 dashboard 只读脱敏与鉴权保留在内部管理路由。本地实测：公网 `/manager`、`/manager/`、`/admin/` 均 404；内部管理端口匿名 `/manager` 401；经 `uchat-admin` 用同源 Origin 登录 200 并透传 Cookie，无/错误 Origin 返回 403；代理后 `/auth/check_session` 返回 Admin、`/manager/user/count/list` 与角色修改正常；退出透传清除 Cookie；伪造 `X-Forwarded-For` 被代理覆盖，主服务日志记录真实对端 IP；管理服务 4 个单元测试通过。剩余：管理 API 统一鉴权中间件（目前各 handler 仍各自重复校验）、多级可信代理配置、面板自动化浏览器/代理 E2E 测试。
 
 - **现状**：
   - `bin/server/src/api/handler/manager/dashboard.rs` 的 `handle_admin_dashboard` 未检查 Cookie/session，也没有校验管理员角色。
@@ -382,7 +382,7 @@
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-003`、`ISSUE-011`
-- **进展**：已移除未加入 workspace 的 `bin/client`、`lib/uchat_client/src/ffi` 重复 FFI 模块与未使用的 `flutter_rust_bridge` 依赖、未使用的 `state/model.rs`、空 `event_manager` 模块及空管理路由占位文件；新增独立 `admin/` Web 管理面板模块（`/admin/`）。剩余：引入根 `VERSION` 与多语言版本同步脚本、同步 OpenAPI 预生成文档与 `limit`/`after_id`/配置字段、修正 Flutter 默认服务器端口等。
+- **进展**：已移除未加入 workspace 的 `bin/client`、`lib/uchat_client/src/ffi` 重复 FFI 模块与未使用的 `flutter_rust_bridge` 依赖、未使用的 `state/model.rs`、空 `event_manager` 模块及空管理路由占位文件；新增独立 `admin/` 静态面板模块与 `bin/admin`（`uchat-admin`）Rust 服务，主服务与管理面监听分离。剩余：引入根 `VERSION` 与多语言版本同步脚本、同步 OpenAPI 预生成文档与 `limit`/`after_id`/配置字段、修正 Flutter 默认服务器端口等。
 
 - **现状**：
   - ~~`bin/client/` 仍在仓库但不在 workspace~~（已移除）；`bin/client/` 与 `lib/uchat_client/src/ffi/` 的重复 FFI 清理已完成。

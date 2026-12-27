@@ -14,7 +14,7 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- 新增独立 Web 管理面板模块 `admin/`（服务端内嵌提供 `/admin/`）：管理员登录、在线用户/会话管理、用户与好友管理、角色调整、聊天记录查看/删除。
+- 新增独立 Rust 管理服务 `bin/admin`（`uchat-admin`）与 `admin/` Web 面板模块：同源代理 `/auth`、`/manager` 到主服务内部管理监听，支持管理员登录、在线用户/会话、用户/好友/角色与聊天记录管理；增加 Origin/CSRF 校验与安全响应头。
 - 服务端消息增量接口（after）支持 `limit` 参数（默认 500，裁剪到 1..=500）与可选 `after_id` keyset 游标；登录成功下发带 `HttpOnly; SameSite=Lax; Max-Age` 的 `session_id` Cookie。
 - 客户端新增 SQLite 本地缓存、增量同步、事件广播、Cookie Jar 会话保持；同步游标使用 `(timestamp, message_id)` 并在单事务中写消息与游标。
 - Flutter 端新增 Riverpod 状态管理、主框架/会话/通讯录/我的页面、服务器地址设置与聊天消息组件；消息时间戳统一按毫秒显示。
@@ -22,6 +22,7 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 主服务拆分监听：公网端口不再暴露 `/manager/**` 与 `/admin/**`；新增 `[admin]` 内部管理监听（默认 `127.0.0.1:25598`，可禁用），仅信任内部管理监听器上的 `X-Forwarded-For`。
 - 清理仓库遗留：移除未加入 workspace 的 `bin/client`、未使用的 `lib/uchat_client/src/ffi` 与 `flutter_rust_bridge` 依赖、空 `event_manager` 模块与未使用的状态模型文件。
 - Flutter 登录页与聊天页重构，业务访问改为 repository/provider 结构；新增生成绑定。
 - WebSocket 数据通道统一为二进制 `FrameCodec` 帧，服务端/客户端拒绝文本业务帧，并增加帧/消息/事件长度与边界校验。

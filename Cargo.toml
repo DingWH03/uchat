@@ -1,8 +1,14 @@
 [workspace]
 resolver = "3"
 members = [
-    "bin/server",            # 服务端
+    "bin/server",            # 主服务端（公网 API + 内部管理 API 监听）
+    "bin/admin",             # 独立管理面板服务（静态面板 + 管理 API 同源代理）
     "lib/uchat_client",      # 客户端库（Flutter FFI）
     "crate/uchat_model",     # 公共数据模型
 ]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
 

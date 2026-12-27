@@ -1,4 +1,3 @@
-mod admin_panel;
 mod api;
 mod cache;
 mod config;

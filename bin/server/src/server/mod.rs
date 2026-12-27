@@ -14,9 +14,14 @@ use crate::session::create_session_manager;
 use crate::cache::{create_cache_manager, CacheConfig};
 use crate::storage::{StorageBackend, StorageConfig, init_storage};
 use crate::utils::build_info::{PKG_NAME, PKG_AUTHORS, VERSION, BUILD_TIME, VERSION_CODE};
-use axum::{Extension, Router};
+use axum::{
+    Extension, Router,
+    extract::{ConnectInfo, Request as AxumRequest},
+    middleware::{self, Next},
+    response::Response,
+};
 use log::{error, info};
-use route::router;
+use route::{admin_router, public_router};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -29,7 +34,25 @@ pub struct AppState {
 
 pub struct Server {
     addr: SocketAddr,
+    admin_addr: Option<SocketAddr>,
     app: Router,
+    admin_app: Option<Router>,
+}
+
+/// 内部管理监听器仅由受信任的 `uchat-admin` 代理访问：
+/// 用其写入的 `X-Forwarded-For` 还原真实客户端 IP 供登录限速/审计使用。
+async fn trust_forwarded_ip(mut req: AxumRequest, next: Next) -> Response {
+    if let Some(ip) = req
+        .headers()
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .and_then(|value| value.trim().parse::<std::net::IpAddr>().ok())
+    {
+        req.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::new(ip, 0)));
+    }
+    next.run(req).await
 }
 
 impl Server {
@@ -128,8 +151,24 @@ impl Server {
         )));
         let manager = Arc::new(Mutex::new(Manager::new(db, sessions, storage)));
         let state = AppState { request, manager };
-        // 构建路由
-        let mut app = router().layer(Extension(state));
+
+        let admin_addr = if config.admin.enabled {
+            let parsed = config.admin.address.parse::<SocketAddr>().unwrap_or_else(|e| {
+                error!("无效的管理 API 监听地址 {}: {}", config.admin.address, e);
+                panic!("无效的管理 API 监听地址");
+            });
+            if parsed == addr {
+                error!("管理 API 监听地址不能与公网监听地址相同: {}", addr);
+                panic!("管理 API 监听地址不能与公网监听地址相同");
+            }
+            Some(parsed)
+        } else {
+            info!("管理 API 内部监听已禁用");
+            None
+        };
+
+        // 公网路由：不挂载 /manager/** 与管理面板
+        let mut app = public_router().layer(Extension(state.clone()));
 
         // 条件编译：仅在启用 swagger 特性时添加
         #[cfg(feature = "swagger")]
@@ -140,10 +179,28 @@ impl Server {
                 app.merge(SwaggerUi::new("/swagger").url("/api-docs/openapi.json", doc::openapi()));
         }
 
-        Server { addr, app }
+        // 内部管理路由：仅挂载在独立管理监听地址上
+        let admin_app = admin_addr.map(|_| {
+            admin_router()
+                .layer(Extension(state))
+                .layer(middleware::from_fn(trust_forwarded_ip))
+        });
+
+        Server {
+            addr,
+            admin_addr,
+            app,
+            admin_app,
+        }
     }
 
     pub async fn run(self) -> Result<(), Box<dyn std::error::Error>> {
+        let Server {
+            addr,
+            admin_addr,
+            app,
+            admin_app,
+        } = self;
         let banner = r#"
             _    _          _               _
             | |  | |        | |             | |
@@ -160,12 +217,42 @@ impl Server {
         println!("版本代号     : {}", VERSION_CODE);
         println!("作者         : {}", PKG_AUTHORS);
         println!("构建时间     : {}", BUILD_TIME);
-        println!("监听地址     : http://{}", self.addr);
+        println!("公网监听地址 : http://{}", addr);
+        match admin_addr {
+            Some(admin_addr) => println!("管理 API 地址: http://{}（仅内部网络访问）", admin_addr),
+            None => println!("管理 API 地址: 已禁用"),
+        }
         let now = chrono::Local::now();
         println!("启动时间     : {}\n", now.format("%Y-%m-%d %H:%M:%S"));
 
-        let listener = tokio::net::TcpListener::bind(self.addr).await?;
-        axum::serve(listener, self.app.into_make_service_with_connect_info::<SocketAddr>()).await?;
+        let listener = tokio::net::TcpListener::bind(addr).await?;
+        match (admin_addr, admin_app) {
+            (Some(admin_addr), Some(admin_app)) => {
+                let admin_listener = tokio::net::TcpListener::bind(admin_addr).await?;
+                let public_service = async move {
+                    axum::serve(
+                        listener,
+                        app.into_make_service_with_connect_info::<SocketAddr>(),
+                    )
+                    .await
+                };
+                let admin_service = async move {
+                    axum::serve(
+                        admin_listener,
+                        admin_app.into_make_service_with_connect_info::<SocketAddr>(),
+                    )
+                    .await
+                };
+                tokio::try_join!(public_service, admin_service)?;
+            }
+            _ => {
+                axum::serve(
+                    listener,
+                    app.into_make_service_with_connect_info::<SocketAddr>(),
+                )
+                .await?;
+            }
+        }
         Ok(())
     }
 }

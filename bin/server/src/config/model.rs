@@ -6,8 +6,35 @@ pub struct AppConfig {
     pub database: DatabaseConfig,
     pub redis: RedisConfig,
     pub server: ServerConfig,
+    #[serde(default)]
+    pub admin: AdminConfig,
     pub minio: MinioConfig,
     pub local: LocalStorageConfig,
+}
+
+fn default_admin_enabled() -> bool {
+    true
+}
+
+fn default_admin_address() -> String {
+    "127.0.0.1:25598".to_string()
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct AdminConfig {
+    #[serde(default = "default_admin_enabled")]
+    pub enabled: bool,
+    #[serde(default = "default_admin_address")]
+    pub address: String,
+}
+
+impl Default for AdminConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_admin_enabled(),
+            address: default_admin_address(),
+        }
+    }
 }
 
 #[derive(Deserialize, Clone)]
@@ -107,6 +134,8 @@ mod tests {
         assert_eq!(cfg.server.address, "0.0.0.0:25597");
         assert!(!cfg.server.cookie_secure);
         assert_eq!(cfg.server.session_expire_secs, 7200);
+        assert!(cfg.admin.enabled);
+        assert_eq!(cfg.admin.address, "127.0.0.1:25598");
         assert_eq!(cfg.database.db_type, "postgres");
         assert!(cfg.database.url.contains("username:password"));
         assert_eq!(cfg.redis.sessions.url, "redis://:your_password@host:6379/0");

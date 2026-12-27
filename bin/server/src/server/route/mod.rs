@@ -9,23 +9,27 @@ mod user;
 use crate::api::handler;
 use axum::{Router, routing::get};
 
-pub fn router() -> Router {
+/// 公网 API：不包含管理后台与管理面板路由。
+pub fn public_router() -> Router {
     Router::new()
         .route("/", get(handler::handle_request))
         .route("/ping", get(handler::ping))
-        .route("/admin", get(crate::admin_panel::index))
-        .route("/admin/", get(crate::admin_panel::index))
-        .route("/admin/app.js", get(crate::admin_panel::app_js))
-        .route("/admin/style.css", get(crate::admin_panel::style_css))
         .nest("/auth", authentication::router())
         .nest("/friend", friend::router())
         .nest("/group", group::router())
         .nest("/message", message::router())
+        .nest("/user", user::router())
+}
+
+/// 内部管理 API：仅由主服务的内部管理监听器挂载，供独立 `uchat-admin` 服务代理访问。
+pub fn admin_router() -> Router {
+    Router::new()
+        .route("/ping", get(handler::ping))
+        .nest("/auth", authentication::router())
         .nest("/manager", manager::router())
         // 兼容带尾斜杠的管理后台访问路径；权限校验由 handler 统一执行。
         .route(
             "/manager/",
             get(handler::manager::dashboard::handle_admin_dashboard),
         )
-        .nest("/user", user::router())
 }

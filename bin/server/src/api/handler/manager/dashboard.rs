@@ -64,7 +64,7 @@ fn render_dashboard(tree: &OnlineUserTree) -> String {
 <body>
     <div class="container">
         <h1>UChat 在线用户列表</h1>
-        <p class="hint">只读概览；完整管理功能请打开 <a href="/admin/">管理面板</a>，会话管理通过需要管理员鉴权的管理 API 执行。</p>
+        <p class="hint">只读概览；完整管理功能请通过独立管理面板（uchat-admin）访问，会话管理通过需要管理员鉴权的管理 API 执行。</p>
 "#,
     );
 

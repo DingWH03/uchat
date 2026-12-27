@@ -8,6 +8,7 @@
 |------|------|------|----------|
 | [0001](0001-rust-core-flutter-ui.md) | Rust 共享模型/客户端核心与 Flutter UI 边界 | Accepted | monorepo、FRB、Rust 业务状态、SQLite 本地缓存 |
 | [0002](0002-websocket-protocol.md) | 统一 WebSocket 协议并引入版本/大小约束 | Accepted | 统一二进制帧 FrameCodec、协议版本、帧上限 |
+| [0003](0003-admin-panel-service.md) | 独立 Rust 管理面板服务与内部管理 API 监听 | Accepted | uchat-admin、内部管理端口、同源代理、CSRF/安全头 |
 
 ## 状态约定
 

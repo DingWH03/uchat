@@ -13,15 +13,16 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 - MinIO 对象存储（头像上传）
 - Rust 客户端核心：HTTP/WS、增量同步、事件广播、SQLite 本地缓存
 - Flutter 应用：登录/注册、会话列表、通讯录、聊天页、个人页、服务器地址设置
-- 独立 Web 管理面板（`admin/`，由服务端在 `/admin/` 内嵌提供）：管理员登录、在线会话、用户/好友/消息管理
+- 独立 Web 管理面板（`admin/` + `bin/admin` Rust 服务，内网 `/admin/` 访问）：管理员登录、在线会话、用户/好友/消息管理；管理 API 独立内部监听
 
 ## 仓库结构
 
 ```text
 .
-├── admin/                      # 独立 Web 管理面板（原生 HTML/CSS/JS，由服务端内嵌）
+├── admin/                      # 独立 Web 管理面板（原生 HTML/CSS/JS，由 uchat-admin 内嵌）
 ├── bin/
-│   └── server/                 # Rust 服务端（axum，当前 workspace 成员）
+│   ├── server/                 # 主服务端（axum：公网 API + 内部管理 API 监听）
+│   └── admin/                  # 独立管理面板服务（uchat-admin：静态面板 + 同源 API 代理）
 ├── crate/
 │   └── uchat_model/            # 共享模型、REST DTO、二进制帧、事件定义
 ├── lib/
@@ -81,7 +82,19 @@ python3 tools/init_mysql.py
 RUST_LOG=debug cargo run -p uchat-server
 ```
 
-服务端默认监听配置中的 `server.address`（模板为 `0.0.0.0:25597`）。启动前请确保数据库、Redis 与 MinIO 均可用。
+服务端默认监听配置中的 `server.address`（模板为 `0.0.0.0:25597`），并在 `[admin].address`（模板为 `127.0.0.1:25598`）提供仅内部可访问的管理 API；公网端口不挂载 `/manager/**` 与 `/admin/**`。启动前请确保数据库、Redis 与 MinIO 均可用。
+
+### 启动管理面板服务
+
+管理面板是独立的 Rust 服务 `bin/admin`，默认监听 `127.0.0.1:25600`，通过同源代理访问内部管理 API：
+
+```bash
+UCHAT_ADMIN_LISTEN=127.0.0.1:25600 \
+UCHAT_ADMIN_UPSTREAM=http://127.0.0.1:25598 \
+RUST_LOG=info cargo run -p uchat-admin
+```
+
+浏览器打开 `http://127.0.0.1:25600/admin/`，使用管理员账号登录。部署时请将管理服务与内部管理端口限制在内网/回环/VPN 后（详见 [admin/README.md](admin/README.md) 与 ADR-0003）。
 
 ### 构建 / 运行 Flutter 应用
 
@@ -100,7 +113,7 @@ flutter run -d linux    # 或目标平台
 
 - Swagger UI：`/swagger`
 - OpenAPI JSON：`/api-docs/openapi.json`
-- 管理面板：`/admin/`（需管理员账号登录；说明见 [admin/README.md](admin/README.md)，只读概览仍在 `/manager`）
+- 管理面板：由独立 `uchat-admin` 服务提供 `http://<admin-host>:25600/admin/`（需管理员账号登录；说明见 [admin/README.md](admin/README.md)）
 
 仓库内预生成的离线文档位于：
 

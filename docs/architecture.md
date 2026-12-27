@@ -40,25 +40,35 @@
                             │ 服务端依赖
 ┌───────────────────────────▼──────────────────────────────────┐
 │ 服务端  (bin/server, axum)                                   │
-│  server/route     路由与 AppState（Request/Manager 全局锁）   │
+│  server/route     公网 API 与内部管理路由按监听器分离          │
 │  api/handler/     HTTP/WS 提取器、鉴权包装与响应转换          │
 │  api/request/     普通业务编排（用户/好友/群组/消息/会话）    │
 │  api/manager/     管理后台业务编排                            │
-│  admin_panel.rs   内嵌 admin/ 静态资源（/admin 面板）         │
 │  db/              MySQL / PostgreSQL 双实现（trait 抽象）     │
 │  session/         SessionManager：内存或 Redis                │
 │  cache/           CacheManager：内存或 Redis                  │
 │  storage/         S3/MinIO 兼容对象存储（当前 MinioStorage）  │
+│  监听器1：公网 API（25597）；监听器2：内部管理 API（25598）   │
 └───────────────┬───────────────────────┬──────────────────────┘
                 │                       │
         PostgreSQL / MySQL          Redis / S3(MinIO/Silo)
-
-Web 管理面板 (admin/) ── 同源 HTTP + Cookie ──► /admin 静态页 + /auth + /manager API
+                                        ▲
+                                        │ 内部 HTTP API（仅内网/回环）
+┌───────────────────────────────────────┴──────────────────────┐
+│ 独立管理服务  (bin/admin, uchat-admin, axum)                  │
+│  admin/ 静态面板（原生 HTML/CSS/JS，内嵌在 /admin/）          │
+│  /auth/{login,logout,check_session}、/manager/** 同源代理     │
+│  Origin/CSRF 校验、安全响应头、X-Forwarded-For 覆盖           │
+└──────────────────────────▲───────────────────────────────────┘
+                           │ 浏览器同源 Cookie（默认 127.0.0.1:25600）
+                           │
+                      Web 管理面板用户
 ```
 
 补充说明：
 
-- 根 `Cargo.toml` workspace 只包含 `bin/server`、`lib/uchat_client`、`crate/uchat_model`；`admin/` 是独立 Web 管理面板模块（原生 HTML/CSS/JS，无 Node 构建链），由服务端内嵌并通过 `/admin/` 提供。
+- 根 `Cargo.toml` workspace 成员为 `bin/server`、`bin/admin`、`lib/uchat_client`、`crate/uchat_model`；`admin/` 是独立 Web 管理面板静态模块（原生 HTML/CSS/JS，无 Node 构建链），由 `uchat-admin` 内嵌并通过 `/admin/` 提供。
+- 主服务拆分为两个监听地址：`[server].address` 公网 API 不挂载 `/manager/**` 与 `/admin/**`；`[admin].address` 内部管理监听（默认 `127.0.0.1:25598`，可通过 `[admin].enabled=false` 关闭）只供 `uchat-admin` 访问。
 - 已清理历史遗留：`bin/client`（未加入 workspace 的旧客户端）、`lib/uchat_client/src/ffi`（重复 FFI 封装）、未使用的 `flutter_rust_bridge` 依赖、空 `event_manager` 目录与未使用的状态模型文件均已移除。
 - `flutter/uchat_app/rust` 是独立 workspace，通过 path 依赖引用根 crate，以便 `flutter_rust_bridge` 插件独立构建；因此仓库内存在根 `Cargo.lock` 与 `flutter/uchat_app/rust/Cargo.lock` 两份锁文件，依赖变更时需要分别确认。
 - 共享模型 crate 通过 `feature = "mysql"` / `feature = "postgres"` 条件编译数据库类型映射；客户端构建时不启用数据库 feature（`sqlx::Type` 等属性需条件编译，见 `crate/uchat_model/src/model.rs`）。
@@ -111,17 +121,19 @@ flowchart LR
     Req --> Resp["RequestResponse<T>"]
 ```
 
-- 路由按 `/auth`、`/user`、`/friend`、`/group`、`/message`、`/manager` 分组（见 `bin/server/src/server/route/`）。
+- 路由按 `/auth`、`/user`、`/friend`、`/group`、`/message` 分组挂载在公网监听器；`/manager/**` 与管理用 `/auth/*` 只挂载在内部管理监听器（见 `bin/server/src/server/route/` 的 `public_router` / `admin_router`）。
 - 普通接口通过 `auth_with_session` 包装认证：从 Cookie 读取 `session_id`，调用 `SessionManagerTrait::check_session` 取得用户 ID，再把 `Arc<Mutex<Request>>` 与用户 ID 交给业务闭包。
 - 响应统一包装为 `RequestResponse<T> { status, code, message, data }`，其 `IntoResponse` 同时把 `code` 映射为 HTTP 状态码；认证与分页接口已改为脱敏错误提示，其余普通接口仍存在透传内部错误字符串的情况（`ISSUE-007` 继续清理）。
 - 服务端 `AppState` 只有两个全局锁：`request: Arc<Mutex<Request>>` 与 `manager: Arc<Mutex<Manager>>`。handler 在业务闭包内再次 `lock().await`，并在持有锁期间执行数据库/缓存/对象存储等异步调用（`ISSUE-006`）。
 
 ### 2.3 管理后台接口与管理面板
 
-- `/manager/**` 下所有管理 handler 读取 Cookie 并通过 `SessionManagerTrait::check_session_role` 检查 `RoleType::Admin`；未登录返回 401，非管理员返回 403。
-- `GET /manager`（兼容 `/manager/`）的 `handle_admin_dashboard` 已改为**只读概览**：必须管理员会话访问；不再接受 `clear_all` / `remove_user` 等写操作 query；页面不输出原始 `session_id`（仅显示会话序号、IP、创建时间）；并链接到完整管理面板。对应 HTML 渲染有单元测试确保不泄露 session_id 与操作表单（`ISSUE-002`）。
-- **Web 管理面板**：独立模块 `admin/` 提供原生 HTML/CSS/JS 单页面板（无外部 CDN、无 Node 构建链），由 `bin/server/src/admin_panel.rs` 在编译时内嵌并通过 `/admin/`（及 `/admin/app.js`、`/admin/style.css`）提供。面板支持管理员登录、概览统计、在线用户/会话管理、用户列表/详情/角色调整/删除、好友关系查看/删除、近期私聊消息查看/删除；所有数据操作仍调用 `/auth/*` 与 `/manager/*` API，页面不直接持有权限。说明见 [admin/README.md](../admin/README.md)。
-- 当前管理 API 尚未统一 CSRF 令牌/中间件包装，各 handler 仍重复做 Cookie+角色校验；已登记在 `ISSUE-002` 与 `admin/README.md` 的安全说明中。
+- 管理 API（`/manager/**`）不挂载在公网 API 端口，只挂载在主服务的**内部管理监听器**（`[admin].address`，默认 `127.0.0.1:25598`）；`[admin].enabled=false` 可禁用。`/manager/**` 下所有 handler 读取 Cookie 并通过 `SessionManagerTrait::check_session_role` 检查 `RoleType::Admin`；未登录 401，非管理员 403。
+- `GET /manager`（兼容 `/manager/`）的 `handle_admin_dashboard` 为**只读概览**：必须管理员会话访问；不再接受 `clear_all` / `remove_user` 等写操作 query；页面不输出原始 `session_id`（仅显示会话序号、IP、创建时间）。HTML 渲染有单元测试确保不泄露 session_id 与操作表单（`ISSUE-002`）。
+- **独立管理服务 `bin/admin`（`uchat-admin`）**：axum 服务，默认监听 `127.0.0.1:25600`（`UCHAT_ADMIN_LISTEN`），上游 `http://127.0.0.1:25598`（`UCHAT_ADMIN_UPSTREAM`）。它内嵌 `admin/` 静态面板并通过 `/admin/`（及 `/admin/app.js`、`/admin/style.css`）提供；根路径 `/` 重定向到 `/admin/`；`/healthz` 返回健康文本。
+- **同源代理与安全**：`uchat-admin` 仅代理白名单路径 `/auth/login`、`/auth/logout`、`/auth/check_session`、`/manager` 与 `/manager/**`；对 POST/DELETE 等状态变更校验 `Origin`/`Referer` 与请求 `Host` 同源；所有响应附加 CSP、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy` 安全头；代理覆盖写 `X-Forwarded-For` 为连接对端地址，主服务仅在内部管理监听器中间件中信任该头（用于 session IP 与登录限速）。面板不直接连接 DB/Redis/S3。
+- 面板支持管理员登录、概览统计、在线用户/会话管理、用户列表/详情/角色调整/删除、好友关系查看/删除、近期私聊消息查看/删除；说明见 [admin/README.md](../admin/README.md)，决策见 [ADR-0003](adr/0003-admin-panel-service.md)。
+- 当前管理 API 仍由各 handler 重复校验 Cookie/管理员角色，尚未抽成统一鉴权中间件；后续可继续统一，并补充面板代理/安全头的自动化集成测试（`ISSUE-002`）。
 
 ### 2.4 WebSocket 实时通道与协议
 
@@ -186,9 +198,10 @@ flowchart LR
 
 ```text
 .
-├── admin/                      # 独立 Web 管理面板（原生 HTML/CSS/JS，由服务端内嵌到 /admin/）
+├── admin/                      # 独立 Web 管理面板静态资源（原生 HTML/CSS/JS，由 uchat-admin 内嵌）
 ├── bin/
-│   └── server/                 # axum 服务端（当前 workspace 成员）
+│   ├── server/                 # 主服务端（axum：公网 API + 内部管理 API 监听）
+│   └── admin/                  # 独立管理面板服务 uchat-admin（静态面板 + 同源 API 代理）
 ├── crate/
 │   └── uchat_model/            # 共享数据模型、REST DTO、二进制帧、事件
 ├── lib/
@@ -222,7 +235,7 @@ Flutter 端目录职责：
 | 领域 | 当前状态 | 待办/问题编号 |
 |------|----------|---------------|
 | 实时消息 | 已统一二进制帧并加固解码边界；单元测试与本地双客户端 live E2E（私聊/群聊/事件）通过；待 WS handler 级单元测试与显式版本协商/ACK | ISSUE-001（待验收） |
-| 管理后台 | 仪表盘已加管理员鉴权、移除写操作并隐藏 session_id；新增独立 `admin/` Web 管理面板（`/admin/`）；本地 HTTP 实测 `/manager` 与 `/manager/` 匿名 401、普通用户 403、管理员 200 且无 session_id 泄漏 | ISSUE-002（待验收） |
+| 管理后台 | 管理 API 仅挂内部管理监听（默认 `127.0.0.1:25598`），公网端口不暴露 `/manager`/`/admin`；独立 `uchat-admin`（默认 25600）提供 `/admin/` 并同源代理管理 API，带 Origin/CSRF 校验、安全头与 XFF 覆盖；面板功能已拆分完成，待自动化代理/浏览器 E2E 覆盖 | ISSUE-002（待验收） |
 | 配置与密钥 | 配置 Debug 已脱敏、示例模板对齐、新增配置解析/脱敏测试；日志中密码/session 已脱敏 | ISSUE-003（待验收） |
 | 认证安全 | bcrypt cost 12 + 登录透明升级、256-bit 随机令牌、Cookie 属性/退出清除、按 IP 登录限速、统一认证错误；本地实测限速 429、Cookie 属性/清除与统一 401；客户端安全存储、HTTPS/TLS 与旧哈希重哈希 E2E 待做 | ISSUE-004（待验收） |
 | 同步一致性 | 毫秒单位统一、`(timestamp, after_id)` keyset 游标、limit 1..=500、事务内消息+游标、SQLite 复合主键迁移与本地分页 tie-breaker；本地 PostgreSQL 同毫秒分页/limit 裁剪与 Flutter analyze/test 验证通过；MySQL 验证待做 | ISSUE-005（待验收） |
@@ -231,9 +244,9 @@ Flutter 端目录职责：
 | 客户端存储 | SQLite 无 `user_version` 版本迁移；同步 Mutex 阻塞；JSON 迁移每次启动重复；头像下载无上限/安全校验 | ISSUE-008 |
 | 客户端生命周期 | WS 无自动重连/连接状态；旧连接/监听任务未取消；未实现自动登录；事件广播落后丢弃 | ISSUE-009 |
 | 数据库 | 双数据库 SQL 重复维护；仅 PostgreSQL SQLx 缓存；无版本化迁移；现有库索引升级路径未建 | ISSUE-010 |
-| 工程保障 | 已新增 19 个 Rust 单测（协议/配置/安全/授权/存储/同步）；仍无 CI/工具链固定，fmt/clippy 未过，swagger 下载依赖外网，Flutter 检查依赖容器网络 | ISSUE-011 |
+| 工程保障 | 已新增 Rust 单测（协议/配置/安全/授权/存储/同步/管理服务代理边界）；仍无 CI/工具链固定，fmt/clippy 未过，swagger 下载依赖外网，Flutter 检查依赖容器网络 | ISSUE-011 |
 | 仓库/文档 | 已移除 `bin/client`、重复 FFI 模块、未用依赖与空模块；版本号多源、OpenAPI 预生成文档未同步仍待处理 | ISSUE-012（进行中） |
-| 运维可观测性 | 无 health/ready、结构化日志、优雅关闭；MinIO/Redis 强依赖启动；无本地 compose | ISSUE-013 |
+| 运维可观测性 | 管理服务提供 `/healthz`；主服务仍无完整 health/ready、结构化日志、优雅关闭；MinIO/Redis 强依赖启动；无本地 compose | ISSUE-013 |
 | Flutter 体验 | 中文硬编码无 i18n、默认服务器端口仍为 8080、资料/密码修改错误处理不足、缺少头像上传/群成员选择等 | ISSUE-014 |
 
 > 说明：架构文档只描述当前实现与风险，不把计划中的目标写成已完成。标记“待验收”表示代码与本地单元测试已落地，但仍需完整门禁、Flutter/数据库集成或环境验证；实现变化后需同步修订本文件与相关 ADR。

@@ -11,6 +11,11 @@ cookie_secure = false
 # 会话与 Cookie 默认有效期（秒）
 session_expire_secs = 7200
 
+[admin]
+# 独立管理 API 监听（仅供 bin/admin 内网访问；不要暴露到公网）
+enabled = true
+address = "127.0.0.1:25598"
+
 [redis.sessions]
 # 会话存储 Redis（启用 session-redis feature 时使用）
 url = "redis://:your_password@host:6379/0"
