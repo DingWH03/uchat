@@ -3,7 +3,7 @@ use axum_extra::extract::TypedHeader;
 use headers::Cookie;
 use uchat_model::{
     MarkConversationRead,
-    request::{ConversationReadQuery, RequestResponse},
+    request::{ConversationReadQuery, MessageChangeQuery, RequestResponse},
 };
 
 use crate::{api::handler::auth::auth_with_session, server::AppState};
@@ -63,3 +63,32 @@ pub async fn handle_get_read(
 
 #[allow(dead_code)]
 fn _assert_response(_: RequestResponse<()>) {}
+
+/// 获取消息编辑/撤回等变更（用于离线客户端补偿）
+#[utoipa::path(
+    get,
+    path = "/message/changes",
+    params(MessageChangeQuery),
+    responses(
+        (status = 200, description = "获取成功", body = uchat_model::request::RequestResponse<Vec<uchat_model::MessageChange>>),
+        (status = 401, description = "认证失败", body = uchat_model::request::RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/message"
+)]
+pub async fn handle_get_message_changes(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+    Query(query): Query<MessageChangeQuery>,
+) -> impl IntoResponse {
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_message_changes(
+            uid,
+            query.since,
+            query.after_id.unwrap_or(0),
+            query.after_group.unwrap_or(false),
+            query.limit,
+        )
+        .await
+    })
+    .await
+}

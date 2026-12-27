@@ -58,7 +58,10 @@ use crate::api::handler::request::message::private::__path_handle_get_latest_tim
 use crate::api::handler::request::message::private::__path_handle_get_private_messages_after_timestamp;
 use crate::api::handler::request::message::private::__path_handle_get_session_message;
 use crate::api::handler::request::message::read::{
-    __path_handle_get_read, __path_handle_mark_read,
+    __path_handle_get_message_changes, __path_handle_get_read, __path_handle_mark_read,
+};
+use crate::api::handler::request::push::{
+    __path_handle_register_push_token, __path_handle_unregister_push_token,
 };
 use crate::api::handler::request::user::avatar::__path_handle_upload_avatar;
 use crate::api::handler::request::user::contact::__path_handle_get_contact_list;
@@ -85,7 +88,7 @@ use utoipa::OpenApi;
         handle_creat_group, handle_info_group, handle_join_group, handle_leave_group, handle_list_group, handle_members_group,
         handle_get_friend_requests, handle_accept_friend_request, handle_reject_friend_request, handle_delete_friend,
         handle_group_members_detail, handle_update_group_name, handle_remove_group_member, handle_set_group_role,
-        handle_send_media, handle_mark_read, handle_get_read, handle_healthz, handle_readyz,
+        handle_send_media, handle_mark_read, handle_get_read, handle_get_message_changes, handle_register_push_token, handle_unregister_push_token, handle_healthz, handle_readyz,
         // 下面都是manager接口，即必须管理员权限才能访问的api
         // ----------------message----------------
         handle_get_group_message, handle_get_session_message,
@@ -118,6 +121,9 @@ use utoipa::OpenApi;
             uchat_model::MarkConversationRead,
             uchat_model::ConversationReadCursor,
             uchat_model::SessionMessage,
+            uchat_model::MessageChange,
+            uchat_model::request::MessageChangeQuery,
+            uchat_model::request::PushTokenRequest,
             uchat_model::PreviewGroupMessage,
             uchat_model::FullGroupMessage,
         )
@@ -129,6 +135,7 @@ use utoipa::OpenApi;
         (name = "request/group", description = "常规api：群组"),
         (name = "request/message", description = "常规api：聊天记录"),
         (name = "request/user", description = "常规api：个人信息"),
+        (name = "request/push", description = "常规api：离线推送 token"),
         (name = "manager/message", description = "后台管理：聊天记录"),
         (name = "manager/online", description = "后台管理：在线用户与会话"),
         (name = "manager/user", description = "后台管理：用户"),

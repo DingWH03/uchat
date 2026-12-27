@@ -37,6 +37,14 @@ impl FriendDB for MysqlDB {
                 .execute(&mut *tx)
                 .await?;
         }
+        sqlx::query(
+            "UPDATE users SET friends_updated_at = GREATEST(NOW(3), friends_updated_at + INTERVAL 0.001 SECOND)
+             WHERE id IN (?, ?)",
+        )
+        .bind(user_id)
+        .bind(friend_id)
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }
@@ -134,6 +142,14 @@ impl FriendDB for MysqlDB {
         )
         .bind(from_user_id)
         .bind(user_id)
+        .bind(user_id)
+        .bind(from_user_id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query(
+            "UPDATE users SET friends_updated_at = GREATEST(NOW(3), friends_updated_at + INTERVAL 0.001 SECOND)
+             WHERE id IN (?, ?)",
+        )
         .bind(user_id)
         .bind(from_user_id)
         .execute(&mut *tx)

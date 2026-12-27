@@ -1,47 +1,46 @@
+"""手工执行 PostgreSQL 迁移。
+
+服务端启动时会自动执行相同的 `bin/server/migrations/postgres/*.sql`
+并记录到 `_uchat_migrations`；本脚本复用同一批迁移文件，便于 CI/运维在没有
+启动服务时初始化或升级数据库，避免手工维护的 DDL 与迁移漂移。
+"""
+
 import os
+import re
+from pathlib import Path
 
 import psycopg
 
-# --- 读取 config.toml ---
 try:
     import tomllib  # Python 3.11+
 except ModuleNotFoundError:
     import tomli as tomllib  # pip install tomli
 
 CONFIG_PATH = os.getenv("CONFIG_PATH", "config.toml")
+MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "bin/server/migrations/postgres"
 
 
 def load_config(path: str) -> dict:
     with open(path, "rb") as f:
-        cfg = tomllib.load(f)
-    return cfg
+        return tomllib.load(f)
 
 
 def parse_postgres_url(url: str) -> dict:
-    """
-    解析形如 postgresql://user:pass@host:port/db 的连接串
-    """
     if not url.startswith("postgresql://"):
         raise ValueError("DATABASE.url 必须以 postgresql:// 开头")
-
     body = url.replace("postgresql://", "", 1)
     if "@" not in body or "/" not in body:
-        raise ValueError(
-            "DATABASE.url 格式错误，应为 postgresql://user:pass@host:port/db"
-        )
-
+        raise ValueError("DATABASE.url 格式错误，应为 postgresql://user:pass@host:port/db")
     credentials, host_db = body.split("@", 1)
     if ":" not in credentials:
         raise ValueError("DATABASE.url 缺少密码部分，应为 user:password")
     user, password = credentials.split(":", 1)
-
     host_port, db = host_db.split("/", 1)
     if ":" in host_port:
         host, port = host_port.split(":", 1)
         port = int(port)
     else:
         host, port = host_port, 5432
-
     return {
         "user": user,
         "password": password,
@@ -51,269 +50,126 @@ def parse_postgres_url(url: str) -> dict:
     }
 
 
-cfg = load_config(CONFIG_PATH)
-
-# --- 数据库配置 ---
-db_type = (cfg.get("database", {}).get("type") or "").lower()
-db_url = cfg.get("database", {}).get("url")
-if db_type != "postgres":
-    raise ValueError('仅支持 PostgreSQL：请在 [database] 中设置 type = "postgres"')
-if not db_url:
-    raise ValueError("[database].url 未设置")
-
-db_config = parse_postgres_url(db_url)
-print("解析成功：", db_config)
-
-# --- SQL 定义 ---
-SQL_CREATE_TYPES = [
-    """
-    DO $$ BEGIN
-        CREATE TYPE role_type AS ENUM ('admin', 'user');
-    EXCEPTION
-        WHEN duplicate_object THEN NULL;
-    END $$;
-    """,
-    """
-    DO $$ BEGIN
-        CREATE TYPE message_type AS ENUM ('text', 'image', 'file', 'video', 'audio');
-    EXCEPTION
-        WHEN duplicate_object THEN NULL;
-    END $$;
-    """,
-]
-
-SQL_CREATE_TABLES = [
-    # users
-    """
-    CREATE TABLE IF NOT EXISTS users (
-        id SERIAL PRIMARY KEY,
-        username VARCHAR(255) NOT NULL,
-        password_hash VARCHAR(255) NOT NULL,
-        role role_type NOT NULL DEFAULT 'user',
-        bio VARCHAR(256),
-        avatar_url VARCHAR(255),
-        friends_updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        groups_updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    );
-    """,
-    # messages (private)
-    """
-    CREATE TABLE IF NOT EXISTS messages (
-        id BIGSERIAL PRIMARY KEY,
-        sender_id INTEGER NOT NULL,
-        receiver_id INTEGER NOT NULL,
-        message_type message_type NOT NULL,
-        message TEXT NOT NULL,
-        timestamp BIGINT NOT NULL DEFAULT 0,
-        FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
-        FOREIGN KEY (receiver_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-    """,
-    # friendships
-    """
-    CREATE TABLE IF NOT EXISTS friendships (
-        user_id INTEGER NOT NULL,
-        friend_id INTEGER NOT NULL,
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        PRIMARY KEY (user_id, friend_id),
-        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-        FOREIGN KEY (friend_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-    """,
-    # ugroups
-    """
-    CREATE TABLE IF NOT EXISTS ugroups (
-        id SERIAL PRIMARY KEY,
-        name VARCHAR(255) NOT NULL,
-        creator_id INTEGER NOT NULL,
-        description VARCHAR(256),
-        avatar_url VARCHAR(255),
-        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (creator_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-    """,
-    # group_members
-    """
-    CREATE TABLE IF NOT EXISTS group_members (
-        group_id INTEGER NOT NULL,
-        user_id INTEGER NOT NULL,
-        joined_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        PRIMARY KEY (group_id, user_id),
-        FOREIGN KEY (group_id) REFERENCES ugroups(id) ON DELETE CASCADE,
-        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-    """,
-    # ugroup_messages
-    """
-    CREATE TABLE IF NOT EXISTS ugroup_messages (
-        id BIGSERIAL PRIMARY KEY,
-        group_id INTEGER NOT NULL,
-        sender_id INTEGER NOT NULL,
-        message_type message_type NOT NULL DEFAULT 'text',
-        message TEXT NOT NULL,
-        timestamp BIGINT NOT NULL DEFAULT 0,
-        FOREIGN KEY (group_id) REFERENCES ugroups(id) ON DELETE CASCADE,
-        FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE
-    );
-    """,
-    # view
-    """
-    CREATE OR REPLACE VIEW recent_private_messages_view AS
-    SELECT
-        m.id,
-        m.sender_id,
-        sender.username AS sender_username,
-        m.receiver_id,
-        receiver.username AS receiver_username,
-        m.message_type,
-        LEFT(m.message, 100) AS message_preview,
-        m.timestamp
-    FROM
-        messages AS m
-    JOIN users AS sender ON m.sender_id = sender.id
-    JOIN users AS receiver ON m.receiver_id = receiver.id;
-    """,
-]
-
-SQL_INDEXES = [
-    "CREATE INDEX IF NOT EXISTS idx_sender_receiver_time ON messages (sender_id, receiver_id, timestamp, id);",
-    "CREATE INDEX IF NOT EXISTS idx_receiver_sender_time ON messages (receiver_id, sender_id, timestamp, id);",
-    "CREATE INDEX IF NOT EXISTS idx_receiver_time ON messages (receiver_id, timestamp, id);",
-    "CREATE INDEX IF NOT EXISTS idx_messages_timestamp_id ON messages (timestamp, id);",
-    "CREATE INDEX IF NOT EXISTS idx_user_id ON group_members (user_id, group_id);",
-    "CREATE INDEX IF NOT EXISTS idx_group_time ON ugroup_messages (group_id, timestamp, id);",
-    "CREATE INDEX IF NOT EXISTS idx_group_timestamp_id ON ugroup_messages (timestamp, id);",
-    "CREATE INDEX IF NOT EXISTS idx_sender_group_time ON ugroup_messages (sender_id, group_id, timestamp, id);",
-]
-
-SQL_TRIGGER_FUNCTIONS = [
-    """
-    CREATE OR REPLACE FUNCTION trg_friendships_insert_fn()
-    RETURNS TRIGGER AS $$
-    BEGIN
-        UPDATE users SET friends_updated_at = NOW() WHERE id = NEW.user_id;
-        UPDATE users SET friends_updated_at = NOW() WHERE id = NEW.friend_id;
-        RETURN NEW;
-    END;
-    $$ LANGUAGE plpgsql;
-    """,
-    """
-    CREATE OR REPLACE FUNCTION trg_friendships_delete_fn()
-    RETURNS TRIGGER AS $$
-    BEGIN
-        UPDATE users SET friends_updated_at = NOW() WHERE id = OLD.user_id;
-        UPDATE users SET friends_updated_at = NOW() WHERE id = OLD.friend_id;
-        RETURN OLD;
-    END;
-    $$ LANGUAGE plpgsql;
-    """,
-    """
-    CREATE OR REPLACE FUNCTION trg_group_members_insert_fn()
-    RETURNS TRIGGER AS $$
-    BEGIN
-        UPDATE users SET groups_updated_at = NOW() WHERE id = NEW.user_id;
-        RETURN NEW;
-    END;
-    $$ LANGUAGE plpgsql;
-    """,
-    """
-    CREATE OR REPLACE FUNCTION trg_group_members_delete_fn()
-    RETURNS TRIGGER AS $$
-    BEGIN
-        UPDATE users SET groups_updated_at = NOW() WHERE id = OLD.user_id;
-        RETURN OLD;
-    END;
-    $$ LANGUAGE plpgsql;
-    """,
-]
-
-SQL_TRIGGERS = [
-    "DROP TRIGGER IF EXISTS trg_friendships_insert ON friendships;",
-    """
-    CREATE TRIGGER trg_friendships_insert
-    AFTER INSERT ON friendships
-    FOR EACH ROW
-    EXECUTE FUNCTION trg_friendships_insert_fn();
-    """,
-    "DROP TRIGGER IF EXISTS trg_friendships_delete ON friendships;",
-    """
-    CREATE TRIGGER trg_friendships_delete
-    AFTER DELETE ON friendships
-    FOR EACH ROW
-    EXECUTE FUNCTION trg_friendships_delete_fn();
-    """,
-    "DROP TRIGGER IF EXISTS trg_group_members_insert ON group_members;",
-    """
-    CREATE TRIGGER trg_group_members_insert
-    AFTER INSERT ON group_members
-    FOR EACH ROW
-    EXECUTE FUNCTION trg_group_members_insert_fn();
-    """,
-    "DROP TRIGGER IF EXISTS trg_group_members_delete ON group_members;",
-    """
-    CREATE TRIGGER trg_group_members_delete
-    AFTER DELETE ON group_members
-    FOR EACH ROW
-    EXECUTE FUNCTION trg_group_members_delete_fn();
-    """,
-]
-
-
-def connect_db():
-    return psycopg.connect(
-        host=db_config["host"],
-        user=db_config["user"],
-        password=db_config["password"],
-        dbname=db_config["database"],
-        port=db_config["port"],
-        autocommit=False,
-    )
-
-
-def create_tables():
-    connection = None
-    try:
-        connection = connect_db()
-        print("成功连接到数据库")
-        with connection.cursor() as cursor:
-            for q in SQL_CREATE_TYPES:
-                cursor.execute(q)
-                print(f"执行成功：{q.strip().splitlines()[0]}")
-
-            for q in SQL_CREATE_TABLES:
-                cursor.execute(q)
-                print(f"执行成功：{q.strip().splitlines()[0]}")
-
-            for q in SQL_INDEXES:
-                cursor.execute(q)
-                print(f"执行成功：{q.strip()}")
-
-            cursor.execute("ALTER SEQUENCE IF EXISTS users_id_seq RESTART WITH 10000000;")
-            cursor.execute("ALTER SEQUENCE IF EXISTS ugroups_id_seq RESTART WITH 10000000;")
-            print("执行成功：序列起始值已设置")
-
-            for q in SQL_TRIGGER_FUNCTIONS:
-                cursor.execute(q)
-                print(f"执行成功：{q.strip().splitlines()[0]}")
-
-            for q in SQL_TRIGGERS:
-                cursor.execute(q)
-                print(f"执行成功：{q.strip().splitlines()[0]}")
-
-            connection.commit()
-        print("所有表、索引与触发器已创建/更新完成")
-    except Exception as e:
-        print("发生错误：", e)
-        if connection is not None:
-            try:
-                connection.rollback()
-            except Exception:
+def split_sql(sql: str) -> list[str]:
+    """按分号拆分 SQL，保留 $$ 美元引号与单引号内的分号。"""
+    statements: list[str] = []
+    current: list[str] = []
+    i = 0
+    n = len(sql)
+    quote: str | None = None
+    while i < n:
+        ch = sql[i]
+        if quote is not None:
+            current.append(ch)
+            if quote == "$":
+                # 已在进入时定位到 $$ 或 $tag$
                 pass
-        raise
-    finally:
-        if connection is not None:
-            connection.close()
+            elif ch == quote:
+                if ch == "'" and i + 1 < n and sql[i + 1] == "'":
+                    current.append(sql[i + 1])
+                    i += 2
+                    continue
+                quote = None
+            i += 1
+            continue
+        if ch == "-" and sql.startswith("--", i):
+            end = sql.find("\n", i)
+            if end == -1:
+                current.append(sql[i:])
+                break
+            current.append(sql[i : end + 1])
+            i = end + 1
+            continue
+        if ch == "'":
+            quote = "'"
+            current.append(ch)
+            i += 1
+            continue
+        if ch == "$":
+            match = re.match(r"\$[A-Za-z0-9_]*\$", sql[i:])
+            if match:
+                tag = match.group(0)
+                end = sql.find(tag, i + len(tag))
+                if end == -1:
+                    current.append(sql[i:])
+                    break
+                current.append(sql[i : end + len(tag)])
+                i = end + len(tag)
+                continue
+        if ch == ";":
+            current.append(ch)
+            statement = "".join(current).strip()
+            if statement:
+                statements.append(statement)
+            current = []
+            i += 1
+            continue
+        current.append(ch)
+        i += 1
+    tail = "".join(current).strip()
+    if tail:
+        statements.append(tail)
+    return statements
+
+
+def migrate(connection: psycopg.Connection) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS _uchat_migrations (
+                version INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        connection.commit()
+        for path in sorted(MIGRATIONS_DIR.glob("*.sql")):
+            match = re.match(r"^(\d+)_(.+)\.sql$", path.name)
+            if not match:
+                continue
+            version = int(match.group(1))
+            name = match.group(2)
+            cursor.execute(
+                "SELECT version FROM _uchat_migrations WHERE version = %s", (version,)
+            )
+            if cursor.fetchone() is not None:
+                continue
+            print(f"应用迁移 {version}-{name} ({path.name})")
+            for statement in split_sql(path.read_text(encoding="utf-8")):
+                if statement.strip():
+                    cursor.execute(statement)
+            cursor.execute(
+                "INSERT INTO _uchat_migrations (version, name) VALUES (%s, %s)",
+                (version, name),
+            )
+            connection.commit()
+
+        cursor.execute("ALTER SEQUENCE IF EXISTS users_id_seq RESTART WITH 10000000;")
+        cursor.execute("ALTER SEQUENCE IF EXISTS ugroups_id_seq RESTART WITH 10000000;")
+        connection.commit()
+
+
+def main() -> None:
+    cfg = load_config(CONFIG_PATH)
+    db_type = (cfg.get("database", {}).get("type") or "").lower()
+    db_url = cfg.get("database", {}).get("url")
+    if db_type != "postgres":
+        raise ValueError('仅支持 PostgreSQL：请在 [database] 中设置 type = "postgres"')
+    if not db_url:
+        raise ValueError("[database].url 未设置")
+    db = parse_postgres_url(db_url)
+    print("解析成功：", {k: (v if k != "password" else "***") for k, v in db.items()})
+    with psycopg.connect(
+        host=db["host"],
+        user=db["user"],
+        password=db["password"],
+        dbname=db["database"],
+        port=db["port"],
+    ) as connection:
+        migrate(connection)
+    print("PostgreSQL 迁移完成")
 
 
 if __name__ == "__main__":
-    create_tables()
+    main()

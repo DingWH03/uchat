@@ -80,6 +80,11 @@ impl SenderStore {
             self.send(session_id, msg.clone());
         }
     }
+
+    #[cfg_attr(feature = "session-redis", allow(dead_code))]
+    pub fn contains(&self, session_id: &str) -> bool {
+        self.inner.contains_key(session_id)
+    }
 }
 
 #[async_trait]
@@ -114,12 +119,18 @@ pub trait SessionManagerTrait: Send + Sync {
         }
         online
     }
+    /// 判断用户是否有活跃 WebSocket 连接（用于离线推送，区别于仅持有登录会话）。
+    async fn get_ws_online_user_ids(&self, user_ids: &[u32]) -> HashSet<u32> {
+        let _ = user_ids;
+        HashSet::new()
+    }
     async fn register_sender(
         &self,
+        user_id: u32,
         session_id: &str,
         sender: tokio::sync::mpsc::UnboundedSender<Message>,
     );
-    async fn unregister_sender(&self, session_id: &str);
+    async fn unregister_sender(&self, user_id: u32, session_id: &str);
     async fn delete_session(&self, session_id: &str);
     async fn send_to_user(&self, user_id: u32, msg: Message);
     async fn send_to_session(&self, session_id: &str, msg: Message);

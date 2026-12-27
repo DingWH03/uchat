@@ -5,14 +5,14 @@ use async_trait::async_trait;
 use chrono::Utc;
 use sqlx::Row;
 use std::collections::HashMap;
-use uchat_model::{IdMessagePair, MessageMeta, MessageType, SessionMessage};
+use uchat_model::{IdMessagePair, MessageChange, MessageMeta, MessageType, SessionMessage};
 
 #[derive(sqlx::FromRow)]
 struct MySqlMessageRow {
     id: u64,
     sender_id: u32,
     timestamp: i64,
-    message_type: MessageType,
+    message_type: String,
     message: String,
 }
 
@@ -22,7 +22,7 @@ impl MySqlMessageRow {
             message_id: self.id,
             sender_id: self.sender_id,
             timestamp: self.timestamp,
-            message_type: self.message_type,
+            message_type: self.message_type.parse().unwrap_or(MessageType::Text),
             message: self.message,
         }
     }
@@ -34,7 +34,7 @@ struct MySqlPeerMessageRow {
     id: u64,
     sender_id: u32,
     timestamp: i64,
-    message_type: MessageType,
+    message_type: String,
     message: String,
 }
 
@@ -46,7 +46,7 @@ impl MySqlPeerMessageRow {
                 message_id: self.id,
                 sender_id: self.sender_id,
                 timestamp: self.timestamp,
-                message_type: self.message_type,
+                message_type: self.message_type.parse().unwrap_or(MessageType::Text),
                 message: self.message,
             },
         }
@@ -71,14 +71,15 @@ impl MessageDB for MysqlDB {
 
         let result = sqlx::query(
             r#"
-        INSERT INTO messages (sender_id, receiver_id, message_type, message, timestamp)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO messages (sender_id, receiver_id, message_type, message, timestamp, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
         "#,
         )
         .bind(sender)
         .bind(receiver)
         .bind(message_type.to_string())
         .bind(message)
+        .bind(now_ts)
         .bind(now_ts)
         .execute(&self.pool)
         .await?;
@@ -100,14 +101,15 @@ impl MessageDB for MysqlDB {
 
         let result = sqlx::query(
             r#"
-        INSERT INTO ugroup_messages (group_id, sender_id, message_type, message, timestamp)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO ugroup_messages (group_id, sender_id, message_type, message, timestamp, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
         "#,
         )
         .bind(group_id)
         .bind(sender)
         .bind(message_type.to_string())
         .bind(message)
+        .bind(timestamp)
         .bind(timestamp)
         .execute(&self.pool)
         .await?;
@@ -131,7 +133,7 @@ impl MessageDB for MysqlDB {
 
         let rows = sqlx::query_as::<_, MySqlMessageRow>(
             r#"
-            SELECT id, sender_id, `timestamp`, message_type, message
+            SELECT id, sender_id, `timestamp`, CAST(message_type AS CHAR) AS message_type, message
             FROM messages
             WHERE (sender_id = ? AND receiver_id = ?)
                OR (sender_id = ? AND receiver_id = ?)
@@ -166,7 +168,7 @@ impl MessageDB for MysqlDB {
 
         let rows = sqlx::query_as::<_, MySqlMessageRow>(
             r#"
-            SELECT id, sender_id, `timestamp`, message_type, message
+            SELECT id, sender_id, `timestamp`, CAST(message_type AS CHAR) AS message_type, message
             FROM ugroup_messages
             WHERE group_id = ?
             ORDER BY `timestamp` ASC
@@ -243,7 +245,7 @@ impl MessageDB for MysqlDB {
         let rows = if let Some(after_id) = after_id {
             sqlx::query_as::<_, MySqlMessageRow>(
                 r#"
-                SELECT id, sender_id, `timestamp`, message_type, message
+                SELECT id, sender_id, `timestamp`, CAST(message_type AS CHAR) AS message_type, message
                 FROM ugroup_messages
                 WHERE group_id = ?
                   AND (`timestamp` > ? OR (`timestamp` = ? AND id > ?))
@@ -261,7 +263,7 @@ impl MessageDB for MysqlDB {
         } else {
             sqlx::query_as::<_, MySqlMessageRow>(
                 r#"
-                SELECT id, sender_id, `timestamp`, message_type, message
+                SELECT id, sender_id, `timestamp`, CAST(message_type AS CHAR) AS message_type, message
                 FROM ugroup_messages
                 WHERE group_id = ?
                   AND `timestamp` > ?
@@ -296,7 +298,7 @@ impl MessageDB for MysqlDB {
                     m.id,
                     m.sender_id,
                     m.`timestamp`,
-                    m.message_type,
+                    CAST(m.message_type AS CHAR) AS message_type,
                     m.message
                 FROM ugroup_messages m
                 JOIN group_members um ON m.group_id = um.group_id
@@ -321,7 +323,7 @@ impl MessageDB for MysqlDB {
                     m.id,
                     m.sender_id,
                     m.`timestamp`,
-                    m.message_type,
+                    CAST(m.message_type AS CHAR) AS message_type,
                     m.message
                 FROM ugroup_messages m
                 JOIN group_members um ON m.group_id = um.group_id
@@ -414,7 +416,7 @@ impl MessageDB for MysqlDB {
         let rows = if let Some(after_id) = after_id {
             sqlx::query_as::<_, MySqlMessageRow>(
                 r#"
-                SELECT id, sender_id, `timestamp`, message_type, message
+                SELECT id, sender_id, `timestamp`, CAST(message_type AS CHAR) AS message_type, message
                 FROM messages
                 WHERE ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
                   AND (`timestamp` > ? OR (`timestamp` = ? AND id > ?))
@@ -435,7 +437,7 @@ impl MessageDB for MysqlDB {
         } else {
             sqlx::query_as::<_, MySqlMessageRow>(
                 r#"
-                SELECT id, sender_id, `timestamp`, message_type, message
+                SELECT id, sender_id, `timestamp`, CAST(message_type AS CHAR) AS message_type, message
                 FROM messages
                 WHERE ((sender_id = ? AND receiver_id = ?) OR (sender_id = ? AND receiver_id = ?))
                   AND `timestamp` > ?
@@ -476,7 +478,7 @@ impl MessageDB for MysqlDB {
                     id,
                     sender_id,
                     `timestamp`,
-                    message_type,
+                    CAST(message_type AS CHAR) AS message_type,
                     message
                 FROM messages
                 WHERE (sender_id = ? OR receiver_id = ?)
@@ -505,7 +507,7 @@ impl MessageDB for MysqlDB {
                     id,
                     sender_id,
                     `timestamp`,
-                    message_type,
+                    CAST(message_type AS CHAR) AS message_type,
                     message
                 FROM messages
                 WHERE (sender_id = ? OR receiver_id = ?)
@@ -628,20 +630,234 @@ impl MessageDB for MysqlDB {
         message_id: u64,
         is_group: bool,
         content: &str,
+        recalled: bool,
     ) -> Result<u64, DBError> {
+        let now = Utc::now().timestamp_millis();
         let result = if is_group {
-            sqlx::query("UPDATE ugroup_messages SET message = ? WHERE id = ?")
-                .bind(content)
-                .bind(message_id)
-                .execute(&self.pool)
-                .await?
+            sqlx::query(
+                "UPDATE ugroup_messages
+                 SET message = ?, recalled = ?, edited_at = ?, updated_at = ?
+                 WHERE id = ?",
+            )
+            .bind(content)
+            .bind(recalled)
+            .bind(now)
+            .bind(now)
+            .bind(message_id)
+            .execute(&self.pool)
+            .await?
         } else {
-            sqlx::query("UPDATE messages SET message = ? WHERE id = ?")
-                .bind(content)
-                .bind(message_id)
-                .execute(&self.pool)
-                .await?
+            sqlx::query(
+                "UPDATE messages
+                 SET message = ?, recalled = ?, edited_at = ?, updated_at = ?
+                 WHERE id = ?",
+            )
+            .bind(content)
+            .bind(recalled)
+            .bind(now)
+            .bind(now)
+            .bind(message_id)
+            .execute(&self.pool)
+            .await?
         };
         Ok(result.rows_affected())
+    }
+
+    async fn add_message_idempotent(
+        &self,
+        sender: u32,
+        receiver: u32,
+        message_type: MessageType,
+        message: &str,
+        client_id: u64,
+    ) -> Result<(i64, u64, bool), DBError> {
+        let mut tx = self.pool.begin().await?;
+        let existing: Option<(u64, i64)> = sqlx::query_as(
+            "SELECT message_id, timestamp FROM message_idempotency
+             WHERE sender_id = ? AND client_id = ?",
+        )
+        .bind(sender)
+        .bind(client_id as i64)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((message_id, timestamp)) = existing {
+            tx.commit().await?;
+            return Ok((timestamp, message_id, false));
+        }
+        let now_ts = Utc::now().timestamp_millis();
+        let result = sqlx::query(
+            "INSERT INTO messages
+                (sender_id, receiver_id, message_type, message, timestamp, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(sender)
+        .bind(receiver)
+        .bind(message_type.to_string())
+        .bind(message)
+        .bind(now_ts)
+        .bind(now_ts)
+        .execute(&mut *tx)
+        .await?;
+        let message_id = result.last_insert_id();
+        let inserted = sqlx::query(
+            "INSERT IGNORE INTO message_idempotency
+                (sender_id, client_id, is_group, message_id, timestamp)
+             VALUES (?, ?, 0, ?, ?)",
+        )
+        .bind(sender)
+        .bind(client_id as i64)
+        .bind(message_id)
+        .bind(now_ts)
+        .execute(&mut *tx)
+        .await?;
+        if inserted.rows_affected() == 0 {
+            tx.rollback().await?;
+            let existing: Option<(u64, i64)> = sqlx::query_as(
+                "SELECT message_id, timestamp FROM message_idempotency
+                 WHERE sender_id = ? AND client_id = ?",
+            )
+            .bind(sender)
+            .bind(client_id as i64)
+            .fetch_optional(&self.pool)
+            .await?;
+            let (message_id, timestamp) = existing.ok_or(DBError::NotFound)?;
+            return Ok((timestamp, message_id, false));
+        }
+        tx.commit().await?;
+        Ok((now_ts, message_id, true))
+    }
+
+    async fn add_group_message_idempotent(
+        &self,
+        group_id: u32,
+        sender: u32,
+        message_type: MessageType,
+        message: &str,
+        client_id: u64,
+    ) -> Result<(i64, u64, bool), DBError> {
+        let mut tx = self.pool.begin().await?;
+        let existing: Option<(u64, i64)> = sqlx::query_as(
+            "SELECT message_id, timestamp FROM message_idempotency
+             WHERE sender_id = ? AND client_id = ?",
+        )
+        .bind(sender)
+        .bind(client_id as i64)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((message_id, timestamp)) = existing {
+            tx.commit().await?;
+            return Ok((timestamp, message_id, false));
+        }
+        let now_ts = Utc::now().timestamp_millis();
+        let result = sqlx::query(
+            "INSERT INTO ugroup_messages
+                (group_id, sender_id, message_type, message, timestamp, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(group_id)
+        .bind(sender)
+        .bind(message_type.to_string())
+        .bind(message)
+        .bind(now_ts)
+        .bind(now_ts)
+        .execute(&mut *tx)
+        .await?;
+        let message_id = result.last_insert_id();
+        let inserted = sqlx::query(
+            "INSERT IGNORE INTO message_idempotency
+                (sender_id, client_id, is_group, message_id, timestamp)
+             VALUES (?, ?, 1, ?, ?)",
+        )
+        .bind(sender)
+        .bind(client_id as i64)
+        .bind(message_id)
+        .bind(now_ts)
+        .execute(&mut *tx)
+        .await?;
+        if inserted.rows_affected() == 0 {
+            tx.rollback().await?;
+            let existing: Option<(u64, i64)> = sqlx::query_as(
+                "SELECT message_id, timestamp FROM message_idempotency
+                 WHERE sender_id = ? AND client_id = ?",
+            )
+            .bind(sender)
+            .bind(client_id as i64)
+            .fetch_optional(&self.pool)
+            .await?;
+            let (message_id, timestamp) = existing.ok_or(DBError::NotFound)?;
+            return Ok((timestamp, message_id, false));
+        }
+        tx.commit().await?;
+        Ok((now_ts, message_id, true))
+    }
+
+    async fn get_message_changes(
+        &self,
+        user_id: u32,
+        since: i64,
+        after_id: u64,
+        after_group: bool,
+        limit: u32,
+    ) -> Result<Vec<MessageChange>, DBError> {
+        let rows = sqlx::query(
+            "WITH changes AS (
+                SELECT
+                    CASE WHEN m.sender_id = ? THEN m.receiver_id ELSE m.sender_id END AS peer_id,
+                    0 AS is_group,
+                    m.updated_at,
+                    m.id,
+                    m.sender_id,
+                    CAST(m.message_type AS CHAR) AS message_type,
+                    m.message,
+                    m.timestamp
+                FROM messages m
+                WHERE (m.sender_id = ? OR m.receiver_id = ?)
+                UNION ALL
+                SELECT
+                    gm.group_id AS peer_id,
+                    1 AS is_group,
+                    gm.updated_at,
+                    gm.id,
+                    gm.sender_id,
+                    CAST(gm.message_type AS CHAR) AS message_type,
+                    gm.message,
+                    gm.timestamp
+                FROM ugroup_messages gm
+                JOIN group_members memb ON memb.group_id = gm.group_id AND memb.user_id = ?
+             )
+             SELECT peer_id, is_group, updated_at, id, sender_id, message_type, message, timestamp
+             FROM changes
+             WHERE (updated_at, id, is_group) > (?, ?, ?)
+             ORDER BY updated_at ASC, id ASC, is_group ASC
+             LIMIT ?",
+        )
+        .bind(user_id)
+        .bind(user_id)
+        .bind(user_id)
+        .bind(user_id)
+        .bind(since)
+        .bind(after_id)
+        .bind(after_group)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let type_str: String = r.get(5);
+                MessageChange {
+                    peer_id: r.get::<u32, _>(0),
+                    is_group: r.get::<i8, _>(1) != 0,
+                    updated_at: r.get::<i64, _>(2),
+                    message: SessionMessage {
+                        message_id: r.get::<u64, _>(3),
+                        sender_id: r.get::<u32, _>(4),
+                        message_type: type_str.parse().unwrap_or(MessageType::Text),
+                        message: r.get::<String, _>(6),
+                        timestamp: r.get::<i64, _>(7),
+                    },
+                }
+            })
+            .collect())
     }
 }

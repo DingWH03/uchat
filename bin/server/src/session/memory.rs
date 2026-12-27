@@ -127,11 +127,30 @@ impl SessionManagerTrait for SessionManager {
             .map(|set| set.iter().map(|r| r.key().clone()).collect())
     }
 
-    async fn register_sender(&self, session_id: &str, sender: UnboundedSender<Message>) {
+    async fn get_ws_online_user_ids(&self, user_ids: &[u32]) -> std::collections::HashSet<u32> {
+        user_ids
+            .iter()
+            .copied()
+            .filter(|user_id| {
+                self.user_index.get(user_id).is_some_and(|sessions| {
+                    sessions
+                        .iter()
+                        .any(|session_id| self.senders.contains(session_id.key()))
+                })
+            })
+            .collect()
+    }
+
+    async fn register_sender(
+        &self,
+        _user_id: u32,
+        session_id: &str,
+        sender: UnboundedSender<Message>,
+    ) {
         self.senders.insert(session_id, sender);
     }
 
-    async fn unregister_sender(&self, session_id: &str) {
+    async fn unregister_sender(&self, _user_id: u32, session_id: &str) {
         if let Some(sender) = self.senders.remove(session_id) {
             let _ = sender.send(Message::Close(None));
         }

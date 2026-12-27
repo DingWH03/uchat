@@ -2,7 +2,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, params};
-use uchat_model::{ContactList, GroupSimpleInfo, MessageType, SessionMessage, UserSimpleInfo};
+use uchat_model::{
+    ContactList, GroupSimpleInfo, MessageChange, MessageType, SessionMessage, UserSimpleInfo,
+};
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Conversation {
@@ -23,6 +25,9 @@ pub struct OutboxMessage {
     pub content: String,
     pub created_at: i64,
     pub attempts: u32,
+    pub message_type: String,
+    pub file_name: Option<String>,
+    pub payload: Option<Vec<u8>>,
 }
 
 #[derive(Clone)]
@@ -31,7 +36,7 @@ pub struct Storage {
     conn: Arc<Mutex<Connection>>,
 }
 
-const SCHEMA_VERSION: i32 = 2;
+const SCHEMA_VERSION: i32 = 3;
 const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
 const MAX_AVATAR_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -123,6 +128,15 @@ impl Storage {
                 );",
             )?;
             conn.pragma_update(None, "user_version", 2)?;
+            version = 2;
+        }
+        if version < 3 {
+            conn.execute_batch(
+                "ALTER TABLE outbox ADD COLUMN message_type TEXT NOT NULL DEFAULT 'text';
+                 ALTER TABLE outbox ADD COLUMN file_name TEXT;
+                 ALTER TABLE outbox ADD COLUMN payload BLOB;",
+            )?;
+            conn.pragma_update(None, "user_version", 3)?;
         }
         Ok(())
     }
@@ -550,7 +564,9 @@ impl Storage {
             tx.execute(
                 "INSERT INTO messages (message_id, peer_id, is_group, sender_id, content, timestamp, message_type)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT(is_group, message_id) DO NOTHING",
+                 ON CONFLICT(is_group, message_id) DO UPDATE SET
+                   content = excluded.content,
+                   message_type = excluded.message_type",
                 params![
                     msg.message_id as i64,
                     peer_id,
@@ -745,6 +761,57 @@ impl Storage {
         self.upsert_contacts(contacts).await
     }
 
+    /// 应用消息变更（编辑/撤回）并推进变更游标，事务保证原子一致。
+    pub async fn apply_message_changes(
+        &self,
+        changes: &[MessageChange],
+        cursor: (i64, u64, bool),
+    ) -> anyhow::Result<()> {
+        let changes = changes.to_vec();
+        self.run_blocking(move |conn| {
+            let tx = conn.unchecked_transaction()?;
+            for change in &changes {
+                let msg = &change.message;
+                tx.execute(
+                    "INSERT INTO messages
+                       (message_id, peer_id, is_group, sender_id, content, timestamp, message_type)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                     ON CONFLICT(is_group, message_id) DO UPDATE SET
+                       content = excluded.content,
+                       message_type = excluded.message_type",
+                    params![
+                        msg.message_id as i64,
+                        change.peer_id,
+                        change.is_group as i32,
+                        msg.sender_id,
+                        msg.message,
+                        msg.timestamp,
+                        msg.message_type.to_string(),
+                    ],
+                )?;
+                tx.execute(
+                    "INSERT INTO conversations (peer_id, is_group, last_message, last_ts)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(peer_id, is_group) DO UPDATE SET
+                       last_message = CASE WHEN excluded.last_ts >= conversations.last_ts
+                                           THEN excluded.last_message ELSE conversations.last_message END,
+                       last_ts = MAX(conversations.last_ts, excluded.last_ts)",
+                    params![change.peer_id, change.is_group as i32, msg.message, msg.timestamp],
+                )?;
+            }
+            Self::set_sync_meta_tx(&tx, "last_message_change_ts", &cursor.0.to_string())?;
+            Self::set_sync_meta_tx(&tx, "last_message_change_id", &cursor.1.to_string())?;
+            Self::set_sync_meta_tx(
+                &tx,
+                "last_message_change_group",
+                if cursor.2 { "1" } else { "0" },
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+    }
+
     // --- outbox (offline send queue) ---
 
     pub async fn enqueue_outbox(
@@ -759,14 +826,45 @@ impl Storage {
         self.run_blocking(move |conn| {
             conn.execute(
                 "INSERT OR REPLACE INTO outbox
-                 (client_id, peer_id, is_group, content, created_at, attempts)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+                 (client_id, peer_id, is_group, content, created_at, attempts, message_type)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 0, 'text')",
                 params![
                     client_id as i64,
                     peer_id,
                     is_group as i32,
                     content,
                     created_at
+                ],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn enqueue_media_outbox(
+        &self,
+        client_id: u64,
+        peer_id: u32,
+        is_group: bool,
+        file_name: &str,
+        payload: &[u8],
+        created_at: i64,
+    ) -> anyhow::Result<()> {
+        let file_name = file_name.to_string();
+        let payload = payload.to_vec();
+        self.run_blocking(move |conn| {
+            conn.execute(
+                "INSERT OR REPLACE INTO outbox
+                 (client_id, peer_id, is_group, content, created_at, attempts,
+                  message_type, file_name, payload)
+                 VALUES (?1, ?2, ?3, '', ?4, 0, 'media', ?5, ?6)",
+                params![
+                    client_id as i64,
+                    peer_id,
+                    is_group as i32,
+                    created_at,
+                    file_name,
+                    payload
                 ],
             )?;
             Ok(())
@@ -799,7 +897,8 @@ impl Storage {
     pub async fn list_outbox(&self) -> anyhow::Result<Vec<OutboxMessage>> {
         self.run_blocking(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT client_id, peer_id, is_group, content, created_at, attempts
+                "SELECT client_id, peer_id, is_group, content, created_at, attempts,
+                        message_type, file_name, payload
                  FROM outbox ORDER BY created_at ASC",
             )?;
             let rows = stmt.query_map([], |row| {
@@ -810,6 +909,9 @@ impl Storage {
                     content: row.get(3)?,
                     created_at: row.get(4)?,
                     attempts: row.get::<_, i32>(5)? as u32,
+                    message_type: row.get(6)?,
+                    file_name: row.get(7)?,
+                    payload: row.get(8)?,
                 })
             })?;
             let mut list = Vec::new();
@@ -1402,6 +1504,16 @@ mod tests {
         storage.increment_outbox_attempts(42).await.unwrap();
         assert_eq!(storage.list_outbox().await.unwrap()[0].attempts, 1);
         storage.remove_outbox(42).await.unwrap();
+        storage
+            .enqueue_media_outbox(43, 8, true, "a.png", b"png-bytes", 124)
+            .await
+            .unwrap();
+        let media = storage.list_outbox().await.unwrap();
+        assert_eq!(media.len(), 1);
+        assert_eq!(media[0].message_type, "media");
+        assert_eq!(media[0].file_name.as_deref(), Some("a.png"));
+        assert_eq!(media[0].payload.as_deref(), Some(b"png-bytes".as_slice()));
+        storage.remove_outbox(43).await.unwrap();
         assert!(storage.list_outbox().await.unwrap().is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }

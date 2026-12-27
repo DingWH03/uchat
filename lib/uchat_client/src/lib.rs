@@ -1,6 +1,7 @@
 pub mod api;
 pub mod avatar;
 pub mod event;
+pub mod secure_store;
 pub mod state;
 pub mod storage;
 pub mod sync;
@@ -15,6 +16,7 @@ use tokio::task::JoinHandle;
 
 use api::ApiClient;
 use event::{ClientEvent, ConnectionState};
+use secure_store::SecureSessionStore;
 use state::AppState;
 pub use storage::Conversation;
 use storage::Storage;
@@ -33,7 +35,13 @@ fn generate_client_id() -> u64 {
     ((now & 0x001f_ffff_ffff) << 10) | seq
 }
 
-async fn flush_outbox_with_ws(storage: &Storage, ws: &WsClient) {
+/// 执行发送队列：文本经 WS 发送等待 ACK；媒体经 REST 上传并在成功后本地入库。
+async fn flush_outbox_with(
+    api: &ApiClient,
+    storage: &Storage,
+    ws: Option<&WsClient>,
+    events: &broadcast::Sender<ClientEvent>,
+) {
     let pending = match storage.list_outbox().await {
         Ok(list) => list,
         Err(e) => {
@@ -42,6 +50,43 @@ async fn flush_outbox_with_ws(storage: &Storage, ws: &WsClient) {
         }
     };
     for msg in pending {
+        if msg.message_type == "media" {
+            let Some(payload) = msg.payload.clone() else {
+                let _ = storage.remove_outbox(msg.client_id).await;
+                continue;
+            };
+            let file_name = msg
+                .file_name
+                .clone()
+                .unwrap_or_else(|| "attachment.bin".to_string());
+            match api
+                .send_media(msg.peer_id, msg.is_group, &file_name, payload)
+                .await
+            {
+                Ok(message) => {
+                    let _ = storage.remove_outbox(msg.client_id).await;
+                    if let Err(e) = storage
+                        .upsert_messages(msg.peer_id, msg.is_group, std::slice::from_ref(&message))
+                        .await
+                    {
+                        log::warn!("store sent media message failed: {}", e);
+                    }
+                    let _ = events.send(ClientEvent::NewMessage {
+                        peer_id: msg.peer_id,
+                        is_group: msg.is_group,
+                        message,
+                    });
+                }
+                Err(e) => {
+                    log::warn!("flush media outbox {} failed: {}", msg.client_id, e);
+                    let _ = storage.increment_outbox_attempts(msg.client_id).await;
+                }
+            }
+            continue;
+        }
+        let Some(ws) = ws else {
+            continue;
+        };
         let result = if msg.is_group {
             ws.send_group_message(msg.client_id, msg.peer_id, &msg.content)
                 .await
@@ -69,6 +114,7 @@ pub struct UchatClient {
     sync_lock: Arc<Mutex<()>>,
     pub state: Arc<Mutex<AppState>>,
     pub storage: Storage,
+    secure_store: SecureSessionStore,
     events: broadcast::Sender<ClientEvent>,
 }
 
@@ -77,6 +123,7 @@ impl UchatClient {
         let api = ApiClient::new(server_url)?;
         let storage = Storage::new(data_dir)?;
         let state = AppState::from_storage(&storage).await;
+        let secure_store = SecureSessionStore::new(storage.data_dir());
         let (events, _) = broadcast::channel(256);
         Ok(Self {
             api,
@@ -85,6 +132,7 @@ impl UchatClient {
             sync_lock: Arc::new(Mutex::new(())),
             state: Arc::new(Mutex::new(state)),
             storage,
+            secure_store,
             events,
         })
     }
@@ -95,7 +143,14 @@ impl UchatClient {
 
     /// 使用本地保存的会话尝试自动登录；过期会话会被清理，网络错误则保留会话待重试。
     pub async fn restore_session(&self) -> anyhow::Result<bool> {
-        let Some((saved_user_id, session_id)) = self.storage.load_saved_session().await? else {
+        let (saved_user_id, session_id) = if let Some(saved) = self.secure_store.load()? {
+            saved
+        } else if let Some(legacy) = self.storage.load_saved_session().await? {
+            // 兼容旧版本：将 SQLite 明文会话迁移到加密存储后删除旧记录。
+            self.secure_store.save(legacy.0, &legacy.1)?;
+            self.storage.clear_all_sessions().await?;
+            legacy
+        } else {
             return Ok(false);
         };
         self.api.set_session_cookie(&session_id)?;
@@ -104,6 +159,7 @@ impl UchatClient {
                 let user_info = self.api.get_me().await?;
                 if user_info.user_id != saved_user_id {
                     self.api.clear_session_cookie();
+                    let _ = self.secure_store.clear();
                     self.storage.clear_all_sessions().await?;
                     return Ok(false);
                 }
@@ -117,6 +173,7 @@ impl UchatClient {
             }
             None => {
                 self.api.clear_session_cookie();
+                let _ = self.secure_store.clear();
                 self.storage.clear_all_sessions().await?;
                 Ok(false)
             }
@@ -129,7 +186,8 @@ impl UchatClient {
         if user_info.user_id != userid {
             anyhow::bail!("登录用户与会话用户不一致");
         }
-        self.storage.save_session(userid, &session_id).await?;
+        self.secure_store.save(userid, &session_id)?;
+        self.storage.clear_all_sessions().await?;
         {
             let mut state = self.state.lock().await;
             state.set_logged_in(userid, &session_id, user_info);
@@ -150,6 +208,7 @@ impl UchatClient {
         if let Some(uid) = user_id {
             self.storage.clear_session(uid).await?;
         }
+        self.secure_store.clear()?;
         self.storage.clear_all_sessions().await?;
         self.api.clear_session_cookie();
         api_result
@@ -180,26 +239,27 @@ impl UchatClient {
         Ok(url)
     }
 
+    /// 媒体消息同样进入本地 outbox：网络/上传失败时保留文件与元数据，重连/重试时补发。
     pub async fn send_media(
         &self,
         peer_id: u32,
         is_group: bool,
         file_name: &str,
         data: Vec<u8>,
-    ) -> anyhow::Result<SessionMessage> {
-        let msg = self
-            .api
-            .send_media(peer_id, is_group, file_name, data)
-            .await?;
+    ) -> anyhow::Result<bool> {
+        let client_id = generate_client_id();
+        let now = chrono::Utc::now().timestamp_millis();
         self.storage
-            .upsert_messages(peer_id, is_group, std::slice::from_ref(&msg))
+            .enqueue_media_outbox(client_id, peer_id, is_group, file_name, &data, now)
             .await?;
-        let _ = self.events.send(ClientEvent::NewMessage {
-            peer_id,
-            is_group,
-            message: msg.clone(),
-        });
-        Ok(msg)
+        self.flush_outbox().await?;
+        let queued = self
+            .storage
+            .list_outbox()
+            .await?
+            .iter()
+            .any(|m| m.client_id == client_id);
+        Ok(queued)
     }
 
     pub async fn list_friend_requests(
@@ -362,9 +422,7 @@ impl UchatClient {
 
     pub async fn flush_outbox(&self) -> anyhow::Result<()> {
         let ws = self.ws.lock().await.clone();
-        if let Some(ws) = ws {
-            flush_outbox_with_ws(&self.storage, &ws).await;
-        }
+        flush_outbox_with(&self.api, &self.storage, ws.as_deref(), &self.events).await;
         Ok(())
     }
 
@@ -527,7 +585,7 @@ async fn run_ws_supervisor(
                     if let Err(e) = SyncService::sync_all(&api, &storage, &state, &events).await {
                         log::warn!("ws reconnect sync failed: {}", e);
                     }
-                    flush_outbox_with_ws(&storage, &client).await;
+                    flush_outbox_with(&api, &storage, Some(&client), &events).await;
                 }
 
                 tokio::select! {

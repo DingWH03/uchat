@@ -136,13 +136,51 @@ impl SessionManagerTrait for RedisSessionManager {
         online
     }
 
-    async fn register_sender(&self, session_id: &str, sender: UnboundedSender<Message>) {
-        self.sender_store.insert(session_id, sender);
+    async fn get_ws_online_user_ids(&self, user_ids: &[u32]) -> std::collections::HashSet<u32> {
+        const BATCH_SIZE: usize = 200;
+        let mut online = std::collections::HashSet::new();
+        for chunk in user_ids.chunks(BATCH_SIZE) {
+            let keys: Vec<String> = chunk.iter().map(|id| format!("ws_online:{}", id)).collect();
+            match self.redis.smembers_batch(&keys).await {
+                Ok(results) => {
+                    for (user_id, sessions) in chunk.iter().zip(results) {
+                        if !sessions.is_empty() {
+                            online.insert(*user_id);
+                        }
+                    }
+                }
+                Err(e) => log::warn!("批量查询 WebSocket 在线用户失败: {}", e),
+            }
+        }
+        online
     }
 
-    async fn unregister_sender(&self, session_id: &str) {
+    async fn register_sender(
+        &self,
+        user_id: u32,
+        session_id: &str,
+        sender: UnboundedSender<Message>,
+    ) {
+        self.sender_store.insert(session_id, sender);
+        if let Err(e) = self
+            .redis
+            .sadd(&format!("ws_online:{}", user_id), session_id)
+            .await
+        {
+            log::warn!("记录 WebSocket 在线状态失败: {}", e);
+        }
+    }
+
+    async fn unregister_sender(&self, user_id: u32, session_id: &str) {
         if let Some(sender) = self.sender_store.remove(session_id) {
             let _ = sender.send(Message::Close(None));
+        }
+        if let Err(e) = self
+            .redis
+            .srem(&format!("ws_online:{}", user_id), session_id)
+            .await
+        {
+            log::warn!("清理 WebSocket 在线状态失败: {}", e);
         }
     }
 
@@ -159,6 +197,10 @@ impl SessionManagerTrait for RedisSessionManager {
             let _ = self
                 .redis
                 .srem(&format!("user_sessions:{}", session.user_id), session_id)
+                .await;
+            let _ = self
+                .redis
+                .srem(&format!("ws_online:{}", session.user_id), session_id)
                 .await;
             self.sender_store.remove(session_id);
         }

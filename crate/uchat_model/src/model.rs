@@ -332,3 +332,12 @@ pub struct MessageMeta {
     pub message_type: MessageType,
     pub timestamp: Timestamp,
 }
+
+/// 离线变更同步项：包含被编辑/撤回或新写入的消息变更，用于客户端增量补偿。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct MessageChange {
+    pub peer_id: u32,
+    pub is_group: bool,
+    pub updated_at: Timestamp,
+    pub message: SessionMessage,
+}

@@ -99,16 +99,16 @@ impl Request {
         }
         match self
             .db
-            .add_message(sender_id, receiver_id, MessageType::Text, msg)
+            .add_message_idempotent(sender_id, receiver_id, MessageType::Text, msg, client_id)
             .await
         {
-            Ok((timestamp, message_id)) => {
+            Ok((timestamp, message_id, is_new)) => {
                 debug!(
                     "用户 {} 发送私聊消息给用户 {} 成功，消息message_id: {}, timestamp: {}",
                     sender_id, receiver_id, message_id, timestamp
                 );
-                if self.push.is_enabled() {
-                    let online = self.sessions.get_online_user_ids(&[receiver_id]).await;
+                if is_new && self.push.is_enabled() {
+                    let online = self.sessions.get_ws_online_user_ids(&[receiver_id]).await;
                     if !online.contains(&receiver_id) {
                         self.push.notify_offline(
                             vec![receiver_id],
@@ -123,6 +123,7 @@ impl Request {
                                 message_id,
                                 message_type: MessageType::Text,
                                 timestamp,
+                                tokens: Vec::new(),
                             },
                         );
                     }
@@ -150,9 +151,15 @@ impl Request {
                         return;
                     }
                 };
-                self.event_bus
-                    .broadcast_frame(&self.sessions, &[receiver_id, sender_id], frame)
-                    .await;
+                if is_new {
+                    self.event_bus
+                        .broadcast_frame(&self.sessions, &[receiver_id, sender_id], frame)
+                        .await;
+                } else {
+                    self.sessions
+                        .send_to_session(sender_session_id, Message::Binary(frame.into()))
+                        .await;
+                }
             }
             Err(e) => {
                 error!(
@@ -233,16 +240,16 @@ impl Request {
         };
         match self
             .db
-            .add_group_message(group_id, sender_id, MessageType::Text, msg)
+            .add_group_message_idempotent(group_id, sender_id, MessageType::Text, msg, client_id)
             .await
         {
-            Ok((timestamp, message_id)) => {
+            Ok((timestamp, message_id, is_new)) => {
                 debug!(
                     "用户 {} 发送群消息给 {} 成功，消息message_id: {}, timestamp: {}",
                     sender_id, group_id, message_id, timestamp
                 );
-                if self.push.is_enabled() {
-                    let online = self.sessions.get_online_user_ids(&member_ids).await;
+                if is_new && self.push.is_enabled() {
+                    let online = self.sessions.get_ws_online_user_ids(&member_ids).await;
                     let offline: Vec<u32> = member_ids
                         .iter()
                         .copied()
@@ -261,6 +268,7 @@ impl Request {
                             message_id,
                             message_type: MessageType::Text,
                             timestamp,
+                            tokens: Vec::new(),
                         },
                     );
                 }
@@ -287,8 +295,14 @@ impl Request {
                         return;
                     }
                 };
-                self.send_to_group(group_id, Message::Binary(frame.into()))
-                    .await;
+                if is_new {
+                    self.send_to_group(group_id, Message::Binary(frame.into()))
+                        .await;
+                } else {
+                    self.sessions
+                        .send_to_session(sender_session_id, Message::Binary(frame.into()))
+                        .await;
+                }
             }
             Err(e) => {
                 error!("用户 {} 发送群消息给 {} 失败: {:?}", sender_id, group_id, e);
@@ -339,7 +353,7 @@ impl Request {
         }
         if let Err(e) = self
             .db
-            .update_message_content(message_id, is_group, new_message)
+            .update_message_content(message_id, is_group, new_message, false)
             .await
         {
             error!("更新消息内容失败: {}", e);
@@ -383,7 +397,7 @@ impl Request {
         }
         if let Err(e) = self
             .db
-            .update_message_content(message_id, is_group, RECALLED_MESSAGE_TEXT)
+            .update_message_content(message_id, is_group, RECALLED_MESSAGE_TEXT, true)
             .await
         {
             error!("撤回消息失败: {}", e);
@@ -479,6 +493,34 @@ impl Request {
             .await;
     }
 
+    /// 拉取当前用户可见的消息编辑/撤回变更（离线补偿）。
+    pub async fn get_message_changes(
+        &self,
+        user_id: u32,
+        since: i64,
+        after_id: u64,
+        after_group: bool,
+        limit: u32,
+    ) -> RequestResponse<Vec<uchat_model::MessageChange>> {
+        match self
+            .db
+            .get_message_changes(
+                user_id,
+                since,
+                after_id,
+                after_group,
+                uchat_model::request::clamp_after_limit(limit),
+            )
+            .await
+        {
+            Ok(changes) => RequestResponse::ok("获取成功", changes),
+            Err(e) => {
+                error!("获取消息变更失败: {}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
+    }
+
     /// 上传并发送媒体消息：图片/文件/视频/音频统一存储到对象存储并广播 URL。
     pub async fn send_media(
         &self,
@@ -542,7 +584,7 @@ impl Request {
                 }
             };
             if self.push.is_enabled() {
-                let online = self.sessions.get_online_user_ids(&member_ids).await;
+                let online = self.sessions.get_ws_online_user_ids(&member_ids).await;
                 let offline: Vec<u32> = member_ids
                     .iter()
                     .copied()
@@ -561,6 +603,7 @@ impl Request {
                         message_id,
                         message_type,
                         timestamp,
+                        tokens: Vec::new(),
                     },
                 );
             }
@@ -612,7 +655,7 @@ impl Request {
                 }
             };
             if self.push.is_enabled() {
-                let online = self.sessions.get_online_user_ids(&[peer_id]).await;
+                let online = self.sessions.get_ws_online_user_ids(&[peer_id]).await;
                 if !online.contains(&peer_id) {
                     self.push.notify_offline(
                         vec![peer_id],
@@ -627,6 +670,7 @@ impl Request {
                             message_id,
                             message_type,
                             timestamp,
+                            tokens: Vec::new(),
                         },
                     );
                 }

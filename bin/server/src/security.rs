@@ -1,6 +1,7 @@
+use async_trait::async_trait;
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
@@ -55,11 +56,13 @@ pub fn generate_session_token() -> String {
 }
 
 /// 简单的内存登录失败限速器（按 IP，滑动窗口）。
+#[cfg_attr(feature = "session-redis", allow(dead_code))]
 #[derive(Default)]
 pub struct LoginRateLimiter {
     failures: Mutex<HashMap<IpAddr, VecDeque<Instant>>>,
 }
 
+#[cfg_attr(feature = "session-redis", allow(dead_code))]
 impl LoginRateLimiter {
     pub fn is_limited(&self, ip: IpAddr) -> bool {
         self.is_limited_at(ip, Instant::now())
@@ -111,6 +114,76 @@ impl LoginRateLimiter {
             entries.pop_front();
         }
         entries.push_back(now);
+    }
+}
+
+/// 登录失败限速后端抽象：内存实现用于单实例/测试，Redis 实现用于多实例共享限速。
+#[async_trait]
+pub trait LoginRateLimitBackend: Send + Sync {
+    async fn is_limited(&self, ip: IpAddr) -> bool;
+    async fn record_failure(&self, ip: IpAddr);
+    async fn reset(&self, ip: IpAddr);
+}
+
+#[cfg_attr(feature = "session-redis", allow(dead_code))]
+#[derive(Default)]
+pub struct MemoryLoginRateLimiter {
+    inner: LoginRateLimiter,
+}
+
+#[async_trait]
+impl LoginRateLimitBackend for MemoryLoginRateLimiter {
+    async fn is_limited(&self, ip: IpAddr) -> bool {
+        self.inner.is_limited(ip)
+    }
+
+    async fn record_failure(&self, ip: IpAddr) {
+        self.inner.record_failure(ip);
+    }
+
+    async fn reset(&self, ip: IpAddr) {
+        self.inner.reset(ip);
+    }
+}
+
+#[cfg(feature = "redis-support")]
+pub struct RedisLoginRateLimiter {
+    redis: Arc<crate::redis::RedisClient>,
+}
+
+#[cfg(feature = "redis-support")]
+impl RedisLoginRateLimiter {
+    pub fn new(redis: Arc<crate::redis::RedisClient>) -> Self {
+        Self { redis }
+    }
+
+    fn key(ip: IpAddr) -> String {
+        format!("login_fail:{}", ip)
+    }
+}
+
+#[cfg(feature = "redis-support")]
+#[async_trait]
+impl LoginRateLimitBackend for RedisLoginRateLimiter {
+    async fn is_limited(&self, ip: IpAddr) -> bool {
+        match self.redis.get(&Self::key(ip)).await {
+            Ok(Some(value)) => value
+                .parse::<usize>()
+                .map(|count| count >= LOGIN_MAX_FAILURES)
+                .unwrap_or(false),
+            _ => false,
+        }
+    }
+
+    async fn record_failure(&self, ip: IpAddr) {
+        let _ = self
+            .redis
+            .incr_with_expire(&Self::key(ip), LOGIN_WINDOW.as_secs() as i64)
+            .await;
+    }
+
+    async fn reset(&self, ip: IpAddr) {
+        let _ = self.redis.del(&Self::key(ip)).await;
     }
 }
 

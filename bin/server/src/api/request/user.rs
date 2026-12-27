@@ -116,12 +116,12 @@ impl Request {
     /// 返回 'Ok(None)' 如果用户不存在或密码错误
     /// 可以重复登陆，会分发不同的cookie
     pub async fn login(&self, id: u32, password: &str, ip: IpAddr) -> RequestResponse<String> {
-        if self.login_limiter.is_limited(ip) {
+        if self.login_limiter.is_limited(ip).await {
             warn!("登录被限速: userid={} ip={}", id, ip);
             return RequestResponse::too_many_requests();
         }
         if password.is_empty() || password.len() > MAX_PASSWORD_BYTES {
-            self.login_limiter.record_failure(ip);
+            self.login_limiter.record_failure(ip).await;
             warn!("登录失败: userid={} ip={} 原因=凭据无效", id, ip);
             return RequestResponse::unauthorized();
         }
@@ -129,7 +129,7 @@ impl Request {
         let (password_hash, role) = match self.db.get_user_password_and_role(id).await {
             Ok(tuple) => tuple,
             Err(DBError::NotFound) => {
-                self.login_limiter.record_failure(ip);
+                self.login_limiter.record_failure(ip).await;
                 warn!("登录失败: userid={} ip={} 原因=凭据无效", id, ip);
                 return RequestResponse::unauthorized();
             }
@@ -148,11 +148,11 @@ impl Request {
                 }
             };
         if !valid {
-            self.login_limiter.record_failure(ip);
+            self.login_limiter.record_failure(ip).await;
             warn!("登录失败: userid={} ip={} 原因=凭据无效", id, ip);
             return RequestResponse::unauthorized();
         }
-        self.login_limiter.reset(ip);
+        self.login_limiter.reset(ip).await;
 
         // 旧低成本的密码哈希在登录成功后透明升级
         if password_needs_rehash(&password_hash) {

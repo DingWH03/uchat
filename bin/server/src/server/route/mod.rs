@@ -4,6 +4,7 @@ mod friend;
 mod group;
 mod manager;
 mod message;
+mod push;
 mod user;
 
 use crate::api::handler;
@@ -89,6 +90,7 @@ pub fn public_router() -> Router {
         .nest("/friend", friend::router())
         .nest("/group", group::router())
         .nest("/message", message::router())
+        .nest("/push", push::router())
         .nest("/user", user::router())
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES))
         .layer(middleware::from_fn(request_context))

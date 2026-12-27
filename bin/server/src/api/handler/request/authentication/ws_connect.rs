@@ -34,7 +34,7 @@ pub async fn handle_connect(
     let session_id = session_id.unwrap();
 
     let request_lock = state.request.clone();
-    let _user_id = match request_lock.check_session(&session_id).await {
+    let user_id = match request_lock.check_session(&session_id).await {
         Some(uid) => uid,
         None => {
             return RequestResponse::<()>::unauthorized().into_response();
@@ -43,5 +43,5 @@ pub async fn handle_connect(
     drop(request_lock); // 及时释放 Mutex 锁
     // 使用 ws.on_upgrade 方法将 HTTP 连接升级为 WebSocket 连接
     // 然后将控制权交给 handle_socket 函数来处理 WebSocket 帧，并传递 session_id
-    ws.on_upgrade(move |socket| handle_socket(socket, session_id, state))
+    ws.on_upgrade(move |socket| handle_socket(socket, user_id, session_id, state))
 }

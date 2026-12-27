@@ -6,7 +6,7 @@ use tokio::sync::mpsc; // tokio::sync::Mutex for Request
 use uchat_model::frame::FrameCodec;
 use uchat_model::message::ClientMessage;
 /// 处理 WebSocket 连接的实际逻辑
-pub async fn handle_socket(socket: WebSocket, session_id: String, state: AppState) {
+pub async fn handle_socket(socket: WebSocket, user_id: u32, session_id: String, state: AppState) {
     let session_fp = crate::utils::session_fingerprint(&session_id);
     info!("WebSocket 连接已建立，会话指纹: {}", session_fp);
 
@@ -21,7 +21,7 @@ pub async fn handle_socket(socket: WebSocket, session_id: String, state: AppStat
 
     // 注册发送端到 SessionManager
     let req_lock = state.request.clone(); // 获取 Request 的 Mutex 锁 (tokio::sync::Mutex)
-    req_lock.register_session(&session_id, tx).await;
+    req_lock.register_session(user_id, &session_id, tx).await;
     info!("会话 {} 已注册到 SessionManager", session_fp);
     drop(req_lock); // 及时释放 Mutex 锁
 
@@ -98,7 +98,7 @@ pub async fn handle_socket(socket: WebSocket, session_id: String, state: AppStat
     // 连接断开后清理 SessionManager
     info!("WebSocket 连接断开。正在清理会话 {}", session_fp);
     let req_lock = state.request.clone(); // 获取 Request 的 Mutex 锁
-    req_lock.unregister_session(&session_id).await;
+    req_lock.unregister_session(user_id, &session_id).await;
     drop(req_lock);
     info!("WebSocket 处理任务结束，会话指纹: {}", session_fp);
 }

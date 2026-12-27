@@ -192,6 +192,13 @@ async fn live_private_group_ws_events_and_cursor() {
     })
     .await;
 
+    // 离线变更查询接口应返回编辑/撤回后的消息
+    let changes = c2.api.get_message_changes(0, 0, false, 500).await.unwrap();
+    assert!(changes.iter().any(|c| {
+        c.message.message_id == private_message_id
+            && c.message.message == uchat_model::message::RECALLED_MESSAGE_TEXT
+    }));
+
     // 媒体消息：REST 上传 + 广播到接收端，包含 message_type 并落库
     let png_bytes = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3];
     let media_msg = c1
@@ -287,6 +294,83 @@ async fn live_private_group_ws_events_and_cursor() {
             .any(|p| p.message.message_id == pair.message.message_id)
     );
 
+    // 幂等重放：同一 sender/client_id 重复发送只产生一条消息
+    {
+        use futures_util::{SinkExt, StreamExt};
+        use tokio_tungstenite::tungstenite::Message as WsMessage;
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        use uchat_model::frame::FrameCodec;
+        use uchat_model::message::ClientMessage;
+
+        let session_id = c1.state.lock().await.session_id.clone().unwrap();
+        let mut req = IntoClientRequest::into_client_request(c1.api.ws_url().as_str()).unwrap();
+        req.headers_mut().insert(
+            "Cookie",
+            format!("session_id={session_id}").parse().unwrap(),
+        );
+        let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+        let client_id = 987_654_321_u64;
+        let frame = ClientMessage::SendMessage {
+            client_id,
+            receiver: id2,
+            message: "idempotent replay".to_string(),
+        }
+        .to_frame()
+        .unwrap();
+        ws.send(WsMessage::Binary(frame.clone().into()))
+            .await
+            .unwrap();
+        ws.send(WsMessage::Binary(frame.into())).await.unwrap();
+        // 读取直到收到 Ack 帧
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            assert!(!remaining.is_zero(), "等待幂等 Ack 超时");
+            let msg = timeout(remaining, ws.next())
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+            if let WsMessage::Binary(bytes) = msg
+                && let Ok(uchat_model::message::ServerMessage::Ack { message_id, .. }) =
+                    uchat_model::message::ServerMessage::from_frame(&bytes)
+            {
+                assert!(message_id > 0);
+                break;
+            }
+        }
+        let mut tries = 0;
+        loop {
+            let pairs = c1
+                .api
+                .get_all_private_messages_after(0, Some(0), 500)
+                .await
+                .unwrap();
+            let count = pairs
+                .iter()
+                .filter(|p| p.message.message == "idempotent replay")
+                .count();
+            if count == 1 {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let pairs2 = c1
+                    .api
+                    .get_all_private_messages_after(0, Some(0), 500)
+                    .await
+                    .unwrap();
+                assert_eq!(
+                    pairs2
+                        .iter()
+                        .filter(|p| p.message.message == "idempotent replay")
+                        .count(),
+                    1
+                );
+                break;
+            }
+            tries += 1;
+            assert!(tries < 10, "幂等测试消息未落库或重复");
+        }
+    }
+
     // 资料更新应推进好友联系人时间戳，离线/重连同步后可获取新用户名
     let new_name = format!("renamed_{unique}");
     c1.update_profile(&new_name).await.unwrap();
@@ -312,6 +396,21 @@ async fn live_private_group_ws_events_and_cursor() {
         _ => false,
     })
     .await;
+
+    // 推送 token 注册/注销 + 收件人离线时写入持久推送队列
+    let push_token = format!("e2e-push-token-{unique}");
+    c2.api
+        .register_push_token(&push_token, Some("test"))
+        .await
+        .unwrap();
+    c2.shutdown().await;
+    // 等待服务端处理 WebSocket 断开，确保收件人被视为离线
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    c1.send_message(id2, "push while offline").await.unwrap();
+    // 给服务端异步写入 push_outbox 与后台 worker 投递留出时间
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    c2.connect_ws().await.unwrap();
+    c2.api.unregister_push_token(&push_token).await.unwrap();
 
     // 退出登录广播给好友，客户端收到 ContactsUpdated 事件
     c1.logout().await.unwrap();

@@ -12,11 +12,19 @@ use async_trait::async_trait;
 
 use crate::db::error::DBError;
 
+#[derive(Debug, Clone)]
+pub struct PushOutboxEntry {
+    pub id: u64,
+    pub user_id: u32,
+    pub payload: String,
+    pub attempts: u32,
+}
+
 use uchat_model::{
     ConversationReadCursor, FriendRequestInfo, FullGroupMessage, FullPrivateMessage,
     GroupDetailedInfo, GroupMemberInfo, GroupSimpleInfo, IdMessagePair, ManagerUserSimpleInfo,
-    MessageMeta, MessageType, PreviewPrivateMessage, RoleType, SessionMessage, UpdateTimestamps,
-    UserDetailedInfo, UserSimpleInfo,
+    MessageChange, MessageMeta, MessageType, PreviewPrivateMessage, RoleType, SessionMessage,
+    UpdateTimestamps, UserDetailedInfo, UserSimpleInfo,
     request::{PatchUserRequest, UpdateUserRequest},
 };
 
@@ -259,7 +267,35 @@ pub trait MessageDB: Send + Sync {
         message_id: u64,
         is_group: bool,
         content: &str,
+        recalled: bool,
     ) -> Result<u64, DBError>;
+    /// 幂等添加私聊消息：同一 sender/client_id 重复提交返回原消息且 is_new=false
+    async fn add_message_idempotent(
+        &self,
+        sender: u32,
+        receiver: u32,
+        message_type: MessageType,
+        message: &str,
+        client_id: u64,
+    ) -> Result<(i64, u64, bool), DBError>;
+    /// 幂等添加群聊消息
+    async fn add_group_message_idempotent(
+        &self,
+        group_id: u32,
+        sender: u32,
+        message_type: MessageType,
+        message: &str,
+        client_id: u64,
+    ) -> Result<(i64, u64, bool), DBError>;
+    /// 获取指定用户可见的消息变更（私聊 + 所在群），按 (updated_at,id,is_group) 排序
+    async fn get_message_changes(
+        &self,
+        user_id: u32,
+        since: i64,
+        after_id: u64,
+        after_group: bool,
+        limit: u32,
+    ) -> Result<Vec<MessageChange>, DBError>;
 }
 
 #[async_trait]
@@ -299,8 +335,31 @@ pub trait ManagerDB: Send + Sync {
     async fn delete_group_message(&self, message_id: u64) -> Result<u64, DBError>;
 }
 
+#[async_trait]
+pub trait PushDB: Send + Sync {
+    async fn register_push_token(
+        &self,
+        user_id: u32,
+        token: &str,
+        platform: &str,
+    ) -> Result<(), DBError>;
+    async fn delete_push_token(&self, user_id: u32, token: &str) -> Result<(), DBError>;
+    async fn list_push_tokens(&self, user_id: u32) -> Result<Vec<String>, DBError>;
+    async fn enqueue_push(&self, user_id: u32, payload: &str, now: i64) -> Result<(), DBError>;
+    async fn list_due_pushes(&self, now: i64, limit: u32) -> Result<Vec<PushOutboxEntry>, DBError>;
+    async fn mark_push_delivered(&self, id: u64) -> Result<(), DBError>;
+    async fn mark_push_failed(
+        &self,
+        id: u64,
+        attempts: u32,
+        next_attempt_at: i64,
+        last_error: &str,
+    ) -> Result<(), DBError>;
+    async fn delete_push_entry(&self, id: u64) -> Result<(), DBError>;
+}
+
 // 综合 trait，将所有子 trait 组合起来
 #[async_trait]
-pub trait DB: InitDB + UserDB + FriendDB + GroupDB + MessageDB + ManagerDB {}
+pub trait DB: InitDB + UserDB + FriendDB + GroupDB + MessageDB + ManagerDB + PushDB {}
 
-impl<T> DB for T where T: InitDB + UserDB + FriendDB + GroupDB + MessageDB + ManagerDB {}
+impl<T> DB for T where T: InitDB + UserDB + FriendDB + GroupDB + MessageDB + ManagerDB + PushDB {}

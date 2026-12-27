@@ -2,6 +2,7 @@ pub mod auth;
 pub mod friend;
 pub mod group;
 pub mod message;
+pub mod push;
 pub mod user;
 
 use std::sync::Arc;

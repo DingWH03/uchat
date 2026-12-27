@@ -39,6 +39,16 @@ impl RedisClient {
         conn.expire(key, ttl_seconds).await // 再设置过期时间
     }
 
+    /// 原子自增并在首次创建时设置过期时间（用于登录失败限速）。
+    pub async fn incr_with_expire(&self, key: &str, ttl_seconds: i64) -> RedisResult<i64> {
+        let mut conn = self.get_conn().await?;
+        let count: i64 = conn.incr(key, 1).await?;
+        if count == 1 {
+            let _: () = conn.expire(key, ttl_seconds).await?;
+        }
+        Ok(count)
+    }
+
     /// 获取指定 key 的值，返回 Option<String>
     pub async fn get(&self, key: &str) -> RedisResult<Option<String>> {
         let mut conn = self.get_conn().await?;

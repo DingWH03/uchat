@@ -85,7 +85,7 @@ impl Server {
                 }
                 Ok(client) => {
                     info!("[Session] Redis连接成功");
-                    client
+                    Arc::new(client)
                 }
             }
         };
@@ -114,8 +114,20 @@ impl Server {
         #[cfg(feature = "session-redis")]
         let session_config = {
             SessionConfig {
-                redis: Arc::new(redis_client_session),
+                redis: redis_client_session.clone(),
                 session_expire_secs: config.server.session_expire_secs.max(60),
+            }
+        };
+        let login_limiter: Arc<dyn crate::security::LoginRateLimitBackend> = {
+            #[cfg(feature = "session-redis")]
+            {
+                Arc::new(crate::security::RedisLoginRateLimiter::new(
+                    redis_client_session.clone(),
+                ))
+            }
+            #[cfg(not(feature = "session-redis"))]
+            {
+                Arc::new(crate::security::MemoryLoginRateLimiter::default())
             }
         };
         // 选择缓存存储配置
@@ -164,10 +176,11 @@ impl Server {
             }
         };
         event_bus.spawn_subscriber(sessions.clone());
-        let push = PushService::from_config(&config.push).map_err(|e| {
+        let push = PushService::from_config(&config.push, db.clone()).map_err(|e| {
             error!("推送服务初始化失败: {}", e);
             anyhow::anyhow!("推送服务初始化失败: {}", e)
         })?;
+        push.spawn_worker();
         let request = Arc::new(Request::new(
             db.clone(),
             sessions.clone(),
@@ -175,6 +188,7 @@ impl Server {
             cache,
             event_bus,
             push,
+            login_limiter,
         ));
         let manager = Arc::new(Manager::new(db, sessions));
         let state = AppState { request, manager };

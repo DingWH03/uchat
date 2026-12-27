@@ -85,3 +85,22 @@ pub struct ConversationReadQuery {
     pub peer_id: u32,
     pub is_group: bool,
 }
+
+#[derive(Debug, Serialize, Deserialize, IntoParams, ToSchema)]
+pub struct MessageChangeQuery {
+    /// 上次同步到的变更时间戳（毫秒）；0 表示从最早变更开始
+    pub since: i64,
+    #[serde(default)]
+    pub after_id: Option<u64>,
+    #[serde(default)]
+    pub after_group: Option<bool>,
+    #[serde(default = "default_after_limit")]
+    pub limit: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct PushTokenRequest {
+    pub token: String,
+    #[serde(default)]
+    pub platform: Option<String>,
+}

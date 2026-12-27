@@ -4,7 +4,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use chrono::Utc;
 use std::collections::HashMap;
-use uchat_model::{IdMessagePair, MessageMeta, MessageType, SessionMessage};
+use uchat_model::{IdMessagePair, MessageChange, MessageMeta, MessageType, SessionMessage};
 
 #[derive(sqlx::FromRow)]
 struct PgMessageRow {
@@ -69,22 +69,22 @@ impl MessageDB for PgSqlDB {
     ) -> Result<(i64, u64), DBError> {
         let now_ts = Utc::now().timestamp_millis();
 
-        let result = sqlx::query!(
+        let result: (i64,) = sqlx::query_as(
             r#"
-            INSERT INTO messages (sender_id, receiver_id, message_type, message, timestamp)
-            VALUES ($1, $2, $3, $4, $5)
+            INSERT INTO messages (sender_id, receiver_id, message_type, message, timestamp, updated_at)
+            VALUES ($1, $2, $3::message_type, $4, $5, $5)
             RETURNING id
             "#,
-            sender as i32,
-            receiver as i32,
-            message_type as MessageType,
-            message,
-            now_ts
         )
+        .bind(sender as i32)
+        .bind(receiver as i32)
+        .bind(message_type.to_string())
+        .bind(message)
+        .bind(now_ts)
         .fetch_one(&self.pool)
         .await?;
 
-        Ok((now_ts, result.id as u64))
+        Ok((now_ts, result.0 as u64))
     }
 
     async fn add_group_message(
@@ -98,8 +98,8 @@ impl MessageDB for PgSqlDB {
 
         let result: (i64,) = sqlx::query_as(
             r#"
-            INSERT INTO ugroup_messages (group_id, sender_id, message_type, message, timestamp)
-            VALUES ($1, $2, $3::message_type, $4, $5)
+            INSERT INTO ugroup_messages (group_id, sender_id, message_type, message, timestamp, updated_at)
+            VALUES ($1, $2, $3::message_type, $4, $5, $5)
             RETURNING id
             "#,
         )
@@ -665,20 +665,231 @@ impl MessageDB for PgSqlDB {
         message_id: u64,
         is_group: bool,
         content: &str,
+        recalled: bool,
     ) -> Result<u64, DBError> {
+        let now = Utc::now().timestamp_millis();
         let result = if is_group {
-            sqlx::query("UPDATE ugroup_messages SET message = $1 WHERE id = $2")
-                .bind(content)
-                .bind(message_id as i64)
-                .execute(&self.pool)
-                .await?
+            sqlx::query(
+                "UPDATE ugroup_messages
+                 SET message = $1, recalled = $2, edited_at = $3, updated_at = $3
+                 WHERE id = $4",
+            )
+            .bind(content)
+            .bind(recalled)
+            .bind(now)
+            .bind(message_id as i64)
+            .execute(&self.pool)
+            .await?
         } else {
-            sqlx::query("UPDATE messages SET message = $1 WHERE id = $2")
-                .bind(content)
-                .bind(message_id as i64)
-                .execute(&self.pool)
-                .await?
+            sqlx::query(
+                "UPDATE messages
+                 SET message = $1, recalled = $2, edited_at = $3, updated_at = $3
+                 WHERE id = $4",
+            )
+            .bind(content)
+            .bind(recalled)
+            .bind(now)
+            .bind(message_id as i64)
+            .execute(&self.pool)
+            .await?
         };
         Ok(result.rows_affected())
+    }
+
+    async fn add_message_idempotent(
+        &self,
+        sender: u32,
+        receiver: u32,
+        message_type: MessageType,
+        message: &str,
+        client_id: u64,
+    ) -> Result<(i64, u64, bool), DBError> {
+        let mut tx = self.pool.begin().await?;
+        let existing: Option<(i64, i64)> = sqlx::query_as(
+            "SELECT message_id, timestamp FROM message_idempotency
+             WHERE sender_id = $1 AND client_id = $2",
+        )
+        .bind(sender as i32)
+        .bind(client_id as i64)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((message_id, timestamp)) = existing {
+            tx.commit().await?;
+            return Ok((timestamp, message_id as u64, false));
+        }
+        let now_ts = Utc::now().timestamp_millis();
+        let (message_id,): (i64,) = sqlx::query_as(
+            "INSERT INTO messages
+                (sender_id, receiver_id, message_type, message, timestamp, updated_at)
+             VALUES ($1, $2, $3::message_type, $4, $5, $5)
+             RETURNING id",
+        )
+        .bind(sender as i32)
+        .bind(receiver as i32)
+        .bind(message_type.to_string())
+        .bind(message)
+        .bind(now_ts)
+        .fetch_one(&mut *tx)
+        .await?;
+        let inserted = sqlx::query(
+            "INSERT INTO message_idempotency
+                (sender_id, client_id, is_group, message_id, timestamp)
+             VALUES ($1, $2, FALSE, $3, $4)
+             ON CONFLICT (sender_id, client_id) DO NOTHING",
+        )
+        .bind(sender as i32)
+        .bind(client_id as i64)
+        .bind(message_id)
+        .bind(now_ts)
+        .execute(&mut *tx)
+        .await?;
+        if inserted.rows_affected() == 0 {
+            // 并发重复提交：回滚本次消息插入，返回先提交事务的结果。
+            tx.rollback().await?;
+            let existing: Option<(i64, i64)> = sqlx::query_as(
+                "SELECT message_id, timestamp FROM message_idempotency
+                 WHERE sender_id = $1 AND client_id = $2",
+            )
+            .bind(sender as i32)
+            .bind(client_id as i64)
+            .fetch_optional(&self.pool)
+            .await?;
+            let (message_id, timestamp) = existing.ok_or(DBError::NotFound)?;
+            return Ok((timestamp, message_id as u64, false));
+        }
+        tx.commit().await?;
+        Ok((now_ts, message_id as u64, true))
+    }
+
+    async fn add_group_message_idempotent(
+        &self,
+        group_id: u32,
+        sender: u32,
+        message_type: MessageType,
+        message: &str,
+        client_id: u64,
+    ) -> Result<(i64, u64, bool), DBError> {
+        let mut tx = self.pool.begin().await?;
+        let existing: Option<(i64, i64)> = sqlx::query_as(
+            "SELECT message_id, timestamp FROM message_idempotency
+             WHERE sender_id = $1 AND client_id = $2",
+        )
+        .bind(sender as i32)
+        .bind(client_id as i64)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((message_id, timestamp)) = existing {
+            tx.commit().await?;
+            return Ok((timestamp, message_id as u64, false));
+        }
+        let now_ts = Utc::now().timestamp_millis();
+        let (message_id,): (i64,) = sqlx::query_as(
+            "INSERT INTO ugroup_messages
+                (group_id, sender_id, message_type, message, timestamp, updated_at)
+             VALUES ($1, $2, $3::message_type, $4, $5, $5)
+             RETURNING id",
+        )
+        .bind(group_id as i32)
+        .bind(sender as i32)
+        .bind(message_type.to_string())
+        .bind(message)
+        .bind(now_ts)
+        .fetch_one(&mut *tx)
+        .await?;
+        let inserted = sqlx::query(
+            "INSERT INTO message_idempotency
+                (sender_id, client_id, is_group, message_id, timestamp)
+             VALUES ($1, $2, TRUE, $3, $4)
+             ON CONFLICT (sender_id, client_id) DO NOTHING",
+        )
+        .bind(sender as i32)
+        .bind(client_id as i64)
+        .bind(message_id)
+        .bind(now_ts)
+        .execute(&mut *tx)
+        .await?;
+        if inserted.rows_affected() == 0 {
+            tx.rollback().await?;
+            let existing: Option<(i64, i64)> = sqlx::query_as(
+                "SELECT message_id, timestamp FROM message_idempotency
+                 WHERE sender_id = $1 AND client_id = $2",
+            )
+            .bind(sender as i32)
+            .bind(client_id as i64)
+            .fetch_optional(&self.pool)
+            .await?;
+            let (message_id, timestamp) = existing.ok_or(DBError::NotFound)?;
+            return Ok((timestamp, message_id as u64, false));
+        }
+        tx.commit().await?;
+        Ok((now_ts, message_id as u64, true))
+    }
+
+    async fn get_message_changes(
+        &self,
+        user_id: u32,
+        since: i64,
+        after_id: u64,
+        after_group: bool,
+        limit: u32,
+    ) -> Result<Vec<MessageChange>, DBError> {
+        use sqlx::Row;
+        let rows = sqlx::query(
+            "WITH changes AS (
+                SELECT
+                    CASE WHEN m.sender_id = $1 THEN m.receiver_id ELSE m.sender_id END AS peer_id,
+                    FALSE AS is_group,
+                    m.updated_at,
+                    m.id,
+                    m.sender_id,
+                    m.message_type::text AS message_type,
+                    m.message,
+                    m.timestamp
+                FROM messages m
+                WHERE (m.sender_id = $1 OR m.receiver_id = $1)
+                UNION ALL
+                SELECT
+                    gm.group_id AS peer_id,
+                    TRUE AS is_group,
+                    gm.updated_at,
+                    gm.id,
+                    gm.sender_id,
+                    gm.message_type::text AS message_type,
+                    gm.message,
+                    gm.timestamp
+                FROM ugroup_messages gm
+                JOIN group_members memb ON memb.group_id = gm.group_id AND memb.user_id = $1
+             )
+             SELECT peer_id, is_group, updated_at, id, sender_id, message_type, message, timestamp
+             FROM changes
+             WHERE (updated_at, id, is_group) > ($2, $3, $4)
+             ORDER BY updated_at ASC, id ASC, is_group ASC
+             LIMIT $5",
+        )
+        .bind(user_id as i32)
+        .bind(since)
+        .bind(after_id as i64)
+        .bind(after_group)
+        .bind(limit as i64)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let type_str: String = r.get(5);
+                MessageChange {
+                    peer_id: r.get::<i32, _>(0) as u32,
+                    is_group: r.get::<bool, _>(1),
+                    updated_at: r.get::<i64, _>(2),
+                    message: SessionMessage {
+                        message_id: r.get::<i64, _>(3) as u64,
+                        sender_id: r.get::<i32, _>(4) as u32,
+                        message_type: type_str.parse().unwrap_or(MessageType::Text),
+                        message: r.get::<String, _>(6),
+                        timestamp: r.get::<i64, _>(7),
+                    },
+                }
+            })
+            .collect())
     }
 }

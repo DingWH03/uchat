@@ -51,17 +51,11 @@ impl ManagerDB for MysqlDB {
         count: u32,
         offset: u32,
     ) -> Result<Vec<PreviewPrivateMessage>, DBError> {
-        let messages = sqlx::query_as::<_, PreviewPrivateMessage>(
+        let rows = sqlx::query(
             r#"
-            SELECT 
-                id,
-                sender_id,
-                sender_username,
-                receiver_id,
-                receiver_username,
-                message_type,
-                message_preview,
-                timestamp
+            SELECT
+                id, sender_id, sender_username, receiver_id, receiver_username,
+                CAST(message_type AS CHAR), message_preview, timestamp
             FROM recent_private_messages_view
             ORDER BY timestamp DESC
             LIMIT ? OFFSET ?
@@ -71,8 +65,19 @@ impl ManagerDB for MysqlDB {
         .bind(offset)
         .fetch_all(&self.pool)
         .await?;
-
-        Ok(messages)
+        Ok(rows
+            .into_iter()
+            .map(|r| PreviewPrivateMessage {
+                id: r.get::<u64, _>(0),
+                sender_id: r.get::<u32, _>(1),
+                sender_username: r.get::<String, _>(2),
+                receiver_id: r.get::<u32, _>(3),
+                receiver_username: r.get::<String, _>(4),
+                message_type: r.get::<String, _>(5).parse().unwrap_or(MessageType::Text),
+                message_preview: r.get::<String, _>(6),
+                timestamp: r.get::<i64, _>(7),
+            })
+            .collect())
     }
     /// 获取某用户前N条消息(包括收发的)
     async fn get_user_recent_messages(
@@ -81,17 +86,11 @@ impl ManagerDB for MysqlDB {
         offset: u32,
         user_id: u32,
     ) -> Result<Vec<PreviewPrivateMessage>, DBError> {
-        let messages = sqlx::query_as::<_, PreviewPrivateMessage>(
+        let rows = sqlx::query(
             r#"
-            SELECT 
-                id,
-                sender_id,
-                sender_username,
-                receiver_id,
-                receiver_username,
-                message_type,
-                message_preview,
-                timestamp
+            SELECT
+                id, sender_id, sender_username, receiver_id, receiver_username,
+                CAST(message_type AS CHAR), message_preview, timestamp
             FROM recent_private_messages_view
             WHERE sender_id = ? OR receiver_id = ?
             ORDER BY timestamp DESC
@@ -104,8 +103,19 @@ impl ManagerDB for MysqlDB {
         .bind(offset)
         .fetch_all(&self.pool)
         .await?;
-
-        Ok(messages)
+        Ok(rows
+            .into_iter()
+            .map(|r| PreviewPrivateMessage {
+                id: r.get::<u64, _>(0),
+                sender_id: r.get::<u32, _>(1),
+                sender_username: r.get::<String, _>(2),
+                receiver_id: r.get::<u32, _>(3),
+                receiver_username: r.get::<String, _>(4),
+                message_type: r.get::<String, _>(5).parse().unwrap_or(MessageType::Text),
+                message_preview: r.get::<String, _>(6),
+                timestamp: r.get::<i64, _>(7),
+            })
+            .collect())
     }
     /// 根据message_id删除某条聊天记录
     async fn delete_private_message(&self, message_id: u64) -> Result<u64, DBError> {

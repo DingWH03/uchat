@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 use super::ApiClient;
 use uchat_model::{
-    ConversationReadCursor, IdMessagePair, MarkConversationRead, SessionMessage,
-    request::{AfterTimestampQuery, ConversationReadQuery, MessageRequest},
+    ConversationReadCursor, IdMessagePair, MarkConversationRead, MessageChange, SessionMessage,
+    request::{AfterTimestampQuery, ConversationReadQuery, MessageChangeQuery, MessageRequest},
 };
 
 impl ApiClient {
@@ -238,6 +238,27 @@ impl ApiClient {
             .client
             .get(self.url("/message/read"))
             .query(&ConversationReadQuery { peer_id, is_group })
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
+    pub async fn get_message_changes(
+        &self,
+        since: i64,
+        after_id: u64,
+        after_group: bool,
+        limit: u32,
+    ) -> anyhow::Result<Vec<MessageChange>> {
+        let resp = self
+            .client
+            .get(self.url("/message/changes"))
+            .query(&MessageChangeQuery {
+                since,
+                after_id: Some(after_id),
+                after_group: Some(after_group),
+                limit,
+            })
             .send()
             .await?;
         self.handle_response(resp).await

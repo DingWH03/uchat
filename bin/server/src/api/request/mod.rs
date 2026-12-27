@@ -2,6 +2,7 @@ mod friend;
 mod group;
 mod message;
 mod messages;
+mod push;
 mod session;
 mod user;
 mod utils;
@@ -23,7 +24,7 @@ pub struct Request {
     sessions: Arc<dyn SessionManagerTrait<Config = SessionConfig>>,
     storage: Arc<dyn ObjectStorage + Send + Sync>,
     cache: Arc<dyn CacheManagerTrait<Config = CacheConfig>>, // 添加缓存管理器
-    login_limiter: crate::security::LoginRateLimiter,
+    pub(crate) login_limiter: Arc<dyn crate::security::LoginRateLimitBackend>,
     pub(crate) event_bus: EventBus,
     pub(crate) push: PushService,
 }
@@ -36,13 +37,14 @@ impl Request {
         cache: Arc<dyn CacheManagerTrait<Config = CacheConfig>>,
         event_bus: EventBus,
         push: PushService,
+        login_limiter: Arc<dyn crate::security::LoginRateLimitBackend>,
     ) -> Self {
         Self {
             db,
             sessions,
             storage,
             cache,
-            login_limiter: crate::security::LoginRateLimiter::default(),
+            login_limiter,
             event_bus,
             push,
         }

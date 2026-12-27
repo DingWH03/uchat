@@ -3,6 +3,7 @@ mod friend;
 mod group;
 mod manager;
 mod message;
+mod push;
 mod user;
 
 use crate::db::InitDB;

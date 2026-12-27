@@ -25,6 +25,7 @@ impl SyncService {
             state.lock().await.update_contacts(contacts);
         }
         Self::sync_messages(api, storage, events).await?;
+        Self::sync_message_changes(api, storage, events).await?;
         Self::sync_presence(api, state, events).await;
         let self_info = state.lock().await.user_info.clone();
         Self::cache_avatars(api, storage, self_info.as_ref(), events).await;
@@ -57,6 +58,56 @@ impl SyncService {
             return Ok(Some(contacts));
         }
         Ok(None)
+    }
+
+    /// 同步编辑/撤回等消息变更，补偿离线期间错过的 MessageUpdated 事件。
+    async fn sync_message_changes(
+        api: &ApiClient,
+        storage: &Storage,
+        events: &broadcast::Sender<ClientEvent>,
+    ) -> anyhow::Result<()> {
+        let mut cursor_ts = storage.get_sync_meta_i64("last_message_change_ts").await?;
+        let mut cursor_id = storage
+            .get_sync_meta_i64("last_message_change_id")
+            .await?
+            .max(0) as u64;
+        let mut cursor_group = storage
+            .get_sync_meta("last_message_change_group")
+            .await?
+            .as_deref()
+            == Some("1");
+        loop {
+            let changes = api
+                .get_message_changes(cursor_ts, cursor_id, cursor_group, DEFAULT_AFTER_LIMIT)
+                .await?;
+            if changes.is_empty() {
+                break;
+            }
+            let next = changes
+                .iter()
+                .map(|c| (c.updated_at, c.message.message_id, c.is_group))
+                .max()
+                .unwrap_or((cursor_ts, cursor_id, cursor_group));
+            if next <= (cursor_ts, cursor_id, cursor_group) {
+                log::error!("message change cursor did not advance");
+                break;
+            }
+            storage.apply_message_changes(&changes, next).await?;
+            for change in &changes {
+                let _ = events.send(ClientEvent::MessageUpdated {
+                    peer_id: change.peer_id,
+                    is_group: change.is_group,
+                    message: change.message.clone(),
+                });
+            }
+            cursor_ts = next.0;
+            cursor_id = next.1;
+            cursor_group = next.2;
+            if changes.len() < DEFAULT_AFTER_LIMIT as usize {
+                break;
+            }
+        }
+        Ok(())
     }
 
     /// 重连/同步后拉取好友在线状态快照，补偿可能遗漏的在线状态事件。

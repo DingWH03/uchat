@@ -13,6 +13,10 @@ pub fn router() -> Router {
             post(crate::api::handler::request::message::media::handle_send_media),
         )
         .route(
+            "/changes",
+            get(crate::api::handler::request::message::read::handle_get_message_changes),
+        )
+        .route(
             "/read",
             get(crate::api::handler::request::message::read::handle_get_read)
                 .post(crate::api::handler::request::message::read::handle_mark_read),

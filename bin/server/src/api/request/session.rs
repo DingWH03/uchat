@@ -19,14 +19,17 @@ impl Request {
     /// 登陆session sender
     pub async fn register_session(
         &self,
+        user_id: u32,
         session_id: &str,
         sender: tokio::sync::mpsc::UnboundedSender<Message>,
     ) {
-        self.sessions.register_sender(session_id, sender).await;
+        self.sessions
+            .register_sender(user_id, session_id, sender)
+            .await;
     }
 
     /// 撤销sender
-    pub async fn unregister_session(&self, session_id: &str) {
-        self.sessions.unregister_sender(session_id).await;
+    pub async fn unregister_session(&self, user_id: u32, session_id: &str) {
+        self.sessions.unregister_sender(user_id, session_id).await;
     }
 }

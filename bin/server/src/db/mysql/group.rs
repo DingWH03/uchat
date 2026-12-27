@@ -103,7 +103,21 @@ impl GroupDB for MysqlDB {
             });
 
             builder.build().execute(&self.pool).await?;
+            for member_id in &members_to_add {
+                sqlx::query(
+                    "UPDATE users SET groups_updated_at = GREATEST(NOW(3), groups_updated_at + INTERVAL 0.001 SECOND) WHERE id = ?",
+                )
+                .bind(member_id)
+                .execute(&self.pool)
+                .await?;
+            }
         }
+        sqlx::query(
+            "UPDATE users SET groups_updated_at = GREATEST(NOW(3), groups_updated_at + INTERVAL 0.001 SECOND) WHERE id = ?",
+        )
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
 
         Ok(group_id)
     }
@@ -115,6 +129,12 @@ impl GroupDB for MysqlDB {
             .bind(group_id)
             .execute(&self.pool)
             .await?;
+        sqlx::query(
+            "UPDATE users SET groups_updated_at = GREATEST(NOW(3), groups_updated_at + INTERVAL 0.001 SECOND) WHERE id = ?",
+        )
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
@@ -124,6 +144,12 @@ impl GroupDB for MysqlDB {
             .bind(group_id)
             .execute(&self.pool)
             .await?;
+        sqlx::query(
+            "UPDATE users SET groups_updated_at = GREATEST(NOW(3), groups_updated_at + INTERVAL 0.001 SECOND) WHERE id = ?",
+        )
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
         Ok(())
     }
 
@@ -185,6 +211,12 @@ impl GroupDB for MysqlDB {
             "DELETE FROM group_members WHERE group_id = ? AND user_id = ? AND role != 'owner'",
         )
         .bind(group_id)
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
+        sqlx::query(
+            "UPDATE users SET groups_updated_at = GREATEST(NOW(3), groups_updated_at + INTERVAL 0.001 SECOND) WHERE id = ?",
+        )
         .bind(user_id)
         .execute(&self.pool)
         .await?;

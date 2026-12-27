@@ -18,6 +18,16 @@ const POSTGRES_MIGRATIONS: &[(i32, &str, &str)] = &[
         "contact_timestamp_ms",
         include_str!("../../migrations/postgres/0003_contact_timestamp_ms.sql"),
     ),
+    (
+        4,
+        "message_changes",
+        include_str!("../../migrations/postgres/0004_message_changes.sql"),
+    ),
+    (
+        5,
+        "push",
+        include_str!("../../migrations/postgres/0005_push.sql"),
+    ),
 ];
 
 #[cfg_attr(not(feature = "mysql"), allow(dead_code))]
@@ -36,6 +46,21 @@ const MYSQL_MIGRATIONS: &[(i32, &str, &str)] = &[
         3,
         "contact_timestamp_ms",
         include_str!("../../migrations/mysql/0003_contact_timestamp_ms.sql"),
+    ),
+    (
+        4,
+        "message_changes",
+        include_str!("../../migrations/mysql/0004_message_changes.sql"),
+    ),
+    (
+        5,
+        "push",
+        include_str!("../../migrations/mysql/0005_push.sql"),
+    ),
+    (
+        6,
+        "drop_triggers",
+        include_str!("../../migrations/mysql/0006_drop_triggers.sql"),
     ),
 ];
 
@@ -104,10 +129,22 @@ pub async fn run_mysql(pool: &sqlx::MySqlPool) -> Result<()> {
             continue;
         }
         info!("应用数据库迁移 {}-{}", version, name);
-        sqlx::raw_sql(sql)
-            .execute(pool)
-            .await
-            .with_context(|| format!("执行 MySQL 迁移 {}-{} 失败", version, name))?;
+        for statement in split_mysql_statements(sql) {
+            if statement.trim().is_empty() {
+                continue;
+            }
+            sqlx::raw_sql(statement.as_str())
+                .execute(pool)
+                .await
+                .with_context(|| {
+                    format!(
+                        "执行 MySQL 迁移 {}-{} 失败: {}",
+                        version,
+                        name,
+                        statement.chars().take(120).collect::<String>()
+                    )
+                })?;
+        }
         sqlx::query("INSERT INTO _uchat_migrations (version, name) VALUES (?, ?)")
             .bind(*version)
             .bind(*name)
@@ -121,6 +158,65 @@ pub async fn run_mysql(pool: &sqlx::MySqlPool) -> Result<()> {
 #[allow(dead_code)]
 pub async fn run_mysql(_pool: &()) -> Result<()> {
     Ok(())
+}
+
+/// MySQL 触发器体内含分号，服务端 SQL 协议不支持 DELIMITER，因此在 Rust 侧拆分语句。
+#[cfg_attr(not(feature = "mysql"), allow(dead_code))]
+fn split_mysql_statements(sql: &str) -> Vec<String> {
+    let mut statements = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut chars = sql.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if let Some(q) = quote {
+            current.push(ch);
+            if ch == '\\' {
+                if let Some(next) = chars.next() {
+                    current.push(next);
+                }
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        if ch == '\'' || ch == '"' || ch == '`' {
+            quote = Some(ch);
+            current.push(ch);
+            continue;
+        }
+        if ch == '-' && chars.peek() == Some(&'-') {
+            // 行注释
+            current.push(ch);
+            for next in chars.by_ref() {
+                current.push(next);
+                if next == '\n' {
+                    break;
+                }
+            }
+            continue;
+        }
+        if ch == ';' {
+            let trimmed_upper = current.trim().to_ascii_uppercase();
+            let is_trigger = trimmed_upper.starts_with("CREATE TRIGGER");
+            let ends_with_end = trimmed_upper
+                .split_whitespace()
+                .last()
+                .is_some_and(|word| word == "END");
+            if is_trigger && !ends_with_end {
+                current.push(ch);
+                continue;
+            }
+            current.push(ch);
+            statements.push(current.trim().to_string());
+            current.clear();
+            continue;
+        }
+        current.push(ch);
+    }
+    if !current.trim().is_empty() {
+        statements.push(current.trim().to_string());
+    }
+    statements
 }
 
 #[cfg(test)]
@@ -138,6 +234,16 @@ mod tests {
                 .iter()
                 .all(|(_, _, sql)| !sql.trim().is_empty())
         );
+    }
+
+    #[test]
+    fn mysql_splitter_keeps_trigger_bodies_together() {
+        let sql = "CREATE TABLE a (id INT);\nCREATE TRIGGER trg AFTER INSERT ON a FOR EACH ROW BEGIN\n UPDATE a SET id = 1;\nEND;\nINSERT INTO a VALUES (1);";
+        let statements = split_mysql_statements(sql);
+        assert_eq!(statements.len(), 3);
+        assert!(statements[1].starts_with("CREATE TRIGGER"));
+        assert!(statements[1].contains("UPDATE a SET id = 1;"));
+        assert!(statements[2].starts_with("INSERT INTO"));
     }
 
     #[test]
