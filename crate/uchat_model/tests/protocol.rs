@@ -29,7 +29,7 @@ fn frame_roundtrip_and_boundaries() {
     ));
     let mut raw_header = Vec::new();
     raw_header.extend_from_slice(b"IM");
-    raw_header.push(1); // version
+    raw_header.push(uchat_model::frame::VERSION); // current version
     raw_header.push(0); // direction
     raw_header.push(0); // kind
     raw_header.extend_from_slice(&0u16.to_be_bytes());
@@ -43,6 +43,12 @@ fn frame_roundtrip_and_boundaries() {
     let mut bad_magic = encoded.clone();
     bad_magic[0] = b'X';
     assert!(matches!(decode_raw(&bad_magic), Err(FrameError::InvalidMagic(_))));
+    let mut bad_version = encoded.clone();
+    bad_version[2] = uchat_model::frame::VERSION.wrapping_add(1);
+    assert!(matches!(
+        decode_raw(&bad_version),
+        Err(FrameError::InvalidVersion(_))
+    ));
     let server_frame = encode_raw(Direction::S2C, 0, b"", 0).unwrap();
     assert!(matches!(
         ClientMessage::from_frame(&server_frame),

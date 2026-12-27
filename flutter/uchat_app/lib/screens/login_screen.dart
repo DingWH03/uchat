@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../l10n/app_strings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/app_providers.dart';
@@ -44,7 +46,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         setState(() => _initialized = true);
         AppToast.error(
           context,
-          '初始化客户端失败',
+          context.tr('初始化客户端失败'),
           detail: e.toString(),
         );
       }
@@ -69,7 +71,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _login() async {
     if (!_initialized) {
-      AppToast.info(context, '客户端尚未就绪，请稍候或检查服务器设置');
+      AppToast.info(context, context.tr('客户端尚未就绪，请稍候或检查服务器设置'));
       return;
     }
     setState(() => _loading = true);
@@ -88,7 +90,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
     } on FormatException {
       if (mounted) {
-        AppToast.error(context, '请输入有效的用户 ID');
+        AppToast.error(context, context.tr('请输入有效的用户 ID'));
       }
     } catch (e) {
       if (mounted) {
@@ -105,7 +107,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _register() async {
     if (!_initialized) {
-      AppToast.info(context, '客户端尚未就绪，请稍候或检查服务器设置');
+      AppToast.info(context, context.tr('客户端尚未就绪，请稍候或检查服务器设置'));
       return;
     }
     setState(() => _loading = true);
@@ -119,7 +121,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         AppToast.success(
           context,
           '注册成功，用户 ID: $userId',
-          detail: '请使用该用户 ID 登录。',
+          detail: context.tr('请使用该用户 ID 登录。'),
         );
         setState(() {
           _isLoginMode = true;
@@ -167,7 +169,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       TextField(
                         controller: _useridController,
                         decoration: InputDecoration(
-                          labelText: _isLoginMode ? '用户 ID' : '用户名',
+                          labelText: _isLoginMode ? context.tr('用户 ID') : context.tr('用户名'),
                           border: const OutlineInputBorder(),
                           prefixIcon: const Icon(Icons.person),
                         ),
@@ -178,8 +180,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       const SizedBox(height: 16),
                       TextField(
                         controller: _passwordController,
-                        decoration: const InputDecoration(
-                          labelText: '密码',
+                        decoration: InputDecoration(
+                          labelText: context.tr('密码'),
                           border: OutlineInputBorder(),
                           prefixIcon: Icon(Icons.lock),
                         ),
@@ -202,7 +204,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                     strokeWidth: 2,
                                   ),
                                 )
-                              : Text(_isLoginMode ? '登录' : '注册'),
+                              : Text(_isLoginMode ? context.tr('登录') : context.tr('注册')),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -212,7 +214,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             : () =>
                                 setState(() => _isLoginMode = !_isLoginMode),
                         child: Text(
-                          _isLoginMode ? '没有账号？注册' : '已有账号？登录',
+                          _isLoginMode ? context.tr('没有账号？注册') : context.tr('已有账号？登录'),
                         ),
                       ),
                     ],
@@ -227,7 +229,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             child: SafeArea(
               child: FloatingActionButton(
                 onPressed: _openSettings,
-                tooltip: '服务器设置',
+                tooltip: context.tr('服务器设置'),
                 child: const Icon(Icons.settings),
               ),
             ),

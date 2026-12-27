@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../l10n/app_strings.dart';
 import 'package:intl/intl.dart';
 
 import '../src/rust/api/api.dart';
@@ -127,7 +129,7 @@ class MessageBubble extends StatelessWidget {
           const SizedBox(width: 8),
           Flexible(
             child: Text(
-              type == 'file' ? '文件: $value' : value,
+              type == 'file' ? '${context.tr('文件')}: $value' : value,
               overflow: TextOverflow.ellipsis,
               maxLines: 3,
             ),

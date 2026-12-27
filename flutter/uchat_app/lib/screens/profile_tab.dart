@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+
+import '../l10n/app_strings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/app_providers.dart';
@@ -39,16 +41,16 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     final result = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('修改用户名'),
+        title: Text(context.tr('修改用户名')),
         content: TextField(
           controller: controller,
           decoration: const InputDecoration(border: OutlineInputBorder()),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('取消'))),
           FilledButton(
             onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('保存'),
+            child: Text(context.tr('保存')),
           ),
         ],
       ),
@@ -58,11 +60,11 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
         await ref.read(chatRepositoryProvider).updateProfile(result.trim());
         ref.invalidate(clientStateProvider);
         if (mounted) {
-          AppToast.success(context, '用户名已更新');
+          AppToast.success(context, context.tr('用户名已更新'));
         }
       } catch (e) {
         if (mounted) {
-          AppToast.error(context, '修改失败', detail: e.toString());
+          AppToast.error(context, context.tr('修改失败'), detail: e.toString());
         }
       }
     }
@@ -73,22 +75,22 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     final path = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('上传头像'),
+        title: Text(context.tr('上传头像')),
         content: TextField(
           controller: controller,
-          decoration: const InputDecoration(
-            labelText: '本地图片路径（PNG/JPEG/WebP，≤2MiB）',
+          decoration: InputDecoration(
+            labelText: context.tr('本地图片路径（PNG/JPEG/WebP，≤2MiB）'),
             border: OutlineInputBorder(),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(context.tr('取消')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('上传'),
+            child: Text(context.tr('上传')),
           ),
         ],
       ),
@@ -102,11 +104,11 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
       await _loadAvatar();
       ref.invalidate(clientStateProvider);
       if (mounted) {
-        AppToast.success(context, '头像已更新');
+        AppToast.success(context, context.tr('头像已更新'));
       }
     } catch (e) {
       if (mounted) {
-        AppToast.error(context, '上传头像失败', detail: e.toString());
+        AppToast.error(context, context.tr('上传头像失败'), detail: e.toString());
       }
     }
   }
@@ -117,24 +119,24 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     await showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('修改密码'),
+        title: Text(context.tr('修改密码')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             TextField(
               controller: oldController,
               obscureText: true,
-              decoration: const InputDecoration(labelText: '旧密码'),
+              decoration: InputDecoration(labelText: context.tr('旧密码')),
             ),
             TextField(
               controller: newController,
               obscureText: true,
-              decoration: const InputDecoration(labelText: '新密码'),
+              decoration: InputDecoration(labelText: context.tr('新密码')),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('取消'))),
           FilledButton(
             onPressed: () async {
               try {
@@ -145,15 +147,15 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                     );
                 if (context.mounted) {
                   Navigator.pop(context);
-                  AppToast.success(context, '密码已修改');
+                  AppToast.success(context, context.tr('密码已修改'));
                 }
               } catch (e) {
                 if (context.mounted) {
-                  AppToast.error(context, '修改失败', detail: e.toString());
+                  AppToast.error(context, context.tr('修改失败'), detail: e.toString());
                 }
               }
             },
-            child: const Text('确定'),
+            child: Text(context.tr('确定')),
           ),
         ],
       ),
@@ -175,12 +177,12 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     final stateAsync = ref.watch(clientStateProvider);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('我的')),
+      appBar: AppBar(title: Text(context.tr('我的'))),
       body: stateAsync.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (e, _) => Center(child: Text('$e')),
         data: (state) {
-          final username = state.username ?? '用户';
+          final username = state.username ?? context.tr('用户');
           return ListView(
             padding: const EdgeInsets.all(24),
             children: [
@@ -208,24 +210,24 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
               const SizedBox(height: 32),
               ListTile(
                 leading: const Icon(Icons.photo_camera),
-                title: const Text('更换头像'),
+                title: Text(context.tr('更换头像')),
                 onTap: _uploadAvatar,
               ),
               ListTile(
                 leading: const Icon(Icons.edit),
-                title: const Text('修改用户名'),
+                title: Text(context.tr('修改用户名')),
                 onTap: () => _editUsername(username),
               ),
               if (state.userId != null)
                 ListTile(
                   leading: const Icon(Icons.lock),
-                  title: const Text('修改密码'),
+                  title: Text(context.tr('修改密码')),
                   onTap: () => _changePassword(state.userId!),
                 ),
               ListTile(
                 leading: Icon(Icons.logout, color: Theme.of(context).colorScheme.error),
                 title: Text(
-                  '退出登录',
+                  context.tr('退出登录'),
                   style: TextStyle(color: Theme.of(context).colorScheme.error),
                 ),
                 onTap: _logout,

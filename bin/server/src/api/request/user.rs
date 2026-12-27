@@ -11,7 +11,12 @@ use crate::security::{
 use log::{error, info, warn};
 use std::net::IpAddr;
 use uchat_model::{
-    event::{ActorKind, Event, EventKind}, request::{PatchUserRequest, RequestResponse, UpdateUserRequest}, UpdateTimestamps, UserDetailedInfo
+    event::{
+        content::private::{LoginInfo, LoginStatus, ProfileInfo},
+        ActorKind, Event, EventContent, EventKind,
+    },
+    request::{PatchUserRequest, RequestResponse, UpdateUserRequest},
+    UpdateTimestamps, UserDetailedInfo,
 };
 
 impl Request {
@@ -167,6 +172,11 @@ impl Request {
         }
 
         let session_cookie = generate_session_token();
+        let was_online = self
+            .sessions
+            .get_sessions_by_user(id)
+            .await
+            .is_some_and(|sessions| !sessions.is_empty());
 
         // 插入会话
         self.sessions
@@ -174,26 +184,25 @@ impl Request {
             .await;
 
         info!("用户 {} 登录成功: ip={}", id, ip);
-        // 广播用户上线事件
-        let ev = Event {
-            event_id: Event::next_id(),
-            timestamp: chrono::Utc::now().timestamp_millis(),
-            actor_kind: ActorKind::User,
-            content: Some(uchat_model::event::EventContent::LoginIn(
-                uchat_model::event::content::private::LoginInfo {
+        // 多会话登录仅在用户首次上线时广播，避免其他客户端误判下线。
+        if !was_online {
+            let ev = Event {
+                event_id: Event::next_id(),
+                timestamp: chrono::Utc::now().timestamp_millis(),
+                actor_kind: ActorKind::User,
+                content: Some(EventContent::LoginIn(LoginInfo {
                     user_id: id,
-                    status: uchat_model::event::content::private::LoginStatus::Success,
+                    status: LoginStatus::Success,
                     ip,
-                },
-            )),
-            actor_user_id: Some(id),
-            actor_group_id: None,
-            event_kind: EventKind::LoginIn,
-        };
-        match self.event_broadcast(id, ev.to_public()).await{
-            Ok(_) => (),
-            Err(e) => error!("广播用户 {} 上线事件失败: {}", id, e),
-        };
+                })),
+                actor_user_id: Some(id),
+                actor_group_id: None,
+                event_kind: EventKind::LoginIn,
+            };
+            if let Err(e) = self.event_broadcast(id, ev.to_public()).await {
+                error!("广播用户 {} 上线事件失败: {}", id, e);
+            }
+        }
 
         RequestResponse::ok("登陆成功", session_cookie)
     }
@@ -203,20 +212,26 @@ impl Request {
         if let Some(user_id) = self.sessions.check_session(session_id).await {
             // 删除会话
             self.sessions.delete_session(session_id).await;
-            // 广播用户下线事件
-            let ev = Event {
-                event_id: Event::next_id(),
-                timestamp: chrono::Utc::now().timestamp_millis(),
-                actor_kind: ActorKind::User,
-                content: Some(uchat_model::event::EventContent::LoginOut),
-                actor_user_id: Some(user_id),
-                actor_group_id: None,
-                event_kind: EventKind::LoginOut,
-            };
-            match self.event_broadcast(user_id, ev.to_public()).await{
-                Ok(_) => (),
-                Err(e) => error!("广播用户 {} 下线事件失败: {}", user_id, e),
-            };
+            let still_online = self
+                .sessions
+                .get_sessions_by_user(user_id)
+                .await
+                .is_some_and(|sessions| !sessions.is_empty());
+            // 仅在最后一个会话退出时广播下线事件。
+            if !still_online {
+                let ev = Event {
+                    event_id: Event::next_id(),
+                    timestamp: chrono::Utc::now().timestamp_millis(),
+                    actor_kind: ActorKind::User,
+                    content: Some(EventContent::LoginOut),
+                    actor_user_id: Some(user_id),
+                    actor_group_id: None,
+                    event_kind: EventKind::LoginOut,
+                };
+                if let Err(e) = self.event_broadcast(user_id, ev.to_public()).await {
+                    error!("广播用户 {} 下线事件失败: {}", user_id, e);
+                }
+            }
 
             info!(
                 "会话 {} 已注销",
@@ -266,6 +281,24 @@ impl Request {
             }
         }
     }
+    async fn broadcast_profile_updated(&self, user_id: u32) {
+        let ev = Event {
+            event_id: Event::next_id(),
+            timestamp: chrono::Utc::now().timestamp_millis(),
+            actor_kind: ActorKind::User,
+            content: Some(EventContent::UpdateProfile(ProfileInfo {
+                user_id: Some(user_id),
+                group_id: None,
+            })),
+            actor_user_id: Some(user_id),
+            actor_group_id: None,
+            event_kind: EventKind::UpdateProfile,
+        };
+        if let Err(e) = self.event_broadcast(user_id, ev.to_public()).await {
+            error!("广播用户 {} 资料更新事件失败: {}", user_id, e);
+        }
+    }
+
     /// 更新用户信息
     pub async fn update_user_info_full(
         &self,
@@ -279,7 +312,13 @@ impl Request {
             username: update.username.trim().to_string(),
         };
         match self.db.update_user_info_full(id, update).await {
-            Ok(_) => RequestResponse::ok("更新成功", ()),
+            Ok(_) => {
+                if let Err(e) = self.db.bump_contacts_for_profile_update(id).await {
+                    warn!("推进联系人更新时间戳失败: {}", e);
+                }
+                self.broadcast_profile_updated(id).await;
+                RequestResponse::ok("更新成功", ())
+            }
             Err(e) => {
                 error!("更新信息失败，检查数据库错误: {}", e);
                 RequestResponse::err("服务器内部错误")
@@ -297,11 +336,20 @@ impl Request {
                 return RequestResponse::bad_request(message);
             }
         }
+        let has_update = update.username.is_some();
         let update = PatchUserRequest {
             username: update.username.map(|name| name.trim().to_string()),
         };
         match self.db.update_user_info_partial(id, update).await {
-            Ok(_) => RequestResponse::ok("更新成功", ()),
+            Ok(_) => {
+                if has_update {
+                    if let Err(e) = self.db.bump_contacts_for_profile_update(id).await {
+                        warn!("推进联系人更新时间戳失败: {}", e);
+                    }
+                    self.broadcast_profile_updated(id).await;
+                }
+                RequestResponse::ok("更新成功", ())
+            }
             Err(e) => {
                 error!("更新信息失败，检查数据库错误: {}", e);
                 RequestResponse::err("服务器内部错误")
@@ -365,7 +413,13 @@ impl Request {
         let update_result = self.db.update_user_avatar(user_id, &url).await;
 
         match update_result {
-            Ok(_) => RequestResponse::ok("头像更新成功", url),
+            Ok(_) => {
+                if let Err(e) = self.db.bump_contacts_for_profile_update(user_id).await {
+                    warn!("推进联系人更新时间戳失败: {}", e);
+                }
+                self.broadcast_profile_updated(user_id).await;
+                RequestResponse::ok("头像更新成功", url)
+            }
             Err(e) => {
                 error!("头像URL写入数据库失败: {}", e);
                 RequestResponse::err("头像更新失败")

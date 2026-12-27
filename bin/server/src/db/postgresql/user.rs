@@ -190,4 +190,27 @@ impl UserDB for PgSqlDB {
             avatar_url: r.avatar_url,
         }))
     }
+
+    async fn bump_contacts_for_profile_update(&self, id: u32) -> Result<(), DBError> {
+        sqlx::query(
+            "UPDATE users SET friends_updated_at = NOW()
+             WHERE id IN (SELECT friend_id FROM friendships WHERE user_id = $1)",
+        )
+        .bind(id as i32)
+        .execute(&self.pool)
+        .await?;
+        sqlx::query(
+            "UPDATE users SET groups_updated_at = NOW()
+             WHERE id IN (
+                SELECT DISTINCT gm2.user_id
+                FROM group_members gm1
+                JOIN group_members gm2 ON gm1.group_id = gm2.group_id
+                WHERE gm1.user_id = $1
+             )",
+        )
+        .bind(id as i32)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
 }

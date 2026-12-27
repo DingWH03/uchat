@@ -1,6 +1,6 @@
 # ADR-0002: 统一 WebSocket 协议并引入版本/大小约束
 
-- 状态：Accepted（维护者 2026-12-27 拍板选择方案 A；实现进度跟踪 `ISSUE-001`）
+- 状态：Accepted（维护者 2026-12-27 拍板选择方案 A；实现进度跟踪 `ISSUE-001`；协议版本已在事件载荷扩展后升级为 v2）
 - 日期：2026-12-27
 - 相关文档/代码：`crate/uchat_model/src/{frame.rs,message.rs,event/content/public.rs}`、`bin/server/src/api/handler/ws/mod.rs`、`bin/server/src/api/request/{message.rs,utils.rs}`、`lib/uchat_client/src/ws/{mod.rs,handler.rs}`、`docs/iteration-plan.md` 的 `ISSUE-001`/`ISSUE-004`/`ISSUE-006`
 
@@ -16,7 +16,7 @@
 ## 决策
 
 1. **WebSocket 数据通道统一采用 `uchat_model::frame` 二进制帧协议**，REST 继续使用 JSON；不再混用 Text/Binary 表示业务消息。
-2. 帧协议携带 `version`（已有字段）；连接建立后通过首帧或握手参数进行版本/能力协商，客户端/服务端不兼容时返回可识别的错误帧并关闭连接（具体协商格式在实现前补充）。
+2. 帧协议携带 `version`（已有字段，当前 `VERSION=2`：v2 增加 `PublicEvent.actor_user_id` 与媒体消息帧）；当前实现以固定版本号严格校验并拒绝不兼容帧，显式能力协商与错误回执仍待后续补充。
 3. 为所有消息/事件结构增加解码上限：单帧最大长度（例如文本消息限制在合理字节数，头像走 HTTP 上传）、字段长度上限、UTF-8 校验；超限返回错误而不是 panic/无界分配；拒绝方向错误、多余尾随字节、非法 kind。
 4. 服务端与客户端共享 `FrameCodec` 编解码与单元测试，服务端对 Binary 帧统一处理 `ClientMessage`，对 Text 只保留明确拒绝/调试日志；服务端到客户端消息与事件统一通过 `ServerMessage::to_frame()` 发送（或按第 5 节备选统一 JSON）。
 5. 补充消息发送回执/错误语义（至少成功广播与失败可观测），客户端处理 WS 关闭/重连；协议细节变更新增 ADR 修订。

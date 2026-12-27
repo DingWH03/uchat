@@ -109,7 +109,7 @@
 - **优先级**：P0
 - **来源**：第一轮整体检视（2026-12-27，基线 `7181e41`）
 - **关联**：`docs/adr/0002-websocket-protocol.md`、`ISSUE-006`、`ISSUE-009`
-- **进展**：采用方案 A（统一二进制帧，ADR-0002 Accepted）。已完成协议对齐：客户端/服务端统一 Binary 帧、Text 拒绝并关闭/告警；服务端消息/事件均改为 `to_frame()` 广播；`frame/message/PublicEvent` 增加帧/消息/事件长度上限、尾随字节/截断/方向/UTF-8 边界校验与单元测试（`cargo test` 已通过）；架构文档与 CHANGELOG 已同步。**本地 compose 基础设施上真实端到端 `live_e2e` 已通过**：双客户端登录登录态、私聊/群聊二进制收发、接收方本地 SQLite 入库与事件、毫秒时间戳、退出登录好友事件。剩余：WS handler 级不依赖数据库测试、显式版本/能力协商与 ACK/错误反馈细节。事件系统已补齐单进程单调 event_id、独立 LoginOut、`PublicEvent.actor_user_id`、好友+群成员广播、Redis Pub/Sub 跨实例广播（`redis.events`）以及客户端在线状态事件消费；事件时间戳统一毫秒。
+- **进展**：采用方案 A（统一二进制帧，ADR-0002 Accepted）。已完成协议对齐：客户端/服务端统一 Binary 帧、Text 拒绝并关闭/告警；服务端消息/事件均改为 `to_frame()` 广播；`frame/message/PublicEvent` 增加帧/消息/事件长度上限、尾随字节/截断/方向/UTF-8 边界校验与单元测试（`cargo test` 已通过）；架构文档与 CHANGELOG 已同步。**本地 compose 基础设施上真实端到端 `live_e2e` 已通过**：双客户端登录登录态、私聊/群聊二进制收发、接收方本地 SQLite 入库与事件、毫秒时间戳、退出登录好友事件。剩余：WS handler 级不依赖数据库测试、显式版本/能力协商与 ACK/错误反馈细节。事件系统已补齐 Snowflake 风格 event_id（时间戳+节点+序列）、独立 LoginOut、`PublicEvent.actor_user_id`、好友/群成员按事件类型广播、Redis Pub/Sub 跨实例广播（`redis.events`）以及客户端在线状态事件消费；事件时间戳统一毫秒；帧协议版本升级为 v2。
 
 - **现状（事实）**：
   - 客户端 `lib/uchat_client/src/ws/mod.rs` 写循环发送 `Message::Binary(msg.to_frame())`；读循环只处理 `Message::Binary` 并调用 `ServerMessage::from_frame`，`Message::Text` 仅 debug 日志。
@@ -430,7 +430,7 @@
 - **优先级**：P2
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-008`、`ISSUE-009`、feature-roadmap
-- **进展（2026-12-27）**：已修复默认服务器端口为 25597；启动自动登录并跳转主框架；主界面显示重连/断开/认证失效横幅；资料修改/改密/头像上传增加错误提示与成功反馈并刷新状态；通讯录新增好友申请 Tab、删除好友/查看资料、创建群成员多选、群成员角色管理/改名/踢人；聊天页新增群成员名称映射、媒体消息发送（本地路径）与图片/文件展示、发送失败回滚与重试提示；新增 `lib/models/social_models.dart` 与好友/群/媒体/头像 FFI 封装；Flutter analyze（仅 info）与 test 通过。仍待：i18n 资源与语言切换、`material_ui`/版本固定策略、消息搜索与主题令牌完善。
+- **进展（2026-12-27）**：已修复默认服务器端口为 25597；新增最小中英文 l10n 资源（`lib/l10n/app_strings.dart`）与服务端持久化语言切换、主题令牌 `lib/theme/app_theme.dart`，所有主要界面静态文案已接入；启动自动登录并跳转主框架；主界面显示重连/断开/认证失效横幅；资料修改/改密/头像上传增加错误提示与成功反馈并刷新状态；通讯录新增好友申请 Tab、删除好友/查看资料、创建群成员多选、群成员角色管理/改名/踢人；聊天页新增群成员名称映射、媒体消息发送（本地路径）与图片/文件展示、发送失败回滚与重试提示；新增 `lib/models/social_models.dart` 与好友/群/媒体/头像 FFI 封装；Flutter analyze（仅 info）与 test 通过。仍待：i18n 资源与语言切换、`material_ui`/版本固定策略、消息搜索与主题令牌完善。
 - **现状**：
   - `settings_service.dart` 默认服务器地址为 `http://127.0.0.1:8080`，服务端默认端口为 `25597`；设置页提示同样为 8080，用户按默认配置无法连接。
   - 所有界面文案为硬编码中文（`intl` 仅用于日期格式化），无 Flutter l10n 资源与语言切换；主题仅 Material 默认种子色。

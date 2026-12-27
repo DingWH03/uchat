@@ -140,10 +140,10 @@ flowchart LR
 
 按 [ADR-0002](adr/0002-websocket-protocol.md) 拍板结果，WebSocket 数据通道统一采用自定义二进制帧，REST 继续使用 JSON：
 
-- 帧头固定 11 字节：
+- 帧头固定 11 字节（当前协议版本 `VERSION=2`；v2 在事件载荷中加入 `actor_user_id` 并新增媒体帧，旧 v1 帧会被明确拒绝）：
 
   ```text
-  [ magic(2)="IM" | version(1)=1 | dir(1) | kind(1) | flags(2) | payload_len(4) | payload... ]
+  [ magic(2)="IM" | version(1)=2 | dir(1) | kind(1) | flags(2) | payload_len(4) | payload... ]
   ```
 
 - `ClientMessage`（C2S）、`ServerMessage`（S2C）实现 `FrameCodec`；`ServerMessage` 支持文本私聊/群聊、媒体私聊/群聊（携带 `message_type`）与事件；`PublicEvent` 在 `ServerMessage::Event` 内使用独立二进制内容编码，并带 `actor_user_id` 可选字段。
@@ -181,8 +181,10 @@ flowchart LR
 
 ### 2.6 事件与在线状态
 
-- 用户登录/退出/资料变更时，服务端构造 `Event`（`event_id` 进程内单调递增，`EventKind::LoginIn/LoginOut` 独立，时间戳毫秒）并转为 `PublicEvent`（携带 `actor_user_id`）。
-- `event_broadcast` 通过好友缓存与用户所在群成员集合取并集（排除触发者本人），经 `EventBus` 以二进制帧投递：本机直接按目标用户投递，同时发布到 Redis Pub/Sub 频道 `uchat:ws:broadcast`，其他实例订阅后投递本机会话；普通消息私聊/群聊广播也复用该总线。未启用 redis-support 或配置 URL 为空时退化为仅本机投递。
+- 用户登录/退出/资料变更时，服务端构造 `Event`（`event_id` 为 Snowflake 风格：42 位毫秒时间戳 + 10 位节点 + 12 位序列，单实例内递增、跨实例通过节点位降低碰撞；`EventKind::LoginIn/LoginOut/UpdateProfile` 独立，时间戳毫秒）并转为 `PublicEvent`（携带 `actor_user_id`）。
+- 在线状态事件仅在用户首个会话登录 / 最后一个会话退出时广播；资料变更（用户名/头像）推进好友与同群成员的联系人更新时间戳，确保离线客户端重连后同步到新资料。
+- `event_broadcast` 按事件类型控制可见范围：登录/登出仅广播给好友，避免向群成员泄露在线状态与 IP 前缀；资料更新广播给好友与同群成员（排除触发者本人）。消息经 `EventBus` 以二进制帧投递：本机直接按目标用户投递，同时发布到 Redis Pub/Sub 频道 `uchat:ws:broadcast`，其他实例订阅后投递本机会话；普通消息私聊/群聊广播也复用该总线。未启用 redis-support 或配置 URL 为空时退化为仅本机投递。
+- 设计限制：Redis Pub/Sub 为 fire-and-forget，不提供离线事件重放/至少一次投递；客户端依赖消息 keyset 同步、联系人时间戳与重连补偿恢复最终一致性，事件 ID 当前不参与客户端去重/断点续传。
 - 客户端收到 `LoginIn`/`LoginOut` 时根据 `actor_user_id` 发出 `ClientEvent::OnlineStatusChanged` 与 `ContactsUpdated`；连接状态通过 `ClientEvent::ConnectionStateChanged` 透传。
 
 ### 2.7 数据存储层

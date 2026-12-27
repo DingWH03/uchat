@@ -3,7 +3,7 @@ use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use std::io::{Cursor, Read};
 
 pub const MAGIC: &[u8; 2] = b"IM";
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 /// 单个 WebSocket 二进制帧负载上限（防止恶意长度字段导致无界分配）。
 pub const MAX_FRAME_PAYLOAD: usize = 1024 * 1024;
 
@@ -75,7 +75,7 @@ pub(crate) fn ensure_consumed(c: &Cursor<&[u8]>) -> Result<(), FrameError> {
 }
 
 /// 帧头（固定）：
-/// [ magic(2)="IM" | version(1)=1 | dir(1) | kind(1) | flags(2) | payload_len(4) | payload ... ]
+/// [ magic(2)="IM" | version(1)=2 | dir(1) | kind(1) | flags(2) | payload_len(4) | payload ... ]
 #[derive(Debug, Clone, Copy)]
 pub struct Header {
     pub dir: Direction,

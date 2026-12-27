@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../l10n/app_strings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/app_providers.dart';
@@ -14,12 +16,12 @@ class ChatsTab extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('会话'),
+        title: Text(context.tr('会话')),
         actions: [
           IconButton(
             icon: const Icon(Icons.sync),
             onPressed: () => ref.read(conversationsProvider.notifier).refresh(),
-            tooltip: '同步',
+            tooltip: context.tr('同步'),
           ),
         ],
       ),
@@ -33,14 +35,14 @@ class ChatsTab extends ConsumerWidget {
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: () => ref.read(conversationsProvider.notifier).refresh(),
-                child: const Text('重试'),
+                child: Text(context.tr('重试')),
               ),
             ],
           ),
         ),
         data: (items) {
           if (items.isEmpty) {
-            return const Center(child: Text('暂无会话，去通讯录开始聊天吧'));
+            return Center(child: Text(context.tr('暂无会话，去通讯录开始聊天吧')));
           }
           return RefreshIndicator(
             onRefresh: () => ref.read(conversationsProvider.notifier).refresh(),

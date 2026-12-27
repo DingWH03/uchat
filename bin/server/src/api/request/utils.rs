@@ -1,5 +1,5 @@
-use log::debug;
-use uchat_model::{event::content::public::PublicEvent, frame::FrameCodec, message::ServerMessage};
+use log::{debug, warn};
+use uchat_model::{event::content::public::{PublicEvent, PublicEventContent}, frame::FrameCodec, message::ServerMessage};
 use crate::api::error::RequestError;
 
 use super::Request;
@@ -94,16 +94,31 @@ impl Request {
         }
     }
 
-    /// 向该用户好友及其所在群成员广播事件（统一使用二进制协议帧，支持跨实例）。
+    /// 广播事件（二进制协议帧，支持跨实例）。
+    /// - 登录/下线等在线状态事件只发送给好友，避免向群成员泄露在线状态与 IP 前缀；
+    /// - 资料更新事件发送给好友与同群成员，便于群聊/通讯录刷新名称与头像。
     pub async fn event_broadcast(&self, user_id: u32, event: PublicEvent) -> Result<(), RequestError> {
+        let include_groups = matches!(
+            &event.event_name,
+            PublicEventContent::UpdateProfile { .. }
+        );
         let frame = ServerMessage::Event(event).to_frame()?;
         let mut recipients: std::collections::HashSet<u32> =
             self.get_friends_ids(user_id).await?.into_iter().collect();
-        if let Ok(groups) = self.db.get_groups(user_id).await {
-            for group in groups {
-                if let Ok(ids) = self.get_group_member_ids(group.group_id).await {
-                    recipients.extend(ids);
+        if include_groups {
+            match self.db.get_groups(user_id).await {
+                Ok(groups) => {
+                    for group in groups {
+                        match self.get_group_member_ids(group.group_id).await {
+                            Ok(ids) => recipients.extend(ids),
+                            Err(e) => warn!(
+                                "获取群组 {} 成员失败，跳过资料更新广播: {}",
+                                group.group_id, e
+                            ),
+                        }
+                    }
                 }
+                Err(e) => warn!("获取用户 {} 群组失败，资料更新仅广播好友: {}", user_id, e),
             }
         }
         recipients.remove(&user_id);

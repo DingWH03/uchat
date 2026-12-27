@@ -224,6 +224,16 @@ async fn live_private_group_ws_events_and_cursor() {
         .iter()
         .any(|p| p.message.message_id == pair.message.message_id));
 
+    // 资料更新应推进好友联系人时间戳，离线/重连同步后可获取新用户名
+    let new_name = format!("renamed_{unique}");
+    c1.update_profile(&new_name).await.unwrap();
+    c2.sync_all().await.unwrap();
+    let contacts = c2.get_contacts_local().await.unwrap();
+    assert!(contacts
+        .friends
+        .iter()
+        .any(|f| f.user_id == id1 && f.username == new_name));
+
     // 退出登录广播给好友，客户端收到 ContactsUpdated 事件
     c1.logout().await.unwrap();
     wait_for_event(&mut events2, |event| {

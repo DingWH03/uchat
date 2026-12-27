@@ -12,6 +12,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Events / Protocol / i18n (2026-12-27)
+- 多会话登录/退出仅在首次上线与最后下线时广播在线事件；资料/头像更新会发出 UpdateProfile 事件并推进好友/群成员联系人时间戳，离线重连可同步新资料。
+- 事件广播按类型收敛可见范围：登录/登出仅好友可见，资料更新覆盖好友与同群成员。
+- 事件 ID 改为时间戳+节点+序列的 Snowflake 风格生成；帧协议版本升级为 v2 以明确拒绝旧布局事件帧。
+- Flutter 新增中英文 l10n 结构、语言切换设置与主题令牌，主要界面文案接入本地化；新增本地化单测。
+
 ### Features (2026-12-27)
 - 好友请求/同意/拒绝/删除流程；群成员角色（owner/admin/member）、群改名、移出成员与群主自动转让。
 - 媒体消息：`POST /message/media` 上传并发送图片/文件/视频/音频，WebSocket `ServerMessage` 新增媒体私聊/群聊帧，客户端落库并按 `message_type` 分发。

@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
+
 enum AppToastType { info, success, error }
 
 /// 悬浮提示：默认数秒后消失；点击可展开详情，展开后不再自动关闭。
@@ -261,7 +263,7 @@ class _ToastCardState extends State<_ToastCard>
                             visualDensity: VisualDensity.compact,
                             onPressed: _close,
                             icon: Icon(Icons.close, color: fg, size: 20),
-                            tooltip: '关闭',
+                            tooltip: context.tr('关闭'),
                           ),
                         ],
                       ),

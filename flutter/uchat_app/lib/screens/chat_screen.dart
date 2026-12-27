@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+
+import '../l10n/app_strings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/app_providers.dart';
@@ -110,7 +112,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       }
     } catch (e) {
       if (mounted) {
-        AppToast.error(context, '加载历史消息失败', detail: e.toString());
+        AppToast.error(context, context.tr('加载历史消息失败'), detail: e.toString());
       }
     } finally {
       if (mounted) setState(() => _loadingMore = false);
@@ -159,7 +161,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               .toList();
           _messageController.text = text;
         });
-        AppToast.error(context, '发送失败', detail: e.toString());
+        AppToast.error(context, context.tr('发送失败'), detail: e.toString());
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -171,11 +173,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final path = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('发送文件/图片'),
+        title: Text(context.tr('发送文件/图片')),
         content: TextField(
           controller: controller,
-          decoration: const InputDecoration(
-            labelText: '本地文件路径',
+          decoration: InputDecoration(
+            labelText: context.tr('本地文件路径'),
             hintText: '/path/to/file.png',
             border: OutlineInputBorder(),
           ),
@@ -183,11 +185,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(context.tr('取消')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('发送'),
+            child: Text(context.tr('发送')),
           ),
         ],
       ),
@@ -212,7 +214,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       }
     } catch (e) {
       if (mounted) {
-        AppToast.error(context, '发送媒体失败', detail: e.toString());
+        AppToast.error(context, context.tr('发送媒体失败'), detail: e.toString());
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -265,7 +267,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 children: [
                   Text(widget.peerName),
                   Text(
-                    widget.isGroup ? '群聊' : '私聊',
+                    widget.isGroup ? context.tr('群聊') : context.tr('私聊'),
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
@@ -284,7 +286,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                 : _error != null
                     ? Center(child: Text(_error!))
                     : _messages.isEmpty
-                        ? const Center(child: Text('暂无消息'))
+                        ? Center(child: Text(context.tr('暂无消息')))
                         : ListView.builder(
                             controller: _scrollController,
                             padding: const EdgeInsets.all(16),
@@ -323,7 +325,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         child: Row(
           children: [
             IconButton(
-              tooltip: '发送文件/图片',
+              tooltip: context.tr('发送文件/图片'),
               onPressed: _sending ? null : _sendMedia,
               icon: const Icon(Icons.attach_file),
             ),
@@ -331,7 +333,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               child: TextField(
                 controller: _messageController,
                 decoration: InputDecoration(
-                  hintText: '输入消息...',
+                  hintText: context.tr('输入消息...'),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(24),
                   ),

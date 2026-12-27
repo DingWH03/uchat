@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../l10n/app_strings.dart';
 import '../providers/app_providers.dart';
 import '../services/settings_service.dart';
 import '../widgets/app_toast.dart';
@@ -15,6 +16,7 @@ class ServerSettingsSheet extends ConsumerStatefulWidget {
 class _ServerSettingsSheetState extends ConsumerState<ServerSettingsSheet> {
   late final TextEditingController _controller;
   bool _saving = false;
+  String _localeCode = 'zh';
 
   @override
   void initState() {
@@ -24,9 +26,15 @@ class _ServerSettingsSheetState extends ConsumerState<ServerSettingsSheet> {
   }
 
   Future<void> _load() async {
-    final url = await ref.read(settingsServiceProvider).getServerUrl();
+    final settings = ref.read(settingsServiceProvider);
+    final url = await settings.getServerUrl();
+    final localeCode = await settings.getLocaleCode();
     _controller.text = url;
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {
+        _localeCode = localeCode == 'en' ? 'en' : 'zh';
+      });
+    }
   }
 
   Future<void> _save() async {
@@ -39,7 +47,7 @@ class _ServerSettingsSheetState extends ConsumerState<ServerSettingsSheet> {
       if (mounted) Navigator.pop(context, url);
     } catch (e) {
       if (mounted) {
-        AppToast.error(context, '保存失败', detail: e.toString());
+        AppToast.error(context, context.tr(context.tr('保存失败')), detail: e.toString());
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -60,14 +68,29 @@ class _ServerSettingsSheetState extends ConsumerState<ServerSettingsSheet> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '服务器设置',
+            context.tr(context.tr('服务器设置')),
             style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            initialValue: _localeCode,
+            decoration: InputDecoration(labelText: context.tr(context.tr('语言'))),
+            items: [
+              DropdownMenuItem(value: 'zh', child: Text(context.tr(context.tr('中文')))),
+              DropdownMenuItem(value: 'en', child: Text(context.tr(context.tr('英文')))),
+            ],
+            onChanged: (value) async {
+              if (value == null) return;
+              setState(() => _localeCode = value);
+              await ref.read(settingsServiceProvider).setLocaleCode(value);
+              ref.read(appLocaleProvider.notifier).state = Locale(value);
+            },
           ),
           const SizedBox(height: 16),
           TextField(
             controller: _controller,
-            decoration: const InputDecoration(
-              labelText: '服务器地址',
+            decoration: InputDecoration(
+              labelText: context.tr('服务器地址'),
               hintText: 'http://127.0.0.1:25597',
               border: OutlineInputBorder(),
               prefixIcon: Icon(Icons.dns),
@@ -82,7 +105,7 @@ class _ServerSettingsSheetState extends ConsumerState<ServerSettingsSheet> {
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Text('保存'),
+                : Text(context.tr(context.tr('保存'))),
           ),
         ],
       ),

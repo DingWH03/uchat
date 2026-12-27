@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../l10n/app_strings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/social_models.dart';
@@ -52,14 +54,14 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('通讯录'),
+        title: Text(context.tr('通讯录')),
         bottom: TabBar(
           controller: _tabController,
           tabs: [
-            const Tab(text: '好友'),
-            const Tab(text: '群组'),
+            Tab(text: context.tr('好友')),
+            Tab(text: context.tr('群组')),
             Tab(
-              text: _requests.isEmpty ? '好友申请' : '好友申请(${_requests.length})',
+              text: _requests.isEmpty ? context.tr('好友申请') : '好友申请(${_requests.length})',
             ),
           ],
         ),
@@ -78,7 +80,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
             _showCreateGroupDialog();
           }
         },
-        tooltip: '添加',
+        tooltip: context.tr('添加'),
         child: Icon(
           _tabController.index == 1 ? Icons.group_add : Icons.person_add,
         ),
@@ -100,7 +102,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
 
   Widget _buildFriendList(List<FriendDto> friends) {
     if (friends.isEmpty) {
-      return const Center(child: Text('暂无好友'));
+      return Center(child: Text(context.tr('暂无好友')));
     }
     return RefreshIndicator(
       onRefresh: _refreshAll,
@@ -121,9 +123,9 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                   await _removeFriend(friend);
                 }
               },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'info', child: Text('查看资料')),
-                PopupMenuItem(value: 'remove', child: Text('删除好友')),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'info', child: Text(context.tr('查看资料'))),
+                PopupMenuItem(value: 'remove', child: Text(context.tr('删除好友'))),
               ],
             ),
           );
@@ -134,7 +136,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
 
   Widget _buildGroupList(List<GroupDto> groups) {
     if (groups.isEmpty) {
-      return const Center(child: Text('暂无群组'));
+      return Center(child: Text(context.tr('暂无群组')));
     }
     return RefreshIndicator(
       onRefresh: _refreshAll,
@@ -149,7 +151,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
             onTap: () => _openChat(group.groupId, group.title, true, null),
             onLongPress: () => _showGroupManageDialog(group),
             trailing: IconButton(
-              tooltip: '群管理',
+              tooltip: context.tr('群管理'),
               icon: const Icon(Icons.manage_accounts_outlined),
               onPressed: () => _showGroupManageDialog(group),
             ),
@@ -164,7 +166,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
       return const Center(child: CircularProgressIndicator());
     }
     if (_requests.isEmpty) {
-      return const Center(child: Text('暂无好友申请'));
+      return Center(child: Text(context.tr('暂无好友申请')));
     }
     return RefreshIndicator(
       onRefresh: _loadRequests,
@@ -180,12 +182,12 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
-                  tooltip: '拒绝',
+                  tooltip: context.tr('拒绝'),
                   icon: const Icon(Icons.close),
                   onPressed: () => _handleRequest(request, accept: false),
                 ),
                 IconButton(
-                  tooltip: '同意',
+                  tooltip: context.tr('同意'),
                   icon: const Icon(Icons.check),
                   onPressed: () => _handleRequest(request, accept: true),
                 ),
@@ -204,7 +206,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
       if (accept) {
         await repo.acceptFriendRequest(request.fromUserId);
         if (mounted) {
-          AppToast.success(context, '已添加好友');
+          AppToast.success(context, context.tr('已添加好友'));
           await ref.read(contactsProvider.notifier).refresh();
         }
       } else {
@@ -213,7 +215,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
       await _loadRequests();
     } catch (e) {
       if (mounted) {
-        AppToast.error(context, '操作失败', detail: e.toString());
+        AppToast.error(context, context.tr('操作失败'), detail: e.toString());
       }
     }
   }
@@ -222,16 +224,16 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('删除好友'),
+        title: Text(context.tr('删除好友')),
         content: Text('确认删除好友 ${friend.username}？'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('取消'),
+            child: Text(context.tr('取消')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
+            child: Text(context.tr('删除')),
           ),
         ],
       ),
@@ -244,7 +246,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
       }
     } catch (e) {
       if (mounted) {
-        AppToast.error(context, '删除失败', detail: e.toString());
+        AppToast.error(context, context.tr('删除失败'), detail: e.toString());
       }
     }
   }
@@ -262,22 +264,22 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('用户 ID: ${info.userId}'),
+              Text('${context.tr('用户 ID')}: ${info.userId}'),
               const SizedBox(height: 8),
-              Text('角色: ${info.role}'),
+              Text('${context.tr('用户')}: ${info.role}'),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('关闭'),
+              child: Text(context.tr('关闭')),
             ),
           ],
         ),
       );
     } catch (e) {
       if (mounted) {
-        AppToast.error(context, '加载用户资料失败', detail: e.toString());
+        AppToast.error(context, context.tr('加载用户资料失败'), detail: e.toString());
       }
     }
   }
@@ -300,11 +302,11 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('添加好友'),
+        title: Text(context.tr('添加好友')),
         content: TextField(
           controller: controller,
-          decoration: const InputDecoration(
-            labelText: '用户 ID',
+          decoration: InputDecoration(
+            labelText: context.tr('用户 ID'),
             border: OutlineInputBorder(),
           ),
           keyboardType: TextInputType.number,
@@ -312,7 +314,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+            child: Text(context.tr('取消')),
           ),
           FilledButton(
             onPressed: () async {
@@ -322,15 +324,15 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                     .addFriend(int.parse(controller.text.trim()));
                 if (context.mounted) {
                   Navigator.pop(context);
-                  AppToast.success(context, '好友申请已发送');
+                  AppToast.success(context, context.tr('好友申请已发送'));
                 }
               } catch (e) {
                 if (context.mounted) {
-                  AppToast.error(context, '操作失败', detail: e.toString());
+                  AppToast.error(context, context.tr('操作失败'), detail: e.toString());
                 }
               }
             },
-            child: const Text('发送申请'),
+            child: Text(context.tr('发送申请')),
           ),
         ],
       ),
@@ -345,7 +347,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
           (await ref.read(chatRepositoryProvider).getContactsLocal()).friends;
     } catch (e) {
       if (mounted) {
-        AppToast.error(context, '加载好友列表失败', detail: e.toString());
+        AppToast.error(context, context.tr('加载好友列表失败'), detail: e.toString());
       }
       return;
     }
@@ -355,7 +357,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          title: const Text('创建群组'),
+          title: Text(context.tr('创建群组')),
           content: SizedBox(
             width: 360,
             child: Column(
@@ -364,16 +366,16 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
               children: [
                 TextField(
                   controller: nameController,
-                  decoration: const InputDecoration(
-                    labelText: '群组名称',
+                  decoration: InputDecoration(
+                    labelText: context.tr('群组名称'),
                     border: OutlineInputBorder(),
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Text('选择成员'),
+                Text(context.tr('选择成员')),
                 const SizedBox(height: 4),
                 if (friends.isEmpty)
-                  const Text('暂无好友可选')
+                  Text(context.tr('暂无好友可选'))
                 else
                   Flexible(
                     child: SingleChildScrollView(
@@ -406,13 +408,13 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('取消'),
+              child: Text(context.tr('取消')),
             ),
             FilledButton(
               onPressed: () async {
                 final name = nameController.text.trim();
                 if (name.isEmpty) {
-                  AppToast.error(context, '请输入群组名称');
+                  AppToast.error(context, context.tr('请输入群组名称'));
                   return;
                 }
                 try {
@@ -426,11 +428,11 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                   }
                 } catch (e) {
                   if (context.mounted) {
-                    AppToast.error(context, '创建失败', detail: e.toString());
+                    AppToast.error(context, context.tr('创建失败'), detail: e.toString());
                   }
                 }
               },
-              child: const Text('创建'),
+              child: Text(context.tr('创建')),
             ),
           ],
         ),
@@ -445,7 +447,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
       members = await repo.getGroupMembersDetail(group.groupId);
     } catch (e) {
       if (mounted) {
-        AppToast.error(context, '加载群成员失败', detail: e.toString());
+        AppToast.error(context, context.tr('加载群成员失败'), detail: e.toString());
       }
       return;
     }
@@ -477,29 +479,29 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                 children: [
                   Row(
                     children: [
-                      Text('我的角色: $myRole'),
+                      Text('${context.tr('我的角色')}: $myRole'),
                       const Spacer(),
                       if (myRole == 'owner' || myRole == 'admin')
                         TextButton.icon(
                           icon: const Icon(Icons.edit, size: 18),
-                          label: const Text('改名'),
+                          label: Text(context.tr('改名')),
                           onPressed: () async {
                             final controller =
                                 TextEditingController(text: group.title);
                             final newTitle = await showDialog<String>(
                               context: context,
                               builder: (context) => AlertDialog(
-                                title: const Text('修改群名称'),
+                                title: Text(context.tr('修改群名称')),
                                 content: TextField(controller: controller),
                                 actions: [
                                   TextButton(
                                     onPressed: () => Navigator.pop(context),
-                                    child: const Text('取消'),
+                                    child: Text(context.tr('取消')),
                                   ),
                                   FilledButton(
                                     onPressed: () =>
                                         Navigator.pop(context, controller.text),
-                                    child: const Text('保存'),
+                                    child: Text(context.tr('保存')),
                                   ),
                                 ],
                               ),
@@ -516,7 +518,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                                 ref.invalidate(contactsProvider);
                               } catch (e) {
                                 if (dialogContext.mounted) {
-                                  AppToast.error(context, '修改失败',
+                                  AppToast.error(context, context.tr('修改失败'),
                                       detail: e.toString());
                                 }
                               }
@@ -528,7 +530,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                   const Divider(),
                   Expanded(
                     child: members.isEmpty
-                        ? const Center(child: Text('暂无成员'))
+                        ? Center(child: Text(context.tr('暂无成员')))
                         : ListView.builder(
                             itemCount: members.length,
                             itemBuilder: (context, index) {
@@ -553,8 +555,8 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                                         member.role != 'owner')
                                       IconButton(
                                         tooltip: member.role == 'admin'
-                                            ? '取消管理员'
-                                            : '设为管理员',
+                                            ? context.tr('取消管理员')
+                                            : context.tr('设为管理员'),
                                         icon: Icon(
                                           member.role == 'admin'
                                               ? Icons.star
@@ -574,7 +576,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                                             if (context.mounted) {
                                               AppToast.error(
                                                 context,
-                                                '设置角色失败',
+                                                context.tr('设置角色失败'),
                                                 detail: e.toString(),
                                               );
                                             }
@@ -583,7 +585,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                                       ),
                                     if (canRemove)
                                       IconButton(
-                                        tooltip: '移出群聊',
+                                        tooltip: context.tr('移出群聊'),
                                         icon: const Icon(Icons.person_remove),
                                         onPressed: () async {
                                           try {
@@ -596,7 +598,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                                             if (context.mounted) {
                                               AppToast.error(
                                                 context,
-                                                '移除失败',
+                                                context.tr('移除失败'),
                                                 detail: e.toString(),
                                               );
                                             }
@@ -615,7 +617,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('关闭'),
+                child: Text(context.tr('关闭')),
               ),
             ],
           );

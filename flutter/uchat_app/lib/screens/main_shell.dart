@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../l10n/app_strings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/app_providers.dart';
@@ -56,13 +58,13 @@ class _MainShellState extends ConsumerState<MainShell> {
   String? _connectionBannerText() {
     switch (_connectionState) {
       case 'connecting':
-        return '正在连接服务器…';
+        return context.tr('正在连接服务器…');
       case 'reconnecting':
-        return '连接已断开，正在自动重连…';
+        return context.tr('连接已断开，正在自动重连…');
       case 'auth_failed':
-        return '登录状态已失效，请重新登录';
+        return context.tr('登录状态已失效，请重新登录');
       case 'disconnected':
-        return '与服务器的连接已断开';
+        return context.tr('与服务器的连接已断开');
       default:
         return null;
     }
@@ -147,7 +149,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                   NavigationDestination(
                     icon: Icon(d.icon),
                     selectedIcon: Icon(d.selectedIcon),
-                    label: d.label,
+                    label: context.tr(d.label),
                   ),
               ],
             ),
@@ -172,14 +174,14 @@ class _MainShellState extends ConsumerState<MainShell> {
                         for (final d in _destinations)
                           NavigationRailDestination(
                             icon: Tooltip(
-                              message: d.label,
+                              message: context.tr(d.label),
                               child: Icon(d.icon),
                             ),
                             selectedIcon: Tooltip(
-                              message: d.label,
+                              message: context.tr(d.label),
                               child: Icon(d.selectedIcon),
                             ),
-                            label: Text(d.label),
+                            label: Text(context.tr(d.label)),
                           ),
                       ],
                     ),
