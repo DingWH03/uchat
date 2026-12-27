@@ -10,10 +10,10 @@
 
 | 组件 | 要求/当前检视环境 | 说明 |
 |------|-------------------|------|
-| Rust | edition 2024，需要 Rust >= 1.85；当前容器为 1.100.0 | 根 workspace 与 `flutter/uchat_app/rust` 各自有 `Cargo.lock` |
-| Flutter / Dart | Flutter 3.50.3 / Dart 3.14.3（`flutter-rust-env:ubuntu24.04-3.50.3`） | 宿主机当前未安装 `flutter`，使用容器执行 |
-| Flutter Rust Bridge | 2.11.1（`pubspec.yaml` 与 `Cargo.toml` 均锁定） | 生成代码与版本必须一致 |
-| 数据库 | PostgreSQL 或 MySQL | `bin/server` 通过 feature 选择；PostgreSQL 使用 `.sqlx` 缓存，MySQL 查询已改为运行时 SQL，可离线 `cargo check --features mysql` |
+| Rust | edition 2024，始终跟随最新 stable；`rust-toolchain.toml` 固定 `channel = "stable"`，CI 使用 `toolchain: stable`（当前检视为 1.100.0） | 根 workspace 与 `flutter/uchat_app/rust` 各自有 `Cargo.lock`；不锁定旧版本 |
+| Flutter / Dart | Flutter stable（当前容器 3.50.3 / Dart 3.14.3，`flutter-rust-env:ubuntu24.04-3.50.3`） | 宿主机当前未安装 `flutter`，使用容器执行；CI 使用 `channel: stable` |
+| Flutter Rust Bridge | 2.13.0（`pubspec.yaml` 与 `Cargo.toml` 均锁定） | 生成代码与版本必须一致；生成器需要 `cargo-expand` |
+| 数据库 | PostgreSQL 或 MySQL | `bin/server` 通过 feature 选择；PostgreSQL 使用 `.sqlx` 缓存，MySQL 查询已改为运行时 SQL，可离线 `cargo check --features mysql`；PostgreSQL 18.7 与 MySQL 8.4 实库均已验证 |
 | Redis / MinIO / 本地存储 | 默认启用 Redis 与 MinIO；`[local].enabled=true` 可切换本地文件存储 | `docker-compose.yml` 提供 PostgreSQL/Redis/Silo 本地基础设施 |
 
 **已知环境问题（2026-12-27 检视）：**
@@ -24,10 +24,10 @@
   SQLX_OFFLINE=true cargo check --workspace --all-targets \
     --no-default-features --features postgres,session-redis,cache-redis
   ```
-- `.sqlx/` 仅包含 PostgreSQL 查询缓存；MySQL 侧查询已改为运行时 `sqlx::query`，离线 `cargo check -p uchat-server --no-default-features --features mysql,session-redis,cache-redis` 可编译验证；MySQL 真实数据库运行验证仍未执行（无 MySQL 编排/镜像）。
-- 容器内 `flutter_rust_bridge_codegen` 当前为 2.13.0，而项目依赖锁定 `flutter_rust_bridge = 2.11.1`；直接执行生成器会尝试升级依赖失败并产生版本不匹配的生成文件。本轮新增的好友/群管理/媒体/头像 FFI 绑定已按 2.11.1 格式手工同步并通过 Flutter analyze/test；在安装匹配 2.11.1 生成器前，谨慎运行代码生成。
+- `.sqlx/` 仅包含 PostgreSQL 查询缓存；MySQL 侧查询已改为运行时 `sqlx::query`，离线 `cargo check -p uchat-server --no-default-features --features mysql,session-redis,cache-redis` 可编译验证；MySQL 8.4 已在本地容器实库完成迁移 v1~v6、API 与 `live_e2e` 验证。
+- 项目依赖与容器生成器均为 `flutter_rust_bridge 2.13.0`；`flutter_rust_bridge_codegen generate` 首次需要 `cargo-expand`（当前在宿主机 `~/.cargo/bin`，容器内需挂载到 `/home/dev/.cargo/bin`），生成后执行 `flutter analyze`/`flutter test` 验证绑定一致性。
 - Flutter UI 已迁移到官方 `material_ui ^1.14.0`（移除对废弃 `package:flutter/material.dart` 的直接依赖），`flutter analyze` 零 issue，`flutter test` 通过；`flutter_localizations` SDK 由 `material_ui` 的 `GlobalMaterialLocalizations.delegates` 提供。
-- 本地 `docker-compose.yml` 已验证启动 PostgreSQL/Redis/`pgsty/silo`；服务端启动自动执行版本化迁移，无需先运行 Python 初始化脚本。`docker/Dockerfile.server` 与 `docker/Dockerfile.admin` 提供服务镜像构建定义（尚未在 CI 中构建）。
+- 本地 `docker-compose.yml` 已验证启动 PostgreSQL/Redis/`pgsty/silo`；服务端启动自动执行版本化迁移，无需先运行 Python 初始化脚本。`tools/init_postgresql.py` / `tools/init_mysql.py` 已改为复用同一批 `bin/server/migrations/**` 文件与 `_uchat_migrations` 记录表。`docker/Dockerfile.server` 与 `docker/Dockerfile.admin` 使用 `rust:latest` 构建（尚未在 CI 中构建）。
 
 ### 1.2 容器内常用检查
 
@@ -61,7 +61,7 @@ docker run --rm -v "$PWD":/workspace -v /tmp/opencode/uchat-pub-cache:/home/dev/
   'flutter --no-version-check pub get && flutter --no-version-check analyze && flutter --no-version-check test'
 ```
 
-真实服务端端到端测试（`docker compose up -d` 后启动 server，迁移会自动建表；脚本位于 `lib/uchat_client/tests/live_e2e.rs`，覆盖好友申请、群角色、媒体消息、已读游标、二进制 WS/事件/keyset，未设置 `UCHAT_LIVE_URL` 时自动跳过）：
+真实服务端端到端测试（`docker compose up -d` 后启动 server，迁移会自动建表；脚本位于 `lib/uchat_client/tests/live_e2e.rs`，覆盖好友申请、群角色、媒体消息、已读游标、二进制 WS/事件/keyset、编辑撤回补偿、`client_id` 幂等重放与推送 token/离线推送队列，未设置 `UCHAT_LIVE_URL` 时自动跳过）：
 
 ```bash
 docker run --rm --network host -v "$PWD":/workspace -w /workspace \
@@ -73,8 +73,8 @@ docker run --rm --network host -v "$PWD":/workspace -w /workspace \
 注意：
 
 - 容器外直接执行 `cargo check` 可能因本机 OpenSSL 版本失败；`cargo fmt` 不依赖 OpenSSL，可在宿主机执行。
-- 目前 `cargo fmt --all -- --check` 对存量代码会报大量差异，尚未纳入通过门禁；格式化应作为独立 `style:` 提交处理。
-- 本轮已在本地 Compose（PostgreSQL/Redis/Silo）及真实 PostgreSQL 18.7 / Redis / RustFS(S3) 环境上通过 `live_e2e`（迁移、好友/群管理、媒体上传与公开读取、已读游标、事件、keyset 同步）与健康/就绪/管理鉴权实测；MySQL 目前仅完成离线编译验证。
+- `cargo fmt --all -- --check`、PostgreSQL/MySQL clippy `-D warnings`、Rust/Flutter 测试与 `flutter analyze` 均已纳入通过门禁。
+- 已在本地 Compose（PostgreSQL/Redis/Silo）及真实 PostgreSQL 18.7 / Redis / RustFS(S3) 环境上通过 `live_e2e`（迁移、好友/群管理、媒体上传与公开读取、已读游标、事件、keyset 同步、编辑撤回增量、幂等发送与推送队列/重试）与健康/就绪/管理鉴权实测；MySQL 8.4 容器实例通过迁移 v1~v6、API 与 `live_e2e` 全链路验证。
 
 ### 1.3 本地基础设施（Docker Compose）
 
@@ -111,7 +111,7 @@ bucket = "uchat"
 base_url = "http://127.0.0.1:9000"
 ```
 
-启动基础设施后直接启动服务端即可，迁移会在启动时自动应用（`_uchat_migrations` 记录版本）。Python 脚本仍可用于手工初始化。当前网络较慢时镜像拉取可能耗时，先保证纯代码/单元测试不被阻塞。
+启动基础设施后直接启动服务端即可，迁移会在启动时自动应用（`_uchat_migrations` 记录版本）。Python 脚本复用同一批迁移文件，可用于手工初始化/升级。当前网络较慢时镜像拉取可能耗时，先保证纯代码/单元测试不被阻塞。
 
 ### 1.4 配置与初始化
 
@@ -154,7 +154,8 @@ enabled = false
 storage_dir = "./data"
 
 [push]
-# 可选：离线消息推送到外部推送网关（POST JSON，Bearer token 可选）
+# 可选：离线消息推送到外部推送网关（持久化 outbox + 指数退避重试）
+# 开启后通过 POST/DELETE /push/token 注册/注销设备 token，worker 注入令牌后 POST JSON
 enabled = false
 endpoint = "https://push-gateway.example.com/send"
 token = ""
@@ -162,7 +163,7 @@ timeout_secs = 5
 ```
 
 - 真实 `config.toml` 已在 `.gitignore` 中忽略；不要提交真实凭据。当前工作区存在一份带真实凭据的本地 `config.toml`，只用于本机调试，不得进入版本库或日志/文档。
-- 初始化数据库：默认由服务端启动自动执行版本化迁移；需要手工重建时仍可运行：
+- 初始化数据库：默认由服务端启动自动执行版本化迁移；需要手工初始化/升级时可运行（与启动迁移共用 `bin/server/migrations/**` 与 `_uchat_migrations`）：
   ```bash
   python3 tools/init_postgresql.py   # 需要 psycopg 与 Python 3.11+ tomllib
   python3 tools/init_mysql.py        # 需要 pymysql
@@ -183,7 +184,7 @@ timeout_secs = 5
 
 - `crate/uchat_model`：服务端与客户端共享的数据模型、REST DTO、二进制帧、事件结构。修改协议/模型时，同时检查服务端、客户端与 Flutter FRB 生成文件。
 - `lib/uchat_client`：客户端业务核心，负责 HTTP API、WebSocket、同步、SQLite 存储与本地状态。业务状态和持久化放在 Rust 侧；Flutter 只做展示与交互。
-- `flutter/uchat_app/rust`：FRB 桥接层，负责客户端单例、DTO 映射和事件流；正常应使用匹配版本生成器更新绑定，当前 2.11.1 生成器不可用时的同步差异见 1.1 说明。
+- `flutter/uchat_app/rust`：FRB 桥接层，负责客户端单例、DTO 映射和事件流；使用匹配的 `flutter_rust_bridge_codegen 2.13.0` 生成绑定。
 - `bin/server`：axum 主服务。路由在 `server/route/`，请求处理在 `api/handler/`，业务编排在 `api/request/` 与 `api/manager/`，数据层在 `db/`；同时监听公网 API（不挂载管理路由）与内部管理 API（`[admin].address`）。
 - `bin/admin`：独立管理服务 `uchat-admin`（axum），提供 `admin/` 静态面板并同源代理白名单 `/auth/*` 与 `/manager/**` 到主服务内部管理监听；支持 `UCHAT_ADMIN_LISTEN`、`UCHAT_ADMIN_UPSTREAM`。
 - `admin/`：独立 Web 管理面板静态资源（原生 HTML/CSS/JS，`/admin/`），修改后重新编译 `uchat-admin` 生效；无 Node 构建步骤。详细说明见 `admin/README.md`。管理路由由统一管理员鉴权中间件保护并记录审计日志。
@@ -196,16 +197,17 @@ timeout_secs = 5
 1. **FRB 绑定**（修改 `flutter/uchat_app/rust/src/api.rs` 等后）：
    ```bash
    cd flutter/uchat_app
+   flutter pub get
    flutter_rust_bridge_codegen generate
    ```
-   生成文件包括 `flutter/uchat_app/rust/src/frb_generated.rs`、`flutter/uchat_app/lib/src/rust/api/**`；确认生成的 Dart 侧与 Rust 侧契约同步。
+   生成器需要 `cargo-expand`；容器内可将宿主 `~/.cargo/bin/cargo-expand` 挂载到 `/home/dev/.cargo/bin` 并设置 `CARGO_NET_OFFLINE=true`。生成文件包括 `flutter/uchat_app/rust/src/frb_generated.rs`、`flutter/uchat_app/lib/src/rust/api/**`；确认生成的 Dart 侧与 Rust 侧契约同步，并执行 `flutter analyze`/`flutter test`。
 
 2. **OpenAPI 文档**：
    - 服务端启用 `swagger` feature 运行时提供 `/swagger` 与 `/api-docs/openapi.json`；预生成 JSON/Markdown 位于 `docs/api/`。
    - `tools/apidoc2md.py` 将 `docs/api/openapi.json` 转为 `docs/api/openapi.md`（在仓库根目录执行 `python3 tools/apidoc2md.py`）。
    - 预生成 OpenAPI 文档同步流程见 `tools/README.md`；新增接口建议补充 `#[utoipa::path]` 后重新生成。
 
-3. **SQLx 离线缓存**：见 1.3；修改 SQL 查询后必须更新 `.sqlx/` 并在离线模式下验证。MySQL 查询缓存策略待 `ISSUE-010` 确定。
+3. **SQLx 离线缓存**：见 1.3；修改 PostgreSQL `query!` 查询后必须更新 `.sqlx/` 并在离线模式下验证；MySQL 全部使用运行时查询，无需 SQLx 缓存。
 
 4. **管理面板服务**：修改 `admin/index.html`、`admin/style.css`、`admin/app.js` 后重新编译 `uchat-admin`（`bin/admin` 使用 `include_str!` 内嵌）；可用 `node --check admin/app.js` 做语法检查。本地分别启动主服务与管理服务后访问 `http://127.0.0.1:25600/admin/` 验证登录与管理 API 调用；公网端口（25597）不应能访问 `/manager`、`/admin`。无需 npm/构建链。
 
@@ -219,7 +221,7 @@ timeout_secs = 5
    RUST_LOG=info cargo run -p uchat-admin
    ```
 
-4. **数据库迁移**：`bin/server/migrations/postgres` 与 `migrations/mysql` 为版本化迁移源；修改表结构时新增递增版本 SQL，服务端启动自动应用。`tools/check_version.py` 校验根 `VERSION` 与各 package/pubspec 版本一致；CI 定义见 `.github/workflows/ci.yml`。
+4. **数据库迁移**：`bin/server/migrations/postgres` 与 `migrations/mysql` 为版本化迁移源；修改表结构时新增递增版本 SQL，服务端启动自动应用，`tools/init_*.py` 复用同一批文件。`tools/check_version.py` 校验根 `VERSION` 与各 package/pubspec 版本一致；CI 定义见 `.github/workflows/ci.yml`。
 
 ## 4. 分支、提交与协作约定
 
@@ -266,8 +268,12 @@ timeout_secs = 5
 
 ```bash
 # 仓库根
-cargo fmt --all -- --check          # 当前会失败：存量格式未统一
-SQLX_OFFLINE=true cargo check --workspace --all-targets \
+cargo fmt --all -- --check
+SQLX_OFFLINE=true cargo clippy --workspace --all-targets \
+  --no-default-features --features postgres,session-redis,cache-redis -- -D warnings
+SQLX_OFFLINE=true cargo clippy -p uchat-server --all-targets \
+  --no-default-features --features mysql,session-redis,cache-redis -- -D warnings
+SQLX_OFFLINE=true cargo test --workspace \
   --no-default-features --features postgres,session-redis,cache-redis
 # Flutter 侧 Rust bridge（在 flutter/uchat_app/rust 目录）
 cargo check --all-targets
@@ -284,8 +290,9 @@ flutter pub get && flutter analyze && flutter test
 - PostgreSQL workspace `cargo check` / `cargo test`（`SQLX_OFFLINE=true`）
 - MySQL feature `cargo check` 与 `cargo clippy -- -D warnings`
 - PostgreSQL workspace `cargo clippy -- -D warnings`
+- Flutter Rust bridge `cargo fmt --check` 与 `cargo clippy --all-targets -- -D warnings`
 - `node --check admin/app.js` 与 `tools/admin_browser_e2e.mjs`
-- Flutter `pub get` / `flutter analyze` / `flutter test`
+- Flutter stable `pub get` / `flutter analyze` / `flutter test`（含关键路径 widget 测试）
 - OpenAPI 生成：`cargo run -p uchat-server --no-default-features --features postgres -- --print-openapi > docs/api/openapi.json` + `python3 tools/apidoc2md.py`
 
 浏览器 E2E `tools/admin_browser_e2e.mjs` 需要真实 Chrome 与已启动服务/管理员账号，作为本地或独立集成任务执行，说明见 `tools/README.md`。

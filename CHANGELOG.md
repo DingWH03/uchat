@@ -12,6 +12,19 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Message reliability / Push / Toolchain (2026-12-27)
+- 消息幂等：服务端发送接口按 `(sender_id, client_id)` 幂等去重（迁移 v4 `message_idempotency`），重复提交返回原消息 ID/timestamp 并补发 ACK，客户端离线文本/媒体发送接入 `client_id`。
+- 编辑/撤回离线补偿：`messages`/`ugroup_messages` 增加 `updated_at`/`edited_at`/`recalled`，新增 `GET /message/changes` 增量接口；客户端 SQLite 保存变更游标，重连/同步时拉取并应用离线期间的编辑与撤回。
+- 媒体离线队列：客户端 SQLite schema 升至 v3，`outbox` 增加 `message_type`/`file_name`/`payload`，断线媒体走 REST `/message/media` 补发并本地入库，文本仍走 WS 补发。
+- 客户端会话安全：新增 `secure_store.rs`，会话 token 以 AES-256-GCM 加密文件保存（设备密钥权限 `0600`），旧 SQLite 明文 `sessions` 自动迁移并清理；`restore_session`/登录/退出全部接入。
+- 登录限速跨实例：新增 `LoginRateLimitBackend`，启用 `session-redis` 时通过 Redis `login_fail:{ip}` 共享失败计数，否则退化为内存实现。
+- 持久推送：迁移 v5 新增 `push_tokens`/`push_outbox` 与 `PushDB` 双后端；新增 `POST/DELETE /push/token`、`ApiClient` 推送 token 方法；离线消息先入队，后台 worker 注入设备 token、Bearer 鉴权投递、指数退避重试（最多 5 次）并清理成功条目。
+- 在线判定修正：推送目标仅排除存在活跃 WebSocket 连接的用户（Redis `ws_online:{user_id}` 或内存 sender 表），避免仅持有登录会话的后台设备漏收推送。
+- 数据层与脚本：迁移 v4/v5 与 MySQL v6（清理旧触发器，联系人/群组时间戳由 DB 实现单调推进）；MySQL 8.4 实库完成迁移 v1~v6、API 与 `live_e2e`；`tools/init_postgresql.py`/`tools/init_mysql.py` 改为读取并执行同一批迁移 SQL 与 `_uchat_migrations`。
+- 工具链：`rust-toolchain.toml`、CI 与 Dockerfile 改为最新 stable；`flutter_rust_bridge` 升级 2.13.0 并用 2.13.0 codegen 重生成 Rust/Dart 绑定；CI 增加 bridge fmt/clippy 检查。
+- Flutter：聊天媒体与头像选择改用 `file_selector` 原生文件选择器；新增关键路径 widget 测试（登录成功/失败、聊天发送与 typing、发送失败恢复输入、长按编辑/撤回、撤回/文件气泡）；修正聊天页 initState/dispose 中 Riverpod 状态修改与容器读取问题。
+- 文档与 OpenAPI：重新生成 `docs/api/openapi.json`/`openapi.md`（含 `/push/token`）；同步 README、架构、开发规范、迭代计划与工具说明。
+
 ### Reliability / Tooling (2026-12-27)
 - 消息可靠性：WebSocket 协议 v3 增加 ACK/Error/MessageUpdated/Typing 帧；客户端新增 SQLite outbox 离线发送队列、重连自动补发、ACK 清理与失败回滚/提示。
 - 消息编辑/撤回：仅发送者本人可操作，服务端更新正文并广播给会话成员；Flutter 长按消息触发编辑/撤回并实时更新。

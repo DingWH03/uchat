@@ -59,17 +59,17 @@
 | [ISSUE-001](#issue-001) | P0 | 待验收 | 协议/实时消息 | WebSocket 统一二进制帧并加固解码边界；待 WS handler 级与真实集成验证 |
 | [ISSUE-002](#issue-002) | P0 | 待验收 | 安全/管理后台 | 内部监听 + 独立 `uchat-admin` + 管理员中间件/审计/群聊管理 + Chrome 浏览器 E2E + 可信代理链 |
 | [ISSUE-003](#issue-003) | P0 | 待验收 | 安全/配置 | 配置 Debug 脱敏、示例配置/文档对齐、`.env` 移出跟踪；待完整日志审计验证 |
-| [ISSUE-004](#issue-004) | P0 | 待验收 | 认证/会话 | bcrypt cost 12 透明升级、256-bit 令牌、Cookie 属性/清除、登录限速；待完整集成测试 |
-| [ISSUE-005](#issue-005) | P0 | 待验收 | 同步/数据一致性 | 毫秒统一、keyset 游标、limit 裁剪、事务游标、SQLite 复合主键迁移；待 DB/Flutter 验证 |
+| [ISSUE-004](#issue-004) | P0 | 待验收 | 认证/会话 | bcrypt cost 12 透明升级、256-bit 令牌、Cookie 属性/清除、Redis 共享登录限速、AES-256-GCM 客户端会话存储；待 HTTPS/TLS 部署 E2E |
+| [ISSUE-005](#issue-005) | P0 | 待验收 | 同步/数据一致性 | 毫秒统一、keyset 游标、事务游标、SQLite 复合主键迁移、消息编辑撤回 `/message/changes` 离线补偿；PostgreSQL/MySQL 实库验证通过 |
 | [ISSUE-006](#issue-006) | P1 | 待验收 | 服务端并发 | 移除全局业务互斥锁并迁移 bcrypt 到阻塞线程池；本地接口并发可用 |
 | [ISSUE-007](#issue-007) | P1 | 待验收 | 服务端校验/授权 | 群成员授权、输入校验、头像魔数/大小与错误脱敏已完成；待补大规模自动化测试 |
-| [ISSUE-008](#issue-008) | P1 | 待验收 | 客户端存储 | SQLite user_version 迁移/一次性 JSON 导入/spawn_blocking；头像限时限流/魔数/缓存清理已完成 |
-| [ISSUE-009](#issue-009) | P1 | 待验收 | 客户端生命周期 | 自动登录、WS rustls/退避重连/状态事件/清理、Lagged 补偿已落地 |
-| [ISSUE-010](#issue-010) | P1 | 待验收 | 数据层 | 版本化迁移 v1~v3 在真实 PostgreSQL 验证；MySQL 离线编译通过，实库运行待补 |
-| [ISSUE-011](#issue-011) | P1 | 待验收 | 测试/CI/构建 | CI + fmt/check/test/clippy -D warnings + MySQL clippy + Flutter 零 issue + OpenAPI 导出 |
+| [ISSUE-008](#issue-008) | P1 | 待验收 | 客户端存储 | SQLite user_version v3/媒体 outbox/一次性 JSON 导入/spawn_blocking；AES-256-GCM 会话存储；头像安全缓存已完成 |
+| [ISSUE-009](#issue-009) | P1 | 待验收 | 客户端生命周期 | 自动登录、WS rustls/退避重连/状态事件/清理、Lagged 补偿、离线编辑撤回/媒体重连补发已落地 |
+| [ISSUE-010](#issue-010) | P1 | 待验收 | 数据层 | 版本化迁移 v1~v5（MySQL v6）与 PostgreSQL 18.7 / MySQL 8.4 实库验证通过；初始化脚本复用迁移 |
+| [ISSUE-011](#issue-011) | P1 | 待验收 | 测试/CI/构建 | CI + fmt/check/test/clippy -D warnings + MySQL clippy + Flutter 零 issue/关键路径测试 + FRB 2.13 + latest stable + OpenAPI 导出 |
 | [ISSUE-012](#issue-012) | P1 | 待验收 | 仓库/文档/依赖 | 清理完成、根 VERSION 单一来源、OpenAPI 预生成文档已同步 59 个路径 |
 | [ISSUE-013](#issue-013) | P2 | 待验收 | 运维/可观测性 | health/ready、请求/审计日志、优雅关闭、本地存储、Compose/Dockerfile、可选推送网关已完成 |
-| [ISSUE-014](#issue-014) | P2 | 进行中 | Flutter 体验 | 自动登录、端口对齐、好友申请、群成员选择/管理、头像上传、媒体收发/展示、错误反馈已落地；i18n/material 迁移待做 |
+| [ISSUE-014](#issue-014) | P2 | 待验收 | Flutter 体验 | 自动登录、端口对齐、社交/群管理、头像/媒体、i18n/material_ui、原生文件选择器与关键路径 widget 测试已落地 |
 
 ## 3. 执行批次与实施记录
 
@@ -109,7 +109,8 @@
 - **优先级**：P0
 - **来源**：第一轮整体检视（2026-12-27，基线 `7181e41`）
 - **关联**：`docs/adr/0002-websocket-protocol.md`、`ISSUE-006`、`ISSUE-009`
-- **进展**：采用方案 A（统一二进制帧，ADR-0002 Accepted）。已完成协议对齐：客户端/服务端统一 Binary 帧、Text 拒绝并关闭/告警；服务端消息/事件均改为 `to_frame()` 广播；`frame/message/PublicEvent` 增加帧/消息/事件长度上限、尾随字节/截断/方向/UTF-8 边界校验与单元测试（`cargo test` 已通过）；架构文档与 CHANGELOG 已同步。**本地 compose 基础设施上真实端到端 `live_e2e` 已通过**：双客户端登录登录态、私聊/群聊二进制收发、接收方本地 SQLite 入库与事件、毫秒时间戳、退出登录好友事件。剩余：WS handler 级不依赖数据库测试、显式版本/能力协商与 ACK/错误反馈细节。事件系统已补齐 Snowflake 风格 event_id（时间戳+节点+序列）、独立 LoginOut、`PublicEvent.actor_user_id`、好友/群成员按事件类型广播、Redis Pub/Sub 跨实例广播（`redis.events`）以及客户端在线状态事件消费；事件时间戳统一毫秒；帧协议版本升级为 v2。
+- **进展**：采用方案 A（统一二进制帧，ADR-0002 Accepted）。已完成协议对齐：客户端/服务端统一 Binary 帧、Text 拒绝并关闭/告警；服务端消息/事件均改为 `to_frame()` 广播；`frame/message/PublicEvent` 增加帧/消息/事件长度上限、尾随字节/截断/方向/UTF-8 边界校验与单元测试（`cargo test` 已通过）；架构文档与 CHANGELOG 已同步。**本地 compose 基础设施上真实端到端 `live_e2e` 已通过**：双客户端登录登录态、私聊/群聊二进制收发、接收方本地 SQLite 入库与事件、毫秒时间戳、退出登录好友事件。剩余：WS handler 级不依赖数据库测试、显式版本/能力协商与 ACK/错误反馈细节。事件系统已补齐 Snowflake 风格 event_id（时间戳+节点+序列）、独立 LoginOut、`PublicEvent.actor_user_id`、好友/群成员按事件类型广播、Redis Pub/Sub 跨实例广播（`redis.events`）以及客户端在线状态事件消费；事件时间戳统一毫秒；帧协议升级至 v3（ACK/Error/MessageUpdated/Typing）。
+- **最新进展**：协议 v3 补齐 ACK/Error/消息编辑撤回/输入状态；`client_id` 服务端幂等表与重复提交降级；SQLite 媒体离线 outbox 与重连补发；`live_e2e` 覆盖编辑撤回增量查询、reading typing、幂等重放；PostgreSQL 18.7 与 MySQL 8.4 双库均通过。剩余：WS handler 级单测与显式能力协商。
 
 - **现状（事实）**：
   - 客户端 `lib/uchat_client/src/ws/mod.rs` 写循环发送 `Message::Binary(msg.to_frame())`；读循环只处理 `Message::Binary` 并调用 `ServerMessage::from_frame`，`Message::Text` 仅 debug 日志。
@@ -183,7 +184,7 @@
 - **优先级**：P0
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-002`、`ISSUE-003`、`ISSUE-005`
-- **进展**：新增 `server/src/security.rs`：bcrypt cost 12、登录成功透明重哈希、256-bit 随机会话令牌（64 hex）、按 IP 登录失败滑动窗口限速；认证相关数据库/内部错误改为通用提示，登录失败统一凭据无效不区分用户存在性；Cookie 通过 `authentication/cookie.rs` 统一生成/清除，`[server]` 新增 `cookie_secure`/`session_expire_secs`（有默认值）；新增哈希/令牌/限速/Cookie 单元测试。**本地真实服务端验证**：不存在用户与错误密码均返回 401 统一文案；连续 10 次失败后第 11 次返回 429；登录 Set-Cookie 含 `HttpOnly/SameSite=Lax/Max-Age=7200`，退出返回 `Max-Age=0` 清除 Cookie；管理员登录后 200、普通用户 403。剩余：客户端会话安全存储评估（keyring）、HTTPS/TLS 部署说明、旧 cost 哈希在线重哈希的端到端断言。
+- **进展**：新增 `server/src/security.rs`：bcrypt cost 12、登录成功透明重哈希、256-bit 随机会话令牌（64 hex）、按 IP 登录失败滑动窗口限速；认证相关数据库/内部错误改为通用提示，登录失败统一凭据无效不区分用户存在性；Cookie 通过 `authentication/cookie.rs` 统一生成/清除，`[server]` 新增 `cookie_secure`/`session_expire_secs`（有默认值）；新增哈希/令牌/限速/Cookie 单元测试。**本地真实服务端验证**：不存在用户与错误密码均返回 401 统一文案；连续 10 次失败后第 11 次返回 429；登录 Set-Cookie 含 `HttpOnly/SameSite=Lax/Max-Age=7200`，退出返回 `Max-Age=0` 清除 Cookie；管理员登录后 200、普通用户 403。- **最新进展**：新增客户端 AES-256-GCM 加密会话文件（设备密钥 `0600`）并自动迁移旧 SQLite 明文会话；登录限速支持 Redis 共享计数 `login_fail:{ip}`（无 redis feature 时内存降级）；单测覆盖会话加解密、篡改/损坏回退与限速。剩余：HTTPS/TLS 部署说明、旧 cost 哈希在线重哈希端到端断言。
 
 - **现状**：
   - `bin/server/src/api/request/user.rs` 注册与改密使用 `bcrypt::hash(password, 4)`，cost=4 过低。
@@ -210,7 +211,7 @@
 - **优先级**：P0
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-001`、`ISSUE-008`
-- **进展**：全链路消息时间戳统一为毫秒（Flutter 显示/乐观消息修正）；`AfterTimestampQuery` 增加可选 `after_id` 与 `clamp_after_limit(1..=500)`；PostgreSQL/MySQL 四个增量查询改为运行时 `query_as`，按 `(timestamp, id)` keyset 条件与排序，旧 `after_id` 缺失保持 `timestamp > ts` 兼容，脚本补充组合索引；客户端每类消息分别保存 `(ts, id)` 游标，`Storage::apply_sync_batch` 在单事务内写消息与游标，同步循环推进并在不前进时中断告警；`open_conversation` 循环拉取；SQLite `messages` 主键升级为 `(is_group, message_id)` 并带旧库迁移及测试；本地分页增加 `before_id`（FRB 绑定已同步补充），有存储/游标相关单测（共 6 个客户端测试）。**本地 PostgreSQL 实测**：插入同毫秒 5 条消息后 `limit=2` 分页按 `(timestamp,id)` 连续翻页无重复/遗漏，`after_id` 可排除边界消息，`limit=0` 被裁剪为 1；`live_e2e` 私聊/群聊消息与同步通过。剩余：MySQL 编译与执行验证、模拟中途写入/失败回滚的更完整集成测试；Flutter `analyze --no-fatal-infos`/`test` 已通过。
+- **进展**：全链路消息时间戳统一为毫秒（Flutter 显示/乐观消息修正）；`AfterTimestampQuery` 增加可选 `after_id` 与 `clamp_after_limit(1..=500)`；PostgreSQL/MySQL 四个增量查询改为运行时 `query_as`，按 `(timestamp, id)` keyset 条件与排序，旧 `after_id` 缺失保持 `timestamp > ts` 兼容，脚本补充组合索引；客户端每类消息分别保存 `(ts, id)` 游标，`Storage::apply_sync_batch` 在单事务内写消息与游标，同步循环推进并在不前进时中断告警；`open_conversation` 循环拉取；SQLite `messages` 主键升级为 `(is_group, message_id)` 并带旧库迁移及测试；本地分页增加 `before_id`（FRB 绑定已同步补充），有存储/游标相关单测（共 6 个客户端测试）。**本地 PostgreSQL 实测**：插入同毫秒 5 条消息后 `limit=2` 分页按 `(timestamp,id)` 连续翻页无重复/遗漏，`after_id` 可排除边界消息，`limit=0` 被裁剪为 1；`live_e2e` 私聊/群聊消息与同步通过。- **最新进展**：新增 `/message/changes` 增量接口与客户端 SQLite `apply_message_changes` 游标，离线期间编辑/撤回重连可补偿；MySQL 8.4 实库完成同毫秒分页/keyset 验证与 `live_e2e`；Flutter `analyze` 零 issue、关键路径 widget 测试通过。剩余：模拟中途写入/失败回滚的更完整集成测试。
 
 - **现状**：
   - 服务端消息写入使用 `Utc::now().timestamp_millis()`（毫秒，见 `db/postgresql/message.rs` 的 `add_message`/`add_group_message` 与 MySQL 对应实现），而 `uchat_model` 注释/Flutter 展示逻辑按秒换算（`DateTime.fromMillisecondsSinceEpoch(ts * 1000)`），客户端乐观消息用秒（`millisecondsSinceEpoch ~/ 1000`）；单位不一致会导致时间显示和游标错误。
@@ -284,7 +285,7 @@
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-004`、`ISSUE-005`、`ISSUE-009`
-- **进展（2026-12-27）**：引入 `PRAGMA user_version` schema 迁移（v1 基线并兼容旧单列主键 messages 表）；旧 JSON 导入在单事务内一次性执行并写入 `legacy_json_migrated` 标记，解析失败回滚、保留原文件并可在下次启动重试。所有 SQLite 公共读写改为 `spawn_blocking` 访问，Mutex 中毒改为恢复 guard，去掉 `unwrap` 崩溃路径。头像下载限制 10s 超时、2 MiB 上限、Content-Type 与魔数双重校验（PNG/JPEG/WebP）、拒绝公网 API 下访问内网/回环 URL，写入改为临时文件+rename 原子替换，限制扩展名白名单并按 64 MiB 上限淘汰最旧缓存；同步缓存头像改为最多 4 并发，并包含当前用户头像；任一缓存更新后发送 `ContactsUpdated`。新增 8 个客户端单测覆盖版本号、JSON 只迁移一次、失败重试、旧 schema、分页与头像缓存/非法类型等并通过。
+- **进展（2026-12-27）**：引入 `PRAGMA user_version` schema 迁移（v1 基线并兼容旧单列主键 messages 表）；旧 JSON 导入在单事务内一次性执行并写入 `legacy_json_migrated` 标记，解析失败回滚、保留原文件并可在下次启动重试。所有 SQLite 公共读写改为 `spawn_blocking` 访问，Mutex 中毒改为恢复 guard，去掉 `unwrap` 崩溃路径。头像下载限制 10s 超时、2 MiB 上限、Content-Type 与魔数双重校验（PNG/JPEG/WebP）、拒绝公网 API 下访问内网/回环 URL，写入改为临时文件+rename 原子替换，限制扩展名白名单并按 64 MiB 上限淘汰最旧缓存；同步缓存头像改为最多 4 并发，并包含当前用户头像；任一缓存更新后发送 `ContactsUpdated`。- **最新进展**：schema 升至 v3（outbox 增加媒体类型/文件名/负载与消息变更游标）；新增 `secure_store.rs` AES-256-GCM 会话文件存储并自动迁移旧 SQLite 明文会话；客户端单测覆盖加密存储、媒体 outbox 与变更补偿；`cargo test` 通过。
 - **现状**：
   - `lib/uchat_client/src/storage/mod.rs` 使用 `Arc<std::sync::Mutex<Connection>>`，在 async/FFI 调用路径中同步锁与同步 SQLite 操作可能阻塞运行时线程；错误处理中还有 `lock().unwrap()` 潜在中毒 panic。
   - SQLite 建表仅 `CREATE TABLE IF NOT EXISTS`，无 schema 版本表/迁移流程；旧 JSON 迁移（`contacts.json`、`msg_u_*.json`、`msg_g_*.json`）每次启动都会重新扫描导入，无完成标记/清理策略。
@@ -308,7 +309,7 @@
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-001`、`ISSUE-004`、`ISSUE-008`
-- **进展（2026-12-27）**：`UchatClient::restore_session` 结合本地会话、`validate_session` 校验（区分 401/403 与网络错误，失效才清理本地会话）实现启动自动登录，并由 `init_client` 自动执行；API/WS 日志不输出原始 session。WebSocket 改用 `tokio-tungstenite` 的 `connect_async` + rustls native roots，支持 `ws://`/`wss://`；新增监督任务：连接超时 10 秒、断线指数退避+抖动自动重连（约 0.75s~30s）、401/403 识别为认证失败、重连成功后按游标补偿同步；连接状态通过 `ClientEvent::ConnectionStateChanged` 透传并在主界面展示重连横幅。`WsClient` 用 watch 取消信号关闭读写任务，`logout`/`shutdown`/`reset_client` 中止监督任务并清理连接；FFI 不再用外层全局锁包裹整个客户端网络操作；`register_event_listener` 在广播 Lagged 时触发补偿同步。同步状态更新改为短锁，不跨网络持锁。
+- **进展（2026-12-27）**：`UchatClient::restore_session` 结合本地会话、`validate_session` 校验（区分 401/403 与网络错误，失效才清理本地会话）实现启动自动登录，并由 `init_client` 自动执行；API/WS 日志不输出原始 session。WebSocket 改用 `tokio-tungstenite` 的 `connect_async` + rustls native roots，支持 `ws://`/`wss://`；新增监督任务：连接超时 10 秒、断线指数退避+抖动自动重连（约 0.75s~30s）、401/403 识别为认证失败、重连成功后按游标补偿同步；连接状态通过 `ClientEvent::ConnectionStateChanged` 透传并在主界面展示重连横幅。`WsClient` 用 watch 取消信号关闭读写任务，`logout`/`shutdown`/`reset_client` 中止监督任务并清理连接；FFI 不再用外层全局锁包裹整个客户端网络操作；- **最新进展**：重连补偿同时拉取 `/message/changes` 应用离线编辑/撤回；媒体 outbox 通过 REST 补发并本地入库；`sessions` 明文读写切换为加密会话文件。
 - **现状**：
   - `WsClient` 写循环有 30 秒 Ping，但读循环对关闭/错误仅退出，不通知上层更新连接状态、不自动重连/退避；`UchatClient::connect_ws` 仅在登录页调用一次，断线后无恢复。
   - `UchatClient` 外层 `Arc<Mutex<UchatClient>>` 在登录/同步/连接期间被整体锁住；`login` 与 `connect_ws` 重复调用 `sync_all` 并同步下载头像；`refresh_friends/groups` 只更新内存不落库。
@@ -332,7 +333,7 @@
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-005`、`ISSUE-007`、`ISSUE-011`
-- **进展（2026-12-27）**：新增 `bin/server/src/db/migrations.rs` 与 `bin/server/migrations/{postgres,mysql}` 版本化迁移（v1 基线 + v2 社交/媒体/已读表及群角色列 + v3 联系人毫秒时间戳）；服务端启动自动建 `_uchat_migrations` 并顺序应用，已有 PostgreSQL 本地库从旧 schema 升级成功（`role` 列、好友申请/群申请/已读游标表均创建）。MySQL 侧 35 处 `query!` 宏全部转换为运行时 `sqlx::query*`，`SQLX_OFFLINE=true cargo check -p uchat-server --no-default-features --features mysql,session-redis,cache-redis` 通过；MySQL 实库运行验证仍缺环境。PostgreSQL 真实集成（迁移、分页、媒体、群管理、已读游标）通过本地 compose。
+- **进展（2026-12-27）**：新增 `bin/server/src/db/migrations.rs` 与 `bin/server/migrations/{postgres,mysql}` 版本化迁移（v1 基线 + v2 社交/媒体/已读表及群角色列 + v3 联系人毫秒时间戳）；服务端启动自动建 `_uchat_migrations` 并顺序应用，已有 PostgreSQL 本地库从旧 schema 升级成功（`role` 列、好友申请/群申请/已读游标表均创建）。- **最新进展**：迁移扩展 v4（消息变更/幂等）与 v5（`push_tokens`/`push_outbox`），MySQL 追加 v6 清理旧触发器并改由 DB 实现单调时间戳推进；MySQL 8.4 实库通过迁移 v1~v6、API 与 `live_e2e`；`tools/init_postgresql.py`/`tools/init_mysql.py` 改为读取并执行同一批迁移文件与 `_uchat_migrations`；PostgreSQL 18.7 真实验证迁移 v1~v5、消息变更、幂等、推送重试与媒体 outbox。
 - **现状**：
   - `bin/server/src/db/mysql/**` 与 `postgresql/**` 手工维护两套 SQL/trait 实现，字段类型转换（i32/u32/i64/u64、timestamp 毫秒）分散且易漂移；`MessageDB` 新加 `limit` 两套都需同步改。
   - `.sqlx/` 40 个离线缓存全部 `db_name: PostgreSQL`；`tools/README.md` 准备命令也只覆盖 PostgreSQL；启用 `mysql` feature 在离线模式无法编译。
@@ -357,9 +358,9 @@
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-001`、`ISSUE-005`、`ISSUE-010`
-- **进展（2026-12-27）**：新增 `.github/workflows/ci.yml` 硬门禁：版本校验、`cargo fmt --check`、PostgreSQL check/test、MySQL feature check、PostgreSQL/MySQL `cargo clippy -- -D warnings`、管理 JS/浏览器 E2E 脚本语法检查、Flutter `analyze`（零 issue）/`test`；新增 `tools/check_version.py` 与根 `VERSION`；Rust 测试扩展到模型/客户端/服务端/管理服务及真实 live_e2e；OpenAPI 通过 `--print-openapi` 离线导出并同步（59 路径）；真实 Chrome CDP 浏览器 E2E 脚本实测通过。
+- **进展（2026-12-27）**：新增 `.github/workflows/ci.yml` 硬门禁：版本校验、`cargo fmt --check`、PostgreSQL check/test、MySQL feature check、PostgreSQL/MySQL `cargo clippy -- -D warnings`、管理 JS/浏览器 E2E 脚本语法检查、Flutter `analyze`（零 issue）/`test`；新增 `tools/check_version.py` 与根 `VERSION`；Rust 测试扩展到模型/客户端/服务端/管理服务及真实 live_e2e；- **最新进展**：工具链改为始终跟随最新 stable（`rust-toolchain.toml`/CI `stable`/Dockerfile `rust:latest`）；FRB 升级 2.13.0 并用 2.13.0 codegen 重生成绑定；CI 增加 Flutter Rust bridge fmt/clippy；Flutter 增加原生文件选择器（`file_selector`）与关键路径 widget 测试；OpenAPI 已同步新增 `/push/token`；PostgreSQL/MySQL 双库 clippy 与测试通过。
 - **现状**：
-  - 阶段 1 P0 已新增 19 个 Rust 单测（协议 5、服务端配置/安全/授权 8、客户端存储/同步 6），`cargo test --workspace --no-default-features --features postgres,session-redis,cache-redis` 在容器内通过；Flutter 侧仍主要是 smoke test，且容器内 `flutter_rust_bridge_codegen` 版本（2.13.0）与项目锁定（2.11.1）不一致，生成器自动升级失败，本轮已按 2.11.1 格式补全一参数绑定。
+  - 历史状态：阶段 1 P0 新增 19 个 Rust 单测，Flutter 侧仅 smoke test，FRB 生成器 2.13.0 与依赖 2.11.1 不匹配；以上工具链/测试缺口已在最新进展中解决（FRB 2.13.0 codegen 重生成、关键路径 widget 测试、latest stable）。
   - 仓库没有 `.github/` CI、`rust-toolchain.toml`、clippy/deny 配置；历史提交直接进入 `master`，无自动门禁。
   - `cargo fmt --all -- --check` 对存量代码失败；`cargo check` 产生多处 warning（dead_code、unused must use、unused dependency `flutter_rust_bridge` 在 `lib/uchat_client`）。
   - 宿主机 OpenSSL 4.1 导致 `openssl-sys` 失败，需依赖特定容器；`utoipa-swagger-ui` 构建需访问 GitHub 下载 Swagger UI，受限网络无法构建默认 feature；预生成 OpenAPI 文档未同步 `limit`/`after_id`/新配置。
@@ -430,7 +431,7 @@
 - **优先级**：P2
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-008`、`ISSUE-009`、feature-roadmap
-- **进展（2026-12-27）**：已修复默认服务器端口为 25597；新增中英文 l10n 资源（`lib/l10n/app_strings.dart`）与持久化语言切换、主题令牌 `lib/theme/app_theme.dart`，主要界面静态文案已接入；启动自动登录并跳转主框架；主界面显示重连/断开/认证失效横幅与前台新消息提醒；资料修改/改密/头像上传增加错误提示与成功反馈并刷新状态；通讯录新增好友申请 Tab、删除好友/查看资料、创建群成员多选、群成员角色管理/改名/踢人；聊天页新增群成员名称映射、媒体消息、编辑/撤回、输入状态、离线队列发送提示与消息实时更新；新增 `lib/models/social_models.dart` 与社交/媒体/可靠性 FFI 封装；已迁移 `material_ui ^1.14.0`，`flutter analyze` 零 issue、`flutter test` 通过。
+- **进展（2026-12-27）**：已修复默认服务器端口为 25597；新增中英文 l10n 资源（`lib/l10n/app_strings.dart`）与持久化语言切换、主题令牌 `lib/theme/app_theme.dart`，主要界面静态文案已接入；启动自动登录并跳转主框架；主界面显示重连/断开/认证失效横幅与前台新消息提醒；资料修改/改密/头像上传增加错误提示与成功反馈并刷新状态；通讯录新增好友申请 Tab、删除好友/查看资料、创建群成员多选、群成员角色管理/改名/踢人；聊天页新增群成员名称映射、媒体消息、编辑/撤回、输入状态、离线队列发送提示与消息实时更新；新增 `lib/models/social_models.dart` 与社交/媒体/可靠性 FFI 封装；- **最新进展**：媒体选择替换为 `file_selector` 原生文件选择器；新增 `test/key_paths_test.dart` 覆盖登录成功/失败、聊天乐观发送与 typing、发送失败恢复输入、长按编辑/撤回、撤回/文件气泡渲染；`flutter analyze` 零 issue、`flutter test` 通过（8 个测试）。
 - **现状**：
   - `settings_service.dart` 默认服务器地址为 `http://127.0.0.1:8080`，服务端默认端口为 `25597`；设置页提示同样为 8080，用户按默认配置无法连接。
   - 所有界面文案为硬编码中文（`intl` 仅用于日期格式化），无 Flutter l10n 资源与语言切换；主题仅 Material 默认种子色。

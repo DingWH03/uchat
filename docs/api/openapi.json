@@ -2254,6 +2254,83 @@
         }
       }
     },
+    "/message/changes": {
+      "get": {
+        "tags": [
+          "request/message"
+        ],
+        "summary": "获取消息编辑/撤回等变更（用于离线客户端补偿）",
+        "operationId": "handle_get_message_changes",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "description": "上次同步到的变更时间戳（毫秒）；0 表示从最早变更开始",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after_group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Vec_MessageChange"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/message/group": {
       "get": {
         "tags": [
@@ -3188,6 +3265,104 @@
         "responses": {
           "200": {
             "description": "成功响应",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/push/token": {
+      "post": {
+        "tags": [
+          "request/push"
+        ],
+        "operationId": "handle_register_push_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "注册成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "token 非法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "request/push"
+        ],
+        "operationId": "handle_unregister_push_token",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "移除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "token 非法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
             "content": {
               "application/json": {
                 "schema": {
@@ -4367,6 +4542,64 @@
           }
         }
       },
+      "MessageChange": {
+        "type": "object",
+        "description": "离线变更同步项：包含被编辑/撤回或新写入的消息变更，用于客户端增量补偿。",
+        "required": [
+          "peer_id",
+          "is_group",
+          "updated_at",
+          "message"
+        ],
+        "properties": {
+          "is_group": {
+            "type": "boolean"
+          },
+          "message": {
+            "$ref": "#/components/schemas/SessionMessage"
+          },
+          "peer_id": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "updated_at": {
+            "$ref": "#/components/schemas/i64"
+          }
+        }
+      },
+      "MessageChangeQuery": {
+        "type": "object",
+        "required": [
+          "since"
+        ],
+        "properties": {
+          "after_group": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "after_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "since": {
+            "type": "integer",
+            "format": "int64",
+            "description": "上次同步到的变更时间戳（毫秒）；0 表示从最早变更开始"
+          }
+        }
+      },
       "MessageType": {
         "type": "string",
         "enum": [
@@ -4507,6 +4740,23 @@
           },
           "timestamp": {
             "$ref": "#/components/schemas/i64"
+          }
+        }
+      },
+      "PushTokenRequest": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "platform": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "token": {
+            "type": "string"
           }
         }
       },
@@ -5138,6 +5388,56 @@
           }
         }
       },
+      "RequestResponse_Vec_MessageChange": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "离线变更同步项：包含被编辑/撤回或新写入的消息变更，用于客户端增量补偿。",
+              "required": [
+                "peer_id",
+                "is_group",
+                "updated_at",
+                "message"
+              ],
+              "properties": {
+                "is_group": {
+                  "type": "boolean"
+                },
+                "message": {
+                  "$ref": "#/components/schemas/SessionMessage"
+                },
+                "peer_id": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                },
+                "updated_at": {
+                  "$ref": "#/components/schemas/i64"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
       "RequestResponse_Vec_SessionMessage": {
         "type": "object",
         "required": [
@@ -5539,6 +5839,10 @@
     {
       "name": "request/user",
       "description": "常规api：个人信息"
+    },
+    {
+      "name": "request/push",
+      "description": "常规api：离线推送 token"
     },
     {
       "name": "manager/message",

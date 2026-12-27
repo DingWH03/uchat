@@ -14,7 +14,7 @@ python3 tools/init_mysql.py
 
 `config.toml` 的 `[database]` 需同时设置 `type` 与 `url`，且 `type` 与服务端编译 feature/启动配置一致。
 
-服务端启动时会自动执行 `bin/server/migrations/{postgres,mysql}` 的版本化迁移并记录到 `_uchat_migrations`（空库自动建表、旧库自动升级）。上述 Python 脚本保留用于手工初始化/兼容旧流程，不是启动必需步骤。
+服务端启动时会自动执行 `bin/server/migrations/{postgres,mysql}` 的版本化迁移并记录到 `_uchat_migrations`（空库自动建表、旧库自动升级）。上述 Python 脚本读取并执行同一批迁移文件、同样按 `_uchat_migrations` 跳过已应用版本，仅用于不启动服务时的手工初始化/升级，不再维护独立 DDL。
 
 ## 2. 更新 SQLx 离线缓存
 
@@ -40,7 +40,7 @@ SQLX_OFFLINE=true cargo check -p uchat-server --no-default-features \
   --features mysql,session-redis,cache-redis
 ```
 
-MySQL 实库运行验证仍待提供 MySQL 环境。
+MySQL 迁移已在真实 MySQL 8.4 实例验证（迁移 v1~v6、API 与 `live_e2e` 全链路通过）。
 
 ## 3. 版本一致性检查
 

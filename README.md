@@ -8,13 +8,13 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 
 - REST 用户/好友/群组/消息接口：好友申请/同意/拒绝/删除、群主/管理员角色与改名/踢人、群成员详情
 - 媒体消息：图片/文件/视频/音频上传与发送（`/message/media`），二进制 WebSocket 帧携带 `message_type`
-- 消息可靠性：ACK/错误回执、SQLite 离线发送队列与重连补发、消息编辑/撤回、输入状态、可选离线推送 Webhook 与前台提醒
-- 服务端已读游标（`/message/read`）与跨实例事件/消息广播（Redis Pub/Sub）
+- 消息可靠性：ACK/Error 回执、`(sender_id, client_id)` 服务端幂等、SQLite 文本与媒体离线 outbox 队列（重连自动补发）、消息编辑/撤回与 `/message/changes` 离线增量补偿、输入状态、持久化离线推送队列（设备 token + 指数退避重试）与前台提醒
+- 服务端已读游标（`/message/read`）与跨实例事件/消息广播（Redis Pub/Sub）；在线状态区分登录会话与活跃 WebSocket 连接（`ws_online:*`）
 - WebSocket 统一二进制帧、rustls `ws/wss`、客户端自动重连与增量补偿；事件带 `actor_user_id` 并驱动在线状态
-- 数据层支持 PostgreSQL 或 MySQL（Cargo feature 选择）；启动自动执行版本化迁移（含旧库升级）
-- 会话与缓存支持 Redis 或内存实现；对象存储支持 MinIO/S3 或本地文件存储
-- Rust 客户端核心：启动自动登录、HTTP/WS、会话 Cookie 恢复、SQLite `user_version` 迁移（含 outbox 表）、异步阻塞隔离、头像安全缓存
-- Flutter 应用（`material_ui` + 中英文 i18n）：登录/注册、自动登录、会话、通讯录（好友/群组/好友申请/群管理）、聊天（文本/媒体/编辑撤回/输入状态/错误提示/群成员名）、个人页（头像/资料/改密）、重连状态横幅、服务器设置与语言切换
+- 数据层支持 PostgreSQL 或 MySQL（Cargo feature 选择）；启动自动执行版本化迁移 v1~v5（含消息幂等/变更与推送表，MySQL v6 清理旧触发器），真实 PostgreSQL 18.7 与 MySQL 8.4 均已验证
+- 会话与缓存支持 Redis 或内存实现；登录失败限速支持 Redis 共享计数（多实例）或内存降级；对象存储支持 MinIO/S3 或本地文件存储
+- Rust 客户端核心：启动自动登录、HTTP/WS、AES-256-GCM 加密会话文件（旧 SQLite 明文会话自动迁移）、SQLite `user_version` 迁移（v3：媒体 outbox 与消息变更游标）、消息编辑/撤回离线补偿、异步阻塞隔离、头像安全缓存
+- Flutter 应用（`material_ui` + 中英文 i18n）：登录/注册、自动登录、会话、通讯录（好友/群组/好友申请/群管理）、聊天（文本/媒体/编辑撤回/输入状态/错误提示/群成员名/原生文件选择器）、个人页（头像/资料/改密）、重连状态横幅、服务器设置与语言切换；关键路径 widget 测试覆盖登录、聊天发送/输入状态与消息气泡
 - 独立 Web 管理面板（`admin/` + `bin/admin` Rust 服务，内网 `/admin/` 访问）：管理员鉴权中间件、在线会话、用户/好友/私聊/群聊消息管理；管理 API 独立内部监听
 - 运维基础：主服务 `/healthz`、`/readyz`、请求/管理审计日志、优雅关闭；管理服务与主服务 Dockerfile
 
@@ -45,8 +45,8 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 
 ### 依赖环境
 
-- Rust edition 2024（需要 Rust >= 1.85；检视环境使用 Rust 1.100）
-- Flutter 3.50.3 / Dart 3.14.3 与 `flutter_rust_bridge` 2.11.1（用于构建客户端）
+- Rust edition 2024，始终跟随最新 stable（`rust-toolchain.toml` 为 `channel = "stable"`，CI 安装最新 stable）
+- Flutter stable（当前容器为 3.50.3 / Dart 3.14.3）与 `flutter_rust_bridge` 2.13.0（用于构建客户端）
 - PostgreSQL 或 MySQL
 - Redis（默认 feature 启用）
 - S3 兼容对象存储（默认）或本地文件存储（`[local].enabled = true`）；本地开发 compose 使用社区兼容分支 `pgsty/silo` 替代已下架的 MinIO 镜像
@@ -69,7 +69,7 @@ cp .env.example .env
 
 ### 初始化数据库
 
-服务端启动时会自动执行 `bin/server/migrations/{postgres,mysql}` 下的版本化迁移（记录在 `_uchat_migrations` 表）：空库自动建表，已有旧库自动升级（含好友申请表、群角色列、已读游标表）。`tools/init_postgresql.py` / `tools/init_mysql.py` 仍保留为手工初始化脚本；详见 [tools/README.md](tools/README.md)。
+服务端启动时会自动执行 `bin/server/migrations/{postgres,mysql}` 下的版本化迁移（记录在 `_uchat_migrations` 表）：空库自动建表，已有旧库自动升级（含好友申请表、群角色列、已读游标、消息幂等/编辑撤回与推送 outbox/token 表）。`tools/init_postgresql.py` / `tools/init_mysql.py` 现在直接复用同一批迁移文件与记录表，不再维护独立 DDL；详见 [tools/README.md](tools/README.md)。
 
 ### 启动服务端
 
@@ -99,7 +99,7 @@ flutter pub get
 flutter run -d linux    # 或目标平台
 ```
 
-- 修改 `flutter/uchat_app/rust/src/api.rs` 等 FRB 契约后，应使用匹配的 `flutter_rust_bridge_codegen` 2.11.1 更新生成绑定；当前容器生成器为 2.13.0，本轮新增绑定已按 2.11.1 格式同步并验证 Flutter analyze/test（后续工具链固定见 `docs/development.md`）。
+- 修改 `flutter/uchat_app/rust/src/api.rs` 等 FRB 契约后，使用 `flutter_rust_bridge_codegen generate`（当前锁定 2.13.0，首次需 cargo-expand）重新生成 Rust/Dart 绑定；生成后执行 `flutter analyze` 与 `flutter test`。工具链与容器说明见 [docs/development.md](docs/development.md)。
 - 客户端默认服务器地址为 `http://127.0.0.1:25597`，与 `config.toml.example` 默认端口一致；可在设置页修改。应用启动时会使用本地保存的会话自动恢复登录（失效会话自动清理）。
 
 ## API 文档

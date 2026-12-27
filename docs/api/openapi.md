@@ -1459,6 +1459,33 @@
     - `message`: string
     - `status`: boolean
 
+### /message/changes
+
+- **方法**: GET
+- **标签**: request/message
+- **摘要**: 获取消息编辑/撤回等变更（用于离线客户端补偿）
+- **描述**:
+- **参数**:
+  - **since** (query, integer, required): 上次同步到的变更时间戳（毫秒）；0 表示从最早变更开始
+  - **after_id** (query, ['integer', 'null'], optional):
+  - **after_group** (query, ['boolean', 'null'], optional):
+  - **limit** (query, integer, optional):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /message/group
 
 - **方法**: GET
@@ -1977,6 +2004,74 @@
 - **描述**:
 - **响应**:
   - **200**: 成功响应
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /push/token
+
+- **方法**: POST
+- **标签**: request/push
+- **摘要**:
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `platform`: ['string', 'null']
+    - `token`: string
+- **响应**:
+  - **200**: 注册成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **400**: token 非法
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /push/token
+
+- **方法**: DELETE
+- **标签**: request/push
+- **摘要**:
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `platform`: ['string', 'null']
+    - `token`: string
+- **响应**:
+  - **200**: 移除成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **400**: token 非法
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
     - **返回类型**: `application/json`
     - **返回结构**:
     - `code`: integer
