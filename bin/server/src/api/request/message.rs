@@ -207,19 +207,14 @@ impl Request {
             }
         }
 
-        let (message_type, ext) = infer_media_type(request_file_name(file_name), bytes);
+        let (message_type, ext, content_type) =
+            infer_media_type(request_file_name(file_name), bytes);
         let object_path = format!(
             "media/{}/{}.{}",
             sender_id,
             uuid::Uuid::new_v4(),
             ext
         );
-        let content_type = match message_type {
-            MessageType::Image => "image/*",
-            MessageType::Audio => "audio/*",
-            MessageType::Video => "video/*",
-            _ => "application/octet-stream",
-        };
         let url = match self.storage.upload(&object_path, bytes, content_type).await {
             Ok(url) => url,
             Err(e) => {
@@ -323,18 +318,18 @@ fn request_file_name(file_name: &str) -> &str {
     file_name
 }
 
-fn infer_media_type(file_name: &str, bytes: &[u8]) -> (MessageType, String) {
+fn infer_media_type(file_name: &str, bytes: &[u8]) -> (MessageType, String, &'static str) {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
-        return (MessageType::Image, "png".to_string());
+        return (MessageType::Image, "png".to_string(), "image/png");
     }
     if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
-        return (MessageType::Image, "jpg".to_string());
+        return (MessageType::Image, "jpg".to_string(), "image/jpeg");
     }
     if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        return (MessageType::Image, "webp".to_string());
+        return (MessageType::Image, "webp".to_string(), "image/webp");
     }
     if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
-        return (MessageType::Image, "gif".to_string());
+        return (MessageType::Image, "gif".to_string(), "image/gif");
     }
     let ext = file_name
         .rsplit('.')
@@ -342,11 +337,23 @@ fn infer_media_type(file_name: &str, bytes: &[u8]) -> (MessageType, String) {
         .filter(|e| !e.is_empty() && e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric()))
         .map(|e| e.to_ascii_lowercase())
         .unwrap_or_else(|| "bin".to_string());
-    let message_type = match ext.as_str() {
-        "mp4" | "mov" | "webm" | "mkv" => MessageType::Video,
-        "mp3" | "wav" | "ogg" | "m4a" | "flac" => MessageType::Audio,
-        "png" | "jpg" | "jpeg" | "webp" | "gif" => MessageType::Image,
-        _ => MessageType::File,
+    let (message_type, mime) = match ext.as_str() {
+        "mp4" => (MessageType::Video, "video/mp4"),
+        "webm" => (MessageType::Video, "video/webm"),
+        "mov" => (MessageType::Video, "video/quicktime"),
+        "mkv" => (MessageType::Video, "video/x-matroska"),
+        "mp3" => (MessageType::Audio, "audio/mpeg"),
+        "wav" => (MessageType::Audio, "audio/wav"),
+        "ogg" => (MessageType::Audio, "audio/ogg"),
+        "m4a" => (MessageType::Audio, "audio/mp4"),
+        "flac" => (MessageType::Audio, "audio/flac"),
+        "png" => (MessageType::Image, "image/png"),
+        "jpg" | "jpeg" => (MessageType::Image, "image/jpeg"),
+        "webp" => (MessageType::Image, "image/webp"),
+        "gif" => (MessageType::Image, "image/gif"),
+        "pdf" => (MessageType::File, "application/pdf"),
+        "txt" => (MessageType::File, "text/plain"),
+        _ => (MessageType::File, "application/octet-stream"),
     };
-    (message_type, ext)
+    (message_type, ext, mime)
 }

@@ -74,7 +74,7 @@ docker run --rm --network host -v "$PWD":/workspace -w /workspace \
 
 - 容器外直接执行 `cargo check` 可能因本机 OpenSSL 版本失败；`cargo fmt` 不依赖 OpenSSL，可在宿主机执行。
 - 目前 `cargo fmt --all -- --check` 对存量代码会报大量差异，尚未纳入通过门禁；格式化应作为独立 `style:` 提交处理。
-- 本轮已在本地 Compose（PostgreSQL/Redis/Silo）上通过真实 `live_e2e` 与健康/就绪/管理鉴权实测；MySQL 目前仅完成离线编译验证。
+- 本轮已在本地 Compose（PostgreSQL/Redis/Silo）及真实 PostgreSQL 18.7 / Redis / RustFS(S3) 环境上通过 `live_e2e`（迁移、好友/群管理、媒体上传与公开读取、已读游标、事件、keyset 同步）与健康/就绪/管理鉴权实测；MySQL 目前仅完成离线编译验证。
 
 ### 1.3 本地基础设施（Docker Compose）
 
