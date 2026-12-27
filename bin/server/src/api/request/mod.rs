@@ -23,6 +23,7 @@ pub struct Request {
     sessions: Arc<dyn SessionManagerTrait<Config = SessionConfig>>,
     storage: Arc<dyn ObjectStorage + Send + Sync>,
     cache: Arc<dyn CacheManagerTrait<Config = CacheConfig>>, // 添加缓存管理器
+    login_limiter: crate::security::LoginRateLimiter,
 }
 
 impl Request {
@@ -37,6 +38,7 @@ impl Request {
             sessions,
             storage,
             cache,
+            login_limiter: crate::security::LoginRateLimiter::default(),
         }
     }
 

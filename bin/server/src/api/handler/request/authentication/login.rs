@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use axum::{
     Extension, Json,
     extract::ConnectInfo,
-    http::{HeaderValue, StatusCode, header},
+    http::{StatusCode, header},
     response::IntoResponse,
 };
 use log::debug;
@@ -13,6 +13,7 @@ use uchat_model::{
 };
 
 use crate::server::AppState;
+use super::cookie::{session_cookie_header, to_header_value};
 
 /// 登陆处理函数
 #[utoipa::path(
@@ -31,7 +32,7 @@ pub async fn handle_login(
     Extension(state): Extension<AppState>,
     Json(payload): Json<LoginRequest>,
 ) -> impl IntoResponse {
-    debug!("处理登录请求: {:?} 来自 IP: {}", payload, addr.ip());
+    debug!("处理登录请求: userid={} 来自 IP: {}", payload.userid, addr.ip());
 
     let mut request = state.request.lock().await;
     let resp = request
@@ -41,12 +42,14 @@ pub async fn handle_login(
     // 后续鉴权都依赖 Cookie `session_id`；登录成功时必须写入 Set-Cookie
     if resp.status {
         if let Some(session_id) = resp.data.as_ref() {
-            let cookie = format!(
-                "session_id={}; Path=/; HttpOnly; SameSite=Lax",
-                session_id
+            let cfg = crate::config::get_config();
+            let cookie = session_cookie_header(
+                session_id,
+                cfg.server.session_expire_secs,
+                cfg.server.cookie_secure,
             );
-            match HeaderValue::from_str(&cookie) {
-                Ok(value) => {
+            match to_header_value(&cookie) {
+                Some(value) => {
                     return (
                         StatusCode::OK,
                         [(header::SET_COOKIE, value)],
@@ -54,8 +57,8 @@ pub async fn handle_login(
                     )
                         .into_response();
                 }
-                Err(e) => {
-                    log::error!("构造 session Cookie 失败: {}", e);
+                None => {
+                    log::error!("构造 session Cookie 失败");
                 }
             }
         }

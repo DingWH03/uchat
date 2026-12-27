@@ -4,8 +4,15 @@ use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use std::io::{Cursor, Read};
 
 use crate::{
-    event::{content::{private::{LoginStatus, ProfileInfo}, EventContent}, ActorKind, Event}, frame::FrameError, model::{GroupId, Timestamp, UserId}, EventId
+    event::{content::{private::{LoginStatus, ProfileInfo}, EventContent}, ActorKind, Event},
+    frame::{FrameError, ensure_consumed, ensure_remaining},
+    model::{GroupId, Timestamp, UserId}, EventId
 };
+
+/// 公共事件内容区最大长度。
+const MAX_EVENT_CONTENT_BYTES: usize = 1024;
+/// 事件内字符串字段最大长度。
+const MAX_EVENT_STRING_BYTES: usize = 128;
 
 #[derive(Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -74,11 +81,16 @@ impl PublicEvent {
         let actor = actor_kind_from_u8(c.read_u8()?)?;
         let clen = c.read_u32::<BigEndian>()? as usize;
 
-        if c.get_ref().len() < c.position() as usize + clen {
-            return Err(FrameError::Truncated);
+        if clen > MAX_EVENT_CONTENT_BYTES {
+            return Err(FrameError::PayloadTooLarge(clen));
         }
+        ensure_remaining(&c, clen)?;
         let start = c.position() as usize;
-        let content = decode_public_event_content(Cursor::new(&payload[start..start + clen]))?;
+        let end = start + clen;
+        if end != payload.len() {
+            return Err(FrameError::TrailingBytes(payload.len() - end));
+        }
+        let content = decode_public_event_content(Cursor::new(&payload[start..end]))?;
 
         Ok(PublicEvent { event_id, timestamp, actor, event_name: content })
     }
@@ -146,6 +158,10 @@ fn write_string(out: &mut Vec<u8>, s: &str) {
 #[inline]
 fn read_string(c: &mut Cursor<&[u8]>) -> Result<String, FrameError> {
     let len = c.read_u32::<BigEndian>()? as usize;
+    if len > MAX_EVENT_STRING_BYTES {
+        return Err(FrameError::PayloadTooLarge(len));
+    }
+    ensure_remaining(c, len)?;
     let mut buf = vec![0u8; len];
     c.read_exact(&mut buf)?;
     Ok(String::from_utf8(buf)?)
@@ -197,7 +213,7 @@ fn encode_public_event_content(out: &mut Vec<u8>, ev: &PublicEventContent) {
 
 fn decode_public_event_content(mut c: Cursor<&[u8]>) -> Result<PublicEventContent, FrameError> {
     let tag = c.read_u8()?;
-    match tag {
+    let content = match tag {
         0 => {
             let status = match c.read_u8()? {
                 0 => PublicLoginStatus::Success,
@@ -205,15 +221,17 @@ fn decode_public_event_content(mut c: Cursor<&[u8]>) -> Result<PublicEventConten
                 x => return Err(FrameError::InvalidKind(x)),
             };
             let ip_prefix = read_string(&mut c)?;
-            Ok(PublicEventContent::LoginIn { status, ip_prefix })
+            PublicEventContent::LoginIn { status, ip_prefix }
         }
-        1 => Ok(PublicEventContent::LoginOut),
+        1 => PublicEventContent::LoginOut,
         2 => {
             let user_id = read_opt_u32(&mut c)?.map(|v| v as UserId);
             let group_id = read_opt_u32(&mut c)?.map(|v| v as GroupId);
-            Ok(PublicEventContent::UpdateProfile { profile_info: ProfileInfo { user_id, group_id } })
+            PublicEventContent::UpdateProfile { profile_info: ProfileInfo { user_id, group_id } }
         }
-        3 => Ok(PublicEventContent::NoContent),
-        x => Err(FrameError::InvalidKind(x)),
-    }
+        3 => PublicEventContent::NoContent,
+        x => return Err(FrameError::InvalidKind(x)),
+    };
+    ensure_consumed(&c)?;
+    Ok(content)
 }

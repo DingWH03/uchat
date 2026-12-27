@@ -1,13 +1,14 @@
 // api/request/user
 use super::Request;
 use crate::db::error::DBError;
-use bcrypt::hash;
+use crate::security::{
+    generate_session_token, hash_password, password_needs_rehash, verify_password,
+};
 use log::{error, info, warn};
 use std::net::IpAddr;
 use uchat_model::{
     event::{ActorKind, Event, EventKind}, request::{PatchUserRequest, RequestResponse, UpdateUserRequest}, UpdateTimestamps, UserDetailedInfo
 };
-use uuid::Uuid;
 
 impl Request {
     /// 处理用户注册请求
@@ -21,11 +22,11 @@ impl Request {
             return RequestResponse::bad_request("用户名密码不得为空");
         }
         // Hash the password
-        let hashed_password = match hash(password, 4) {
+        let hashed_password = match hash_password(password) {
             Ok(hashed) => hashed,
             Err(e) => {
-                error!("加密密码处理失败！错误: {}", e);
-                return RequestResponse::err(format!("服务器错误：{}", e));
+                error!("加密密码处理失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
             }
         };
         let user_id = self.db.new_user(username, &hashed_password).await;
@@ -36,7 +37,7 @@ impl Request {
             }
             Err(e) => {
                 error!("数据库用户注册失败: {:?}", e);
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -56,21 +57,24 @@ impl Request {
         let password_hash = match self.db.get_password_hash(user_id).await {
             Ok(password) => password,
             Err(e) => {
-                // 区分用户不存在和数据库错误
                 match e {
-                    DBError::NotFound => return RequestResponse::not_found(),
-                    _ => return RequestResponse::err(format!("数据库错误：{}", e)),
+                    // 不暴露用户是否存在，统一按认证失败处理
+                    DBError::NotFound => return RequestResponse::unauthorized(),
+                    _ => {
+                        error!("获取密码哈希失败: {:?}", e);
+                        return RequestResponse::err("服务器内部错误");
+                    }
                 }
             }
         };
 
-        match bcrypt::verify(old_password_hashed, &password_hash) {
+        match verify_password(old_password_hashed, &password_hash) {
             Ok(true) => {
-                let new_hashed_password = match hash(new_password, 4) {
+                let new_hashed_password = match hash_password(new_password) {
                     Ok(hashed) => hashed,
                     Err(e) => {
                         error!("新密码加密失败: {}", e);
-                        return RequestResponse::err(format!("服务器错误：{}", e));
+                        return RequestResponse::err("服务器内部错误");
                     }
                 };
                 match self.db.update_password(user_id, &new_hashed_password).await {
@@ -80,7 +84,7 @@ impl Request {
                     }
                     Err(e) => {
                         error!("更新密码数据库操作失败: {:?}", e);
-                        RequestResponse::err(format!("数据库错误：{}", e))
+                        RequestResponse::err("服务器内部错误")
                     }
                 }
             }
@@ -90,7 +94,7 @@ impl Request {
             }
             Err(e) => {
                 error!("密码验证失败: {}", e);
-                RequestResponse::err(format!("服务器错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -99,36 +103,57 @@ impl Request {
     /// 返回 'Ok(None)' 如果用户不存在或密码错误
     /// 可以重复登陆，会分发不同的cookie
     pub async fn login(&mut self, id: u32, password: &str, ip: IpAddr) -> RequestResponse<String> {
+        if self.login_limiter.is_limited(ip) {
+            warn!("登录被限速: userid={} ip={}", id, ip);
+            return RequestResponse::too_many_requests();
+        }
+
         let (password_hash, role) = match self.db.get_user_password_and_role(id).await {
             Ok(tuple) => tuple,
+            Err(DBError::NotFound) => {
+                self.login_limiter.record_failure(ip);
+                warn!("登录失败: userid={} ip={} 原因=凭据无效", id, ip);
+                return RequestResponse::unauthorized();
+            }
             Err(e) => {
-                // 区分用户不存在和数据库错误
-                match e {
-                    DBError::NotFound => return RequestResponse::not_found(),
-                    _ => return RequestResponse::err(format!("数据库错误：{}", e)),
-                }
+                error!("登录查询数据库失败: {:?}", e);
+                return RequestResponse::err("服务器内部错误");
             }
         };
 
-        let valid = match bcrypt::verify(password, &password_hash) {
+        let valid = match verify_password(password, &password_hash) {
             Ok(valid) => valid,
             Err(e) => {
                 error!("密码校验失败: {}", e);
-                return RequestResponse::err("密码校验失败".to_string());
+                return RequestResponse::err("服务器内部错误");
             }
         };
         if !valid {
+            self.login_limiter.record_failure(ip);
+            warn!("登录失败: userid={} ip={} 原因=凭据无效", id, ip);
             return RequestResponse::unauthorized();
         }
+        self.login_limiter.reset(ip);
 
-        let session_cookie = Uuid::now_v7().to_string();
+        // 旧低成本的密码哈希在登录成功后透明升级
+        if password_needs_rehash(&password_hash) {
+            match hash_password(password) {
+                Ok(new_hash) => match self.db.update_password(id, &new_hash).await {
+                    Ok(_) => info!("用户 {} 密码哈希已升级", id),
+                    Err(e) => warn!("用户 {} 密码哈希升级写入失败: {:?}", id, e),
+                },
+                Err(e) => warn!("用户 {} 密码哈希升级失败: {}", id, e),
+            }
+        }
+
+        let session_cookie = generate_session_token();
 
         // 插入会话
         self.sessions
             .insert_session(id, session_cookie.clone(), Some(ip), role)
             .await;
 
-        info!("用户 {} 登录成功", id);
+        info!("用户 {} 登录成功: ip={}", id, ip);
         // 广播用户上线事件
         let ev = Event {
             event_id: 0, // 事件ID需要按序生成，当前未完成
@@ -166,17 +191,23 @@ impl Request {
                 content: Some(uchat_model::event::EventContent::LoginOut),
                 actor_user_id: Some(user_id),
                 actor_group_id: None,
-                event_kind: EventKind::LoginIn,
+                event_kind: EventKind::LoginIn, // TODO(ISSUE-001/事件模型): EventKind 缺少 LoginOut
             };
             match self.event_broadcast(user_id, ev.to_public()).await{
                 Ok(_) => (),
                 Err(e) => error!("广播用户 {} 下线事件失败: {}", user_id, e),
             };
 
-            info!("会话 {} 已注销", session_id);
+            info!(
+                "会话 {} 已注销",
+                crate::utils::session_fingerprint(session_id)
+            );
             RequestResponse::ok("注销成功", ())
         } else {
-            warn!("会话 {} 不存在或已过期", session_id);
+            warn!(
+                "会话 {} 不存在或已过期",
+                crate::utils::session_fingerprint(session_id)
+            );
             RequestResponse::bad_request("会话不存在")
         }
     }

@@ -22,7 +22,7 @@ pub async fn handle_register(
     Extension(state): Extension<AppState>,
     Json(payload): Json<RegisterRequest>,
 ) -> impl IntoResponse {
-    debug!("处理注册请求: {:?}", payload);
+    debug!("处理注册请求: username_len={}", payload.username.len());
     let request = state.request.lock().await;
     request
         .register(&payload.username, &payload.password)

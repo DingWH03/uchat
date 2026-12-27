@@ -3,7 +3,7 @@ use std::sync::Arc;
 use axum::extract::ws::Message;
 use futures::{stream::FuturesUnordered, StreamExt};
 use log::{debug, error, warn};
-use uchat_model::{message::ServerMessage, MessageType};
+use uchat_model::{frame::FrameCodec, message::ServerMessage, MessageType};
 
 use super::Request;
 
@@ -48,33 +48,18 @@ impl Request {
                     message: msg.to_string(),
                     timestamp,
                 };
-                // // 使用二进制序列化（如 serde_json），比 JSON 文本更高效
-                // let bin = match serde_json::to_vec(&server_message) {
-                //     Ok(data) => data,
-                //     Err(e) => {
-                //         error!("序列化消息为二进制失败: {:?}", e);
-                //         return;
-                //     }
-                // };
-                // self
-                //     .send_to_user(
-                //         receiver_id,
-                //         Message::Binary(bin.into()),
-                //     )
-                //     .await;
-                let json = match serde_json::to_string(&server_message) {
-                    Ok(data) => data,
+                let frame = match server_message.to_frame() {
+                    Ok(frame) => frame,
                     Err(e) => {
-                        error!("序列化消息为JSON失败: {:?}", e);
+                        error!("编码私聊消息协议帧失败: {:?}", e);
                         return;
                     }
                 };
-                // 暂时序列化为text消息
-                let msg = Message::Text(axum::extract::ws::Utf8Bytes::from(json));
-                // 发送给接受用户所有的在线会话
-                self.send_to_user(receiver_id, msg.clone()).await;
+                let ws_message = Message::Binary(frame.into());
+                // 发送给接收用户所有的在线会话
+                self.send_to_user(receiver_id, ws_message.clone()).await;
                 // 发送给发送用户所有的在线会话，也便于多会话登陆消息同步
-                self.send_to_user(sender_id, msg).await;
+                self.send_to_user(sender_id, ws_message).await;
             }
             Err(e) => {
                 error!(
@@ -144,30 +129,14 @@ impl Request {
                     message: msg.to_string(),
                     timestamp,
                 };
-                // // 使用二进制序列化（如 serde_json），比 JSON 文本更高效
-                // let bin = match serde_json::to_vec(&server_message) {
-                //     Ok(data) => data,
-                //     Err(e) => {
-                //         error!("序列化消息为二进制失败: {:?}", e);
-                //         return;
-                //     }
-                // };
-                // self.send_to_group(group_id, Message::Binary(bin.into()))
-                //     .await;
-                let json = match serde_json::to_string(&server_message) {
-                    Ok(data) => data,
+                let frame = match server_message.to_frame() {
+                    Ok(frame) => frame,
                     Err(e) => {
-                        error!("序列化消息为JSON失败: {:?}", e);
+                        error!("编码群聊消息协议帧失败: {:?}", e);
                         return;
                     }
                 };
-                // let json =
-                //     serde_json::to_string(&server_message).unwrap_or_else(|_| String::from("{}"));
-                self.send_to_group(
-                    group_id,
-                    Message::Text(axum::extract::ws::Utf8Bytes::from(json)),
-                )
-                .await;
+                self.send_to_group(group_id, Message::Binary(frame.into())).await;
             }
             Err(e) => {
                 error!("用户 {} 发送群消息给 {} 失败: {:?}", sender_id, group_id, e); // 如果数据库操作失败，直接返回

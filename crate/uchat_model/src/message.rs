@@ -2,8 +2,13 @@ use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use std::io::{Cursor, Read};
 use serde::{Deserialize, Serialize};
 use crate::{
-    event::content::public::PublicEvent, frame::{Direction, FrameCodec, FrameError}, MessageId, Timestamp, UserId
+    event::content::public::PublicEvent,
+    frame::{Direction, FrameCodec, FrameError, ensure_consumed, ensure_remaining},
+    MessageId, Timestamp, UserId,
 };
+
+/// 单条聊天消息内容上限（UTF-8 字节数）。
+pub const MAX_MESSAGE_BYTES: usize = 16 * 1024;
 
 #[derive(Deserialize, Debug)]
 #[serde(tag = "type")]
@@ -20,14 +25,14 @@ pub enum ServerMessage {
         sender: UserId,
         receiver: UserId,
         message: String,
-        timestamp: Timestamp, // 使用 i64 存储时间戳，单位为秒
+        timestamp: Timestamp, // 毫秒级 Unix 时间戳
     },
     SendGroupMessage {
         message_id: MessageId, // 消息ID
         sender: UserId,
         group_id: UserId,
         message: String,
-        timestamp: Timestamp, // 使用 i64 存储时间戳，单位为秒
+        timestamp: Timestamp, // 毫秒级 Unix 时间戳
     },
     Event(PublicEvent),
 }
@@ -65,16 +70,26 @@ impl ClientMessage {
             0 => {
                 let receiver = c.read_u32::<BigEndian>()?;
                 let len = c.read_u32::<BigEndian>()? as usize;
+                if len > MAX_MESSAGE_BYTES {
+                    return Err(FrameError::PayloadTooLarge(len));
+                }
+                ensure_remaining(&c, len)?;
                 let mut buf = vec![0u8; len];
                 c.read_exact(&mut buf)?;
+                ensure_consumed(&c)?;
                 let message = String::from_utf8(buf)?;
                 Ok(ClientMessage::SendMessage { receiver, message })
             }
             1 => {
                 let group_id = c.read_u32::<BigEndian>()?;
                 let len = c.read_u32::<BigEndian>()? as usize;
+                if len > MAX_MESSAGE_BYTES {
+                    return Err(FrameError::PayloadTooLarge(len));
+                }
+                ensure_remaining(&c, len)?;
                 let mut buf = vec![0u8; len];
                 c.read_exact(&mut buf)?;
+                ensure_consumed(&c)?;
                 let message = String::from_utf8(buf)?;
                 Ok(ClientMessage::SendGroupMessage { group_id, message })
             }
@@ -145,8 +160,13 @@ impl ServerMessage {
                 let receiver = c.read_u32::<BigEndian>()?;
                 let timestamp = c.read_i64::<BigEndian>()?;
                 let len = c.read_u32::<BigEndian>()? as usize;
+                if len > MAX_MESSAGE_BYTES {
+                    return Err(FrameError::PayloadTooLarge(len));
+                }
+                ensure_remaining(&c, len)?;
                 let mut buf = vec![0u8; len];
                 c.read_exact(&mut buf)?;
+                ensure_consumed(&c)?;
                 let message = String::from_utf8(buf)?;
                 Ok(ServerMessage::SendMessage { message_id, sender, receiver, message, timestamp })
             }
@@ -156,8 +176,13 @@ impl ServerMessage {
                 let group_id = c.read_u32::<BigEndian>()?;
                 let timestamp = c.read_i64::<BigEndian>()?;
                 let len = c.read_u32::<BigEndian>()? as usize;
+                if len > MAX_MESSAGE_BYTES {
+                    return Err(FrameError::PayloadTooLarge(len));
+                }
+                ensure_remaining(&c, len)?;
                 let mut buf = vec![0u8; len];
                 c.read_exact(&mut buf)?;
+                ensure_consumed(&c)?;
                 let message = String::from_utf8(buf)?;
                 Ok(ServerMessage::SendGroupMessage { message_id, sender, group_id, message, timestamp })
             }

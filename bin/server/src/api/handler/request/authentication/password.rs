@@ -23,7 +23,7 @@ pub async fn handle_passwd(
     Extension(state): Extension<AppState>,
     Json(payload): Json<PasswordRequest>,
 ) -> impl IntoResponse {
-    debug!("处理更改密码请求: {:?}", payload);
+    debug!("处理更改密码请求: user_id={}", payload.user_id);
     let request_lock = state.request.lock().await;
     request_lock
         .change_user_password(

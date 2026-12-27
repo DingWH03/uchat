@@ -9,7 +9,10 @@ use super::Manager;
 impl Manager {
     /// 移除一个指定 session
     pub async fn remove_session(&self, session_id: &str) -> ManagerResponse<()> {
-        info!("响应manager移除session: {}", session_id);
+        info!(
+            "响应manager移除session: {}",
+            crate::utils::session_fingerprint(session_id)
+        );
         self.sessions.delete_session(session_id).await;
         ManagerResponse::ok("移除成功", ())
     }

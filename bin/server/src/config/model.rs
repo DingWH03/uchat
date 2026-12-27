@@ -1,4 +1,5 @@
 use serde::Deserialize;
+use std::fmt;
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct AppConfig {
@@ -9,11 +10,20 @@ pub struct AppConfig {
     pub local: LocalStorageConfig,
 }
 
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Deserialize, Clone)]
 pub struct DatabaseConfig {
     pub url: String,
     #[serde(rename = "type")]
     pub db_type: String,
+}
+
+impl fmt::Debug for DatabaseConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DatabaseConfig")
+            .field("url", &"<redacted>")
+            .field("db_type", &self.db_type)
+            .finish()
+    }
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -23,17 +33,33 @@ pub struct RedisConfig {
     pub cache: RedisInstance,
 }
 
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Deserialize, Clone)]
 pub struct RedisInstance {
     pub url: String,
+}
+
+impl fmt::Debug for RedisInstance {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RedisInstance")
+            .field("url", &"<redacted>")
+            .finish()
+    }
+}
+
+fn default_session_expire_secs() -> i64 {
+    7200
 }
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct ServerConfig {
     pub address: String,
+    #[serde(default)]
+    pub cookie_secure: bool,
+    #[serde(default = "default_session_expire_secs")]
+    pub session_expire_secs: i64,
 }
 
-#[derive(Debug, Deserialize, Clone)]
+#[derive(Deserialize, Clone)]
 pub struct MinioConfig {
     pub endpoint: String,
     pub access_key: String,
@@ -42,7 +68,62 @@ pub struct MinioConfig {
     pub base_url: String,
 }
 
+impl fmt::Debug for MinioConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MinioConfig")
+            .field("endpoint", &"<redacted>")
+            .field("access_key", &"<redacted>")
+            .field("secret_key", &"<redacted>")
+            .field("bucket", &self.bucket)
+            .field("base_url", &"<redacted>")
+            .finish()
+    }
+}
+
 #[derive(Debug, Deserialize, Clone)]
 pub struct LocalStorageConfig {
     pub storage_dir: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppConfig;
+
+    fn example_config() -> AppConfig {
+        config::Config::builder()
+            .add_source(config::File::from_str(
+                include_str!("../../../../config.toml.example"),
+                config::FileFormat::Toml,
+            ))
+            .build()
+            .expect("config.toml.example should build")
+            .try_deserialize::<AppConfig>()
+            .expect("config.toml.example should deserialize")
+    }
+
+    #[test]
+    fn example_config_parses_and_matches_expected_shape() {
+        let cfg = example_config();
+        assert_eq!(cfg.server.address, "0.0.0.0:25597");
+        assert!(!cfg.server.cookie_secure);
+        assert_eq!(cfg.server.session_expire_secs, 7200);
+        assert_eq!(cfg.database.db_type, "postgres");
+        assert!(cfg.database.url.contains("username:password"));
+        assert_eq!(cfg.redis.sessions.url, "redis://:your_password@host:6379/0");
+        assert_eq!(cfg.redis.events.url, "redis://:your_password@host:6379/1");
+        assert_eq!(cfg.redis.cache.url, "redis://:your_password@host:6379/2");
+        assert_eq!(cfg.minio.bucket, "uchat");
+    }
+
+    #[test]
+    fn debug_output_redacts_secrets() {
+        let cfg = example_config();
+        let rendered = format!("{:?}", cfg);
+        assert!(rendered.contains("<redacted>"));
+        assert!(!rendered.contains("your_password"));
+        assert!(!rendered.contains("your_minio_access_key"));
+        assert!(!rendered.contains("your_minio_secret_key"));
+        assert!(!rendered.contains("postgresql://"));
+        assert!(!rendered.contains("http://minio-host"));
+    }
 }

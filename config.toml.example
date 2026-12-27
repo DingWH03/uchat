@@ -6,6 +6,10 @@ type = "postgres" # postgres | mysql
 [server]
 # 服务监听地址与端口（Flutter 默认服务器地址需与此保持一致）
 address = "0.0.0.0:25597"
+# HTTPS 部署时设为 true，使 session Cookie 带 Secure 属性
+cookie_secure = false
+# 会话与 Cookie 默认有效期（秒）
+session_expire_secs = 7200
 
 [redis.sessions]
 # 会话存储 Redis（启用 session-redis feature 时使用）

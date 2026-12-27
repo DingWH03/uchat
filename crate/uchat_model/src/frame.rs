@@ -4,6 +4,8 @@ use std::io::{Cursor, Read};
 
 pub const MAGIC: &[u8; 2] = b"IM";
 pub const VERSION: u8 = 1;
+/// 单个 WebSocket 二进制帧负载上限（防止恶意长度字段导致无界分配）。
+pub const MAX_FRAME_PAYLOAD: usize = 1024 * 1024;
 
 /// 方向：服务端只发送 S2C，只接收 C2S
 #[repr(u8)]
@@ -26,6 +28,8 @@ pub enum FrameError {
     Utf8(std::string::FromUtf8Error),
     Io(std::io::Error),
     InvalidKind(u8),
+    PayloadTooLarge(usize),
+    TrailingBytes(usize),
 }
 impl From<std::io::Error> for FrameError { fn from(e: std::io::Error) -> Self { Self::Io(e) } }
 impl From<std::string::FromUtf8Error> for FrameError { fn from(e: std::string::FromUtf8Error) -> Self { Self::Utf8(e) } }
@@ -40,7 +44,33 @@ impl std::fmt::Display for FrameError {
             FrameError::Utf8(e) => write!(f, "utf8 error: {}", e),
             FrameError::Io(e) => write!(f, "io error: {}", e),
             FrameError::InvalidKind(k) => write!(f, "invalid kind: {}", k),
+            FrameError::PayloadTooLarge(n) => write!(f, "payload too large: {} bytes", n),
+            FrameError::TrailingBytes(n) => write!(f, "unexpected trailing bytes: {}", n),
         }
+    }
+}
+
+impl std::error::Error for FrameError {}
+
+/// 在读取长度前缀前确认剩余字节足够，避免截断帧触发多余分配。
+pub(crate) fn ensure_remaining(c: &Cursor<&[u8]>, len: usize) -> Result<(), FrameError> {
+    let pos = c.position() as usize;
+    let total = c.get_ref().len();
+    if pos > total || total - pos < len {
+        Err(FrameError::Truncated)
+    } else {
+        Ok(())
+    }
+}
+
+/// 要求解码器消费完整个输入负载，拒绝尾随垃圾数据。
+pub(crate) fn ensure_consumed(c: &Cursor<&[u8]>) -> Result<(), FrameError> {
+    let pos = c.position() as usize;
+    let total = c.get_ref().len();
+    if pos != total {
+        Err(FrameError::TrailingBytes(total.saturating_sub(pos)))
+    } else {
+        Ok(())
     }
 }
 
@@ -55,7 +85,8 @@ pub struct Header {
 }
 
 fn write_header(out: &mut Vec<u8>, dir: Direction, kind_u8: u8, flags: u16, payload_len: usize) -> Result<(), FrameError> {
-    if payload_len > u32::MAX as usize { return Err(FrameError::Truncated); }
+    if payload_len > MAX_FRAME_PAYLOAD { return Err(FrameError::PayloadTooLarge(payload_len)); }
+    if payload_len > u32::MAX as usize { return Err(FrameError::PayloadTooLarge(payload_len)); }
     out.extend_from_slice(MAGIC);
     out.push(VERSION);
     out.push(dir as u8);
@@ -89,6 +120,9 @@ pub struct RawFrame<'a> {
 
 /// 仅打包（服务端发送或客户端发送均可复用）
 pub fn encode_raw(dir: Direction, kind_u8: u8, payload: &[u8], flags: u16) -> Result<Vec<u8>, FrameError> {
+    if payload.len() > MAX_FRAME_PAYLOAD {
+        return Err(FrameError::PayloadTooLarge(payload.len()));
+    }
     let mut out = Vec::with_capacity(2 + 1 + 1 + 1 + 2 + 4 + payload.len());
     write_header(&mut out, dir, kind_u8, flags, payload.len())?;
     out.extend_from_slice(payload);
@@ -99,9 +133,16 @@ pub fn encode_raw(dir: Direction, kind_u8: u8, payload: &[u8], flags: u16) -> Re
 pub fn decode_raw(bytes: &[u8]) -> Result<RawFrame<'_>, FrameError> {
     let mut c = Cursor::new(bytes);
     let header = read_header(&mut c)?;
+    if header.payload_len > MAX_FRAME_PAYLOAD {
+        return Err(FrameError::PayloadTooLarge(header.payload_len));
+    }
     let pos = c.position() as usize;
-    if bytes.len() < pos + header.payload_len { return Err(FrameError::Truncated); }
-    let payload = &bytes[pos..pos + header.payload_len];
+    let end = pos.checked_add(header.payload_len).ok_or(FrameError::Truncated)?;
+    if bytes.len() < end { return Err(FrameError::Truncated); }
+    if bytes.len() > end {
+        return Err(FrameError::TrailingBytes(bytes.len() - end));
+    }
+    let payload = &bytes[pos..end];
     Ok(RawFrame { header, payload })
 }
 

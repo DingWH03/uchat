@@ -1,0 +1,259 @@
+use uchat_model::event::content::public::{
+    PublicEvent, PublicEventContent, PublicLoginStatus,
+};
+use uchat_model::event::content::private::ProfileInfo;
+use uchat_model::event::ActorKind;
+use uchat_model::frame::{decode_raw, encode_raw, Direction, FrameCodec, FrameError, MAX_FRAME_PAYLOAD};
+use uchat_model::message::{ClientMessage, ServerMessage, MAX_MESSAGE_BYTES};
+
+#[test]
+fn frame_roundtrip_and_boundaries() {
+    let payload = b"hello";
+    let encoded = encode_raw(Direction::C2S, 3, payload, 0).unwrap();
+    let raw = decode_raw(&encoded).unwrap();
+    assert_eq!(raw.header.dir, Direction::C2S);
+    assert_eq!(raw.header.kind_u8, 3);
+    assert_eq!(raw.payload, payload);
+
+    // 尾随字节与截断都必须被拒绝。
+    let mut trailing = encoded.clone();
+    trailing.push(0xff);
+    assert!(matches!(decode_raw(&trailing), Err(FrameError::TrailingBytes(1))));
+    assert!(matches!(decode_raw(&encoded[..encoded.len() - 1]), Err(FrameError::Truncated)));
+
+    // 超过帧负载上限的编码/解码应被拒绝，且不应根据声明长度分配内存。
+    let oversized = vec![0u8; MAX_FRAME_PAYLOAD + 1];
+    assert!(matches!(
+        encode_raw(Direction::C2S, 0, &oversized, 0),
+        Err(FrameError::PayloadTooLarge(_))
+    ));
+    let mut raw_header = Vec::new();
+    raw_header.extend_from_slice(b"IM");
+    raw_header.push(1); // version
+    raw_header.push(0); // direction
+    raw_header.push(0); // kind
+    raw_header.extend_from_slice(&0u16.to_be_bytes());
+    raw_header.extend_from_slice(&((MAX_FRAME_PAYLOAD + 1) as u32).to_be_bytes());
+    assert!(matches!(
+        decode_raw(&raw_header),
+        Err(FrameError::PayloadTooLarge(_))
+    ));
+
+    // 错误方向与魔数。
+    let mut bad_magic = encoded.clone();
+    bad_magic[0] = b'X';
+    assert!(matches!(decode_raw(&bad_magic), Err(FrameError::InvalidMagic(_))));
+    let server_frame = encode_raw(Direction::S2C, 0, b"", 0).unwrap();
+    assert!(matches!(
+        ClientMessage::from_frame(&server_frame),
+        Err(FrameError::InvalidDirection(_))
+    ));
+}
+
+#[test]
+fn client_message_roundtrip_and_limits() {
+    let private = ClientMessage::SendMessage {
+        receiver: 42,
+        message: "hello 世界".to_string(),
+    };
+    let frame = private.to_frame().unwrap();
+    match ClientMessage::from_frame(&frame).unwrap() {
+        ClientMessage::SendMessage { receiver, message } => {
+            assert_eq!(receiver, 42);
+            assert_eq!(message, "hello 世界");
+        }
+        other => panic!("unexpected message: {other:?}"),
+    }
+
+    let group = ClientMessage::SendGroupMessage {
+        group_id: 9,
+        message: "group".to_string(),
+    };
+    let frame = group.to_frame().unwrap();
+    match ClientMessage::from_frame(&frame).unwrap() {
+        ClientMessage::SendGroupMessage { group_id, message } => {
+            assert_eq!(group_id, 9);
+            assert_eq!(message, "group");
+        }
+        other => panic!("unexpected message: {other:?}"),
+    }
+
+    // 声明长度超过上限时在分配前拒绝。
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&1u32.to_be_bytes()); // receiver
+    payload.extend_from_slice(&((MAX_MESSAGE_BYTES + 1) as u32).to_be_bytes());
+    let oversized_claim = encode_raw(Direction::C2S, 0, &payload, 0).unwrap();
+    assert!(matches!(
+        ClientMessage::from_frame(&oversized_claim),
+        Err(FrameError::PayloadTooLarge(_))
+    ));
+
+    // 多余字节应被拒绝。
+    let mut with_trailing = frame.clone();
+    with_trailing.push(0);
+    assert!(matches!(
+        ClientMessage::from_frame(&with_trailing),
+        Err(FrameError::TrailingBytes(_))
+    ));
+}
+
+#[test]
+fn server_message_roundtrip_and_limits() {
+    let private = ServerMessage::SendMessage {
+        message_id: 123,
+        sender: 1,
+        receiver: 2,
+        message: "hi".to_string(),
+        timestamp: 1_700_000_000_000,
+    };
+    let frame = private.to_frame().unwrap();
+    match ServerMessage::from_frame(&frame).unwrap() {
+        ServerMessage::SendMessage {
+            message_id,
+            sender,
+            receiver,
+            message,
+            timestamp,
+        } => {
+            assert_eq!(message_id, 123);
+            assert_eq!(sender, 1);
+            assert_eq!(receiver, 2);
+            assert_eq!(message, "hi");
+            assert_eq!(timestamp, 1_700_000_000_000);
+        }
+        other => panic!("unexpected message: {other:?}"),
+    }
+
+    let group = ServerMessage::SendGroupMessage {
+        message_id: 5,
+        sender: 2,
+        group_id: 3,
+        message: "group".to_string(),
+        timestamp: 10,
+    };
+    let frame = group.to_frame().unwrap();
+    match ServerMessage::from_frame(&frame).unwrap() {
+        ServerMessage::SendGroupMessage { message_id, group_id, .. } => {
+            assert_eq!(message_id, 5);
+            assert_eq!(group_id, 3);
+        }
+        other => panic!("unexpected message: {other:?}"),
+    }
+
+    let event = PublicEvent {
+        event_id: 7,
+        timestamp: 99,
+        actor: ActorKind::User,
+        event_name: PublicEventContent::LoginOut,
+    };
+    let frame = ServerMessage::Event(event).to_frame().unwrap();
+    match ServerMessage::from_frame(&frame).unwrap() {
+        ServerMessage::Event(PublicEvent { event_id, timestamp, actor, event_name }) => {
+            assert_eq!(event_id, 7);
+            assert_eq!(timestamp, 99);
+            assert_eq!(actor, ActorKind::User);
+            assert_eq!(event_name, PublicEventContent::LoginOut);
+        }
+        other => panic!("unexpected message: {other:?}"),
+    }
+
+    // 声明超大消息长度时拒绝，不分配对应大缓冲区。
+    let mut payload = Vec::new();
+    payload.extend_from_slice(&1u64.to_be_bytes()); // message_id
+    payload.extend_from_slice(&1u32.to_be_bytes()); // sender
+    payload.extend_from_slice(&2u32.to_be_bytes()); // receiver
+    payload.extend_from_slice(&0i64.to_be_bytes()); // timestamp
+    payload.extend_from_slice(&((MAX_MESSAGE_BYTES + 1) as u32).to_be_bytes());
+    let oversized = encode_raw(Direction::S2C, 0, &payload, 0).unwrap();
+    assert!(matches!(
+        ServerMessage::from_frame(&oversized),
+        Err(FrameError::PayloadTooLarge(_))
+    ));
+}
+
+#[test]
+fn public_event_roundtrip_and_bounds() {
+    let events = [
+        PublicEvent {
+            event_id: 1,
+            timestamp: 10,
+            actor: ActorKind::User,
+            event_name: PublicEventContent::LoginIn {
+                status: PublicLoginStatus::Success,
+                ip_prefix: "203.0.113.0/24".to_string(),
+            },
+        },
+        PublicEvent {
+            event_id: 2,
+            timestamp: 11,
+            actor: ActorKind::User,
+            event_name: PublicEventContent::LoginOut,
+        },
+        PublicEvent {
+            event_id: 3,
+            timestamp: 12,
+            actor: ActorKind::User,
+            event_name: PublicEventContent::UpdateProfile {
+                profile_info: ProfileInfo {
+                    user_id: Some(3),
+                    group_id: None,
+                },
+            },
+        },
+        PublicEvent {
+            event_id: 4,
+            timestamp: 13,
+            actor: ActorKind::Group,
+            event_name: PublicEventContent::NoContent,
+        },
+    ];
+    for ev in events {
+        let bytes = ev.to_bytes();
+        let decoded = PublicEvent::from_bytes(&bytes).unwrap();
+        assert_eq!(decoded.event_id, ev.event_id);
+        assert_eq!(decoded.timestamp, ev.timestamp);
+        assert_eq!(decoded.actor, ev.actor);
+        assert_eq!(decoded.event_name, ev.event_name);
+    }
+
+    let base = PublicEvent {
+        event_id: 1,
+        timestamp: 10,
+        actor: ActorKind::User,
+        event_name: PublicEventContent::LoginIn {
+            status: PublicLoginStatus::Success,
+            ip_prefix: "203.0.113.0/24".to_string(),
+        },
+    }
+    .to_bytes();
+
+    // 尾随字节。
+    let mut trailing = base.clone();
+    trailing.push(0);
+    assert!(matches!(
+        PublicEvent::from_bytes(&trailing),
+        Err(FrameError::TrailingBytes(1))
+    ));
+
+    // 声明超长字符串长度：content 偏移 21，tag(1)+status(1) 后是 string_len。
+    let mut huge_string = base.clone();
+    huge_string[23..27].copy_from_slice(&10_000u32.to_be_bytes());
+    assert!(matches!(
+        PublicEvent::from_bytes(&huge_string),
+        Err(FrameError::PayloadTooLarge(_))
+    ));
+
+    // 声明超长 content_len：event_id(8)+timestamp(8)+actor(1) 后为 clen。
+    let mut huge_content = base.clone();
+    huge_content[17..21].copy_from_slice(&10_000u32.to_be_bytes());
+    assert!(matches!(
+        PublicEvent::from_bytes(&huge_content),
+        Err(FrameError::PayloadTooLarge(_))
+    ));
+
+    // 截断。
+    assert!(matches!(
+        PublicEvent::from_bytes(&base[..base.len() - 1]),
+        Err(FrameError::Truncated)
+    ));
+}

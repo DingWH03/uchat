@@ -1,6 +1,6 @@
 use axum::extract::ws::Message;
-use log::{debug};
-use uchat_model::{event::content::public::PublicEvent, message::ServerMessage};
+use log::debug;
+use uchat_model::{event::content::public::PublicEvent, frame::FrameCodec, message::ServerMessage};
 use crate::api::error::RequestError;
 
 use super::Request;
@@ -42,18 +42,14 @@ impl Request {
         }
     }
 
-    /// 向该用户好友广播事件
+    /// 向该用户好友广播事件（统一使用二进制协议帧）
     pub async fn event_broadcast(&self, user_id: u32, event: PublicEvent) -> Result<(), RequestError> {
-        let message = ServerMessage::Event(event);
-        let json = serde_json::to_string(&message).map_err(RequestError::from)?;
+        let frame = ServerMessage::Event(event).to_frame()?;
+        let message = Message::Binary(frame.into());
         let friends = self.get_friends_ids(user_id).await?;
         for friend in friends {
-                    self.send_to_user(
-                        friend,
-                        Message::Text(axum::extract::ws::Utf8Bytes::from(&json)),
-                    )
-                    .await;
-                }
+            self.send_to_user(friend, message.clone()).await;
+        }
         Ok(())
     }
 }

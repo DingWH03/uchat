@@ -11,7 +11,7 @@ use url::Url;
 use std::net::ToSocketAddrs;
 
 use uchat_model::frame::FrameCodec;
-use uchat_model::message::ClientMessage;
+use uchat_model::message::{ClientMessage, MAX_MESSAGE_BYTES};
 
 use crate::event::ClientEvent;
 use crate::state::AppState;
@@ -92,7 +92,13 @@ impl WsClient {
         loop {
             tokio::select! {
                 Some(msg) = rx.recv() => {
-                    let bytes = msg.to_frame().unwrap_or_default();
+                    let bytes = match msg.to_frame() {
+                        Ok(bytes) => bytes,
+                        Err(e) => {
+                            log::error!("ws encode error: {}", e);
+                            continue;
+                        }
+                    };
                     let mut w = write.lock().await;
                     if let Err(e) = w.send(Message::Binary(bytes.into())).await {
                         log::error!("ws send error: {}", e);
@@ -126,7 +132,10 @@ impl WsClient {
                     handler::handle_binary_message(&data, &ctx).await;
                 }
                 Ok(Message::Text(text)) => {
-                    log::debug!("ws text: {}", text);
+                    log::warn!(
+                        "ws 收到不支持的文本消息 ({} 字节)，仅支持二进制协议帧",
+                        text.len()
+                    );
                 }
                 Ok(Message::Close(_)) => {
                     log::info!("ws closed by server");
@@ -142,6 +151,9 @@ impl WsClient {
     }
 
     pub async fn send_private_message(&self, receiver: u32, message: &str) -> anyhow::Result<()> {
+        if message.len() > MAX_MESSAGE_BYTES {
+            anyhow::bail!("message too long: {} > {}", message.len(), MAX_MESSAGE_BYTES);
+        }
         let msg = ClientMessage::SendMessage {
             receiver,
             message: message.to_string(),
@@ -151,6 +163,9 @@ impl WsClient {
     }
 
     pub async fn send_group_message(&self, group_id: u32, message: &str) -> anyhow::Result<()> {
+        if message.len() > MAX_MESSAGE_BYTES {
+            anyhow::bail!("message too long: {} > {}", message.len(), MAX_MESSAGE_BYTES);
+        }
         let msg = ClientMessage::SendGroupMessage {
             group_id,
             message: message.to_string(),

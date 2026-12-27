@@ -92,7 +92,7 @@ impl Server {
         let session_config = {
             SessionConfig {
                 redis: Arc::new(redis_client_session),
-                session_expire_secs: 7200, // 默认会话过期时间为2小时
+                session_expire_secs: config.server.session_expire_secs.max(60),
             }
         };
         // 选择缓存存储配置

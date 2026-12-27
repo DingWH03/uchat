@@ -2,6 +2,7 @@ use thiserror::Error;
 // use bcrypt::BcryptError;
 
 use crate::db::error::DBError;
+use uchat_model::frame::FrameError;
 
 #[derive(Debug, Error)]
 pub enum RequestError {
@@ -21,6 +22,9 @@ pub enum RequestError {
     // SessionNotFound,
     #[error("Json序列化失败")]
     JsonError(#[from] serde_json::Error),
+
+    #[error("协议帧编码失败: {0}")]
+    Frame(#[from] FrameError),
 }
 
 #[derive(Debug, Error)]

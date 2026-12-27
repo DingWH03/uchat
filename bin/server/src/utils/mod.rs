@@ -1,5 +1,14 @@
 pub mod build_info;
 use bytes::Bytes;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
+/// 返回不可逆的会话指纹用于日志关联，避免将原始 session 令牌写入日志。
+pub fn session_fingerprint(session_id: &str) -> String {
+    let mut hasher = DefaultHasher::new();
+    session_id.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
 
 
 /// 检查魔数，返回识别出的 MIME 类型

@@ -55,6 +55,15 @@ impl<T> RequestResponse<T> {
             data: None,
         }
     }
+
+    pub fn too_many_requests() -> Self {
+        Self {
+            status: false,
+            code: 429,
+            message: "请求过于频繁，请稍后重试".to_string(),
+            data: None,
+        }
+    }
 }
 
 impl<T: serde::Serialize> IntoResponse for RequestResponse<T> {

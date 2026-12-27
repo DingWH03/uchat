@@ -1,6 +1,7 @@
-use axum::{Extension, response::IntoResponse};
+use axum::{Extension, http::header, response::IntoResponse};
 use log::debug;
 
+use super::cookie::{clear_session_cookie_header, to_header_value};
 use crate::server::AppState;
 use axum_extra::extract::TypedHeader;
 use headers::Cookie;
@@ -38,5 +39,14 @@ pub async fn handle_logout(
         }
     };
 
-    request_lock.logout(&session_id).await.into_response()
+    let resp = request_lock.logout(&session_id).await;
+    let success = resp.status;
+    let mut response = resp.into_response();
+    if success {
+        let secure = crate::config::get_config().server.cookie_secure;
+        if let Some(value) = to_header_value(&clear_session_cookie_header(secure)) {
+            response.headers_mut().insert(header::SET_COOKIE, value);
+        }
+    }
+    response
 }

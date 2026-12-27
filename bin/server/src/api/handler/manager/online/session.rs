@@ -25,11 +25,11 @@ pub async fn handle_delete_session(
     TypedHeader(cookies): TypedHeader<Cookie>,
     Query(payload): Query<DeleteSessionRequest>,
 ) -> impl IntoResponse {
-    debug!("manager请求：删除在线session{}", payload.session_id);
+    debug!("manager请求：删除在线session指纹 {}", crate::utils::session_fingerprint(&payload.session_id));
 
     // 从 Cookie 中提取 session_id
     let session_id = if let Some(session_id_cookie) = cookies.get("session_id") {
-        debug!("从 Cookie 中找到 session_id: {}", session_id_cookie);
+        debug!("从 Cookie 中找到 session_id 指纹: {}", crate::utils::session_fingerprint(session_id_cookie));
         session_id_cookie.to_string()
     } else {
         warn!("未找到 session_id Cookie，拒绝操作");
@@ -47,7 +47,7 @@ pub async fn handle_delete_session(
             }
         }
         None => {
-            warn!("无效或过期的 session_id: {}", session_id);
+            warn!("无效或过期的 session_id 指纹: {}", crate::utils::session_fingerprint(&session_id));
             return ManagerResponse::<()>::unauthorized().into_response();
         }
     };
