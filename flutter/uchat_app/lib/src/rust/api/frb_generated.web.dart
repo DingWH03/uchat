@@ -24,10 +24,60 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
   @protected
+  RustStreamSink<ClientEventDto> dco_decode_StreamSink_client_event_dto_Sse(
+    dynamic raw,
+  );
+
+  @protected
   String dco_decode_String(dynamic raw);
 
   @protected
   bool dco_decode_bool(dynamic raw);
+
+  @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  ChatMessageDto dco_decode_chat_message_dto(dynamic raw);
+
+  @protected
+  ClientEventDto dco_decode_client_event_dto(dynamic raw);
+
+  @protected
+  ClientStateDto dco_decode_client_state_dto(dynamic raw);
+
+  @protected
+  ContactListDto dco_decode_contact_list_dto(dynamic raw);
+
+  @protected
+  ConversationDto dco_decode_conversation_dto(dynamic raw);
+
+  @protected
+  FriendDto dco_decode_friend_dto(dynamic raw);
+
+  @protected
+  GroupDto dco_decode_group_dto(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw);
+
+  @protected
+  List<ChatMessageDto> dco_decode_list_chat_message_dto(dynamic raw);
+
+  @protected
+  List<ConversationDto> dco_decode_list_conversation_dto(dynamic raw);
+
+  @protected
+  List<FriendDto> dco_decode_list_friend_dto(dynamic raw);
+
+  @protected
+  List<GroupDto> dco_decode_list_group_dto(dynamic raw);
 
   @protected
   List<int> dco_decode_list_prim_u_32_loose(dynamic raw);
@@ -39,7 +89,22 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
+  PlatformInt64? dco_decode_opt_box_autoadd_i_64(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
   int dco_decode_u_32(dynamic raw);
+
+  @protected
+  BigInt dco_decode_u_64(dynamic raw);
 
   @protected
   int dco_decode_u_8(dynamic raw);
@@ -48,13 +113,70 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void dco_decode_unit(dynamic raw);
 
   @protected
+  UserInfoDto dco_decode_user_info_dto(dynamic raw);
+
+  @protected
   AnyhowException sse_decode_AnyhowException(SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<ClientEventDto> sse_decode_StreamSink_client_event_dto_Sse(
+    SseDeserializer deserializer,
+  );
 
   @protected
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
   bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  ChatMessageDto sse_decode_chat_message_dto(SseDeserializer deserializer);
+
+  @protected
+  ClientEventDto sse_decode_client_event_dto(SseDeserializer deserializer);
+
+  @protected
+  ClientStateDto sse_decode_client_state_dto(SseDeserializer deserializer);
+
+  @protected
+  ContactListDto sse_decode_contact_list_dto(SseDeserializer deserializer);
+
+  @protected
+  ConversationDto sse_decode_conversation_dto(SseDeserializer deserializer);
+
+  @protected
+  FriendDto sse_decode_friend_dto(SseDeserializer deserializer);
+
+  @protected
+  GroupDto sse_decode_group_dto(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
+
+  @protected
+  List<ChatMessageDto> sse_decode_list_chat_message_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<ConversationDto> sse_decode_list_conversation_dto(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  List<FriendDto> sse_decode_list_friend_dto(SseDeserializer deserializer);
+
+  @protected
+  List<GroupDto> sse_decode_list_group_dto(SseDeserializer deserializer);
 
   @protected
   List<int> sse_decode_list_prim_u_32_loose(SseDeserializer deserializer);
@@ -66,13 +188,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64? sse_decode_opt_box_autoadd_i_64(SseDeserializer deserializer);
+
+  @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_u_32(SseDeserializer deserializer);
+
+  @protected
+  BigInt sse_decode_u_64(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_8(SseDeserializer deserializer);
 
   @protected
   void sse_decode_unit(SseDeserializer deserializer);
+
+  @protected
+  UserInfoDto sse_decode_user_info_dto(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -84,10 +224,88 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_StreamSink_client_event_dto_Sse(
+    RustStreamSink<ClientEventDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_i_64(
+    PlatformInt64 self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_chat_message_dto(
+    ChatMessageDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_client_event_dto(
+    ClientEventDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_client_state_dto(
+    ClientStateDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_contact_list_dto(
+    ContactListDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_conversation_dto(
+    ConversationDto self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_friend_dto(FriendDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_group_dto(GroupDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_chat_message_dto(
+    List<ChatMessageDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_conversation_dto(
+    List<ConversationDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_friend_dto(
+    List<FriendDto> self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_list_group_dto(List<GroupDto> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_32_loose(
@@ -108,13 +326,34 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_i_64(
+    PlatformInt64? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_u_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_64(BigInt self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_8(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_unit(void self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_user_info_dto(UserInfoDto self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);

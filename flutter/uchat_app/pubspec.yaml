@@ -34,6 +34,10 @@ dependencies:
   flutter_rust_bridge: 2.11.1
   rust_lib_uchat_app:
     path: rust_builder
+  flutter_riverpod: ^2.6.1
+  shared_preferences: ^2.5.3
+  path_provider: ^2.1.5
+  intl: ^0.20.2
 
 dev_dependencies:
   flutter_test:

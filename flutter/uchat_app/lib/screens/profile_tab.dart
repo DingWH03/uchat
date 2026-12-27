@@ -1,0 +1,177 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../providers/app_providers.dart';
+import '../widgets/app_toast.dart';
+import '../widgets/avatar_widget.dart';
+import 'login_screen.dart';
+
+class ProfileTab extends ConsumerStatefulWidget {
+  const ProfileTab({super.key});
+
+  @override
+  ConsumerState<ProfileTab> createState() => _ProfileTabState();
+}
+
+class _ProfileTabState extends ConsumerState<ProfileTab> {
+  String? _avatarPath;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAvatar();
+  }
+
+  Future<void> _loadAvatar() async {
+    final state = await ref.read(chatRepositoryProvider).getStateSnapshot();
+    if (state.userId != null) {
+      final path = await ref
+          .read(chatRepositoryProvider)
+          .getLocalAvatarPath(state.userId!);
+      if (mounted) setState(() => _avatarPath = path);
+    }
+  }
+
+  Future<void> _editUsername(String current) async {
+    final controller = TextEditingController(text: current);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('修改用户名'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(border: OutlineInputBorder()),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (result != null && result.isNotEmpty) {
+      await ref.read(chatRepositoryProvider).updateProfile(result);
+      ref.invalidate(clientStateProvider);
+    }
+  }
+
+  Future<void> _changePassword(int userId) async {
+    final oldController = TextEditingController();
+    final newController = TextEditingController();
+    await showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('修改密码'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: oldController,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: '旧密码'),
+            ),
+            TextField(
+              controller: newController,
+              obscureText: true,
+              decoration: const InputDecoration(labelText: '新密码'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await ref.read(chatRepositoryProvider).changePassword(
+                      userId: userId,
+                      oldPassword: oldController.text,
+                      newPassword: newController.text,
+                    );
+                if (context.mounted) Navigator.pop(context);
+              } catch (e) {
+                if (context.mounted) {
+                  AppToast.error(context, '修改失败', detail: e.toString());
+                }
+              }
+            },
+            child: const Text('确定'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _logout() async {
+    await ref.read(chatRepositoryProvider).logout();
+    if (mounted) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        (_) => false,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stateAsync = ref.watch(clientStateProvider);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('我的')),
+      body: stateAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (e, _) => Center(child: Text('$e')),
+        data: (state) {
+          final username = state.username ?? '用户';
+          return ListView(
+            padding: const EdgeInsets.all(24),
+            children: [
+              Center(
+                child: AvatarWidget(
+                  localPath: _avatarPath,
+                  label: username,
+                  radius: 48,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Center(
+                child: Text(
+                  username,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+              ),
+              if (state.userId != null)
+                Center(
+                  child: Text(
+                    'ID: ${state.userId}',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ),
+              const SizedBox(height: 32),
+              ListTile(
+                leading: const Icon(Icons.edit),
+                title: const Text('修改用户名'),
+                onTap: () => _editUsername(username),
+              ),
+              if (state.userId != null)
+                ListTile(
+                  leading: const Icon(Icons.lock),
+                  title: const Text('修改密码'),
+                  onTap: () => _changePassword(state.userId!),
+                ),
+              ListTile(
+                leading: Icon(Icons.logout, color: Theme.of(context).colorScheme.error),
+                title: Text(
+                  '退出登录',
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+                onTap: _logout,
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}

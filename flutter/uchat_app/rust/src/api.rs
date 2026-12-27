@@ -1,15 +1,19 @@
 use std::sync::Arc;
+
 use tokio::sync::Mutex;
-use once_cell::sync::OnceCell;
-use uchat_client::UchatClient;
-use serde::{Deserialize, Serialize};
+use once_cell::sync::Lazy;
+use uchat_client::{event::ClientEvent, UchatClient};
+use uchat_model::{ContactList, SessionMessage, UserDetailedInfo};
 
-static CLIENT: OnceCell<Arc<Mutex<UchatClient>>> = OnceCell::new();
+static CLIENT: Lazy<Mutex<Option<Arc<Mutex<UchatClient>>>>> =
+    Lazy::new(|| Mutex::new(None));
 
-fn get_client() -> anyhow::Result<Arc<Mutex<UchatClient>>> {
-    CLIENT.get()
+async fn get_client() -> anyhow::Result<Arc<Mutex<UchatClient>>> {
+    let guard = CLIENT.lock().await;
+    guard
+        .as_ref()
         .ok_or_else(|| anyhow::anyhow!("client not initialized"))
-        .map(|c| c.clone())
+        .cloned()
 }
 
 #[flutter_rust_bridge::frb(init)]
@@ -17,124 +21,345 @@ pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
 }
 
-pub fn init_client(server_url: String, data_dir: String) -> anyhow::Result<()> {
-    let client = UchatClient::new(&server_url, &data_dir)?;
-    CLIENT.set(Arc::new(Mutex::new(client)))
-        .map_err(|_| anyhow::anyhow!("client already initialized"))?;
+pub async fn init_client(server_url: String, data_dir: String) -> anyhow::Result<()> {
+    let client = Arc::new(Mutex::new(UchatClient::new(&server_url, &data_dir)?));
+    *CLIENT.lock().await = Some(client);
     Ok(())
 }
 
+pub async fn reset_client(server_url: String, data_dir: String) -> anyhow::Result<()> {
+    init_client(server_url, data_dir).await
+}
+
 pub async fn login(userid: u32, password: String) -> anyhow::Result<String> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    client.login(userid, &password).await
+    let client = get_client().await?;
+    client.lock().await.login(userid, &password).await
 }
 
 pub async fn register(username: String, password: String) -> anyhow::Result<u32> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    client.api.register(&username, &password).await
+    let client = get_client().await?;
+    client.lock().await.api.register(&username, &password).await
 }
 
 pub async fn logout() -> anyhow::Result<()> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    client.logout().await
+    let client = get_client().await?;
+    client.lock().await.logout().await
 }
 
 pub async fn connect_ws() -> anyhow::Result<()> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    client.connect_ws().await
+    let client = get_client().await?;
+    client.lock().await.connect_ws().await
+}
+
+pub async fn sync_all() -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.lock().await.sync_all().await
 }
 
 pub async fn send_message(receiver: u32, message: String) -> anyhow::Result<()> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    client.send_message(receiver, &message).await
+    let client = get_client().await?;
+    client.lock().await.send_message(receiver, &message).await
 }
 
 pub async fn send_group_message(group_id: u32, message: String) -> anyhow::Result<()> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    client.send_group_message(group_id, &message).await
+    let client = get_client().await?;
+    client
+        .lock()
+        .await
+        .send_group_message(group_id, &message)
+        .await
 }
 
-pub async fn get_friends() -> anyhow::Result<String> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    let friends = client.api.list_friends().await?;
-    Ok(serde_json::to_string(&friends)?)
-}
-
-pub async fn get_groups() -> anyhow::Result<String> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    let groups = client.api.list_groups().await?;
-    Ok(serde_json::to_string(&groups)?)
-}
-
-pub async fn get_contacts() -> anyhow::Result<String> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    let contacts = client.api.get_contact_list().await?;
-    Ok(serde_json::to_string(&contacts)?)
+pub async fn get_contacts_local() -> anyhow::Result<ContactListDto> {
+    let client = get_client().await?;
+    let contacts = client.lock().await.get_contacts_local()?;
+    Ok(ContactListDto::from(contacts))
 }
 
 pub async fn refresh_contacts() -> anyhow::Result<()> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    client.refresh_contacts().await
+    let client = get_client().await?;
+    client.lock().await.refresh_contacts().await
 }
 
 pub async fn add_friend(user_id: u32) -> anyhow::Result<()> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    client.api.add_friend(user_id).await
+    let client = get_client().await?;
+    client.lock().await.api.add_friend(user_id).await?;
+    client.lock().await.refresh_contacts().await
 }
 
 pub async fn create_group(name: String, members: Vec<u32>) -> anyhow::Result<u32> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    client.api.create_group(&name, members).await
+    let client = get_client().await?;
+    let group_id = client
+        .lock()
+        .await
+        .api
+        .create_group(&name, members)
+        .await?;
+    client.lock().await.refresh_contacts().await?;
+    Ok(group_id)
 }
 
-pub async fn get_private_messages(friend_id: u32, offset: u32) -> anyhow::Result<String> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    let msgs = client.api.get_private_messages(friend_id, offset).await?;
-    Ok(serde_json::to_string(&msgs)?)
+pub async fn get_conversations() -> anyhow::Result<Vec<ConversationDto>> {
+    let client = get_client().await?;
+    let convs = client.lock().await.get_conversations()?;
+    Ok(convs.into_iter().map(ConversationDto::from).collect())
 }
 
-pub async fn get_group_messages(group_id: u32, offset: u32) -> anyhow::Result<String> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    let msgs = client.api.get_group_messages(group_id, offset).await?;
-    Ok(serde_json::to_string(&msgs)?)
+pub async fn open_conversation(peer_id: u32, is_group: bool) -> anyhow::Result<Vec<ChatMessageDto>> {
+    let client = get_client().await?;
+    let messages = client
+        .lock()
+        .await
+        .open_conversation(peer_id, is_group)
+        .await?;
+    Ok(messages.into_iter().map(ChatMessageDto::from).collect())
 }
 
-pub async fn get_me() -> anyhow::Result<String> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    let info = client.api.get_me().await?;
-    Ok(serde_json::to_string(&info)?)
+pub async fn query_local_messages(
+    peer_id: u32,
+    is_group: bool,
+    before_ts: Option<i64>,
+    limit: u32,
+) -> anyhow::Result<Vec<ChatMessageDto>> {
+    let client = get_client().await?;
+    let messages = client
+        .lock()
+        .await
+        .query_local_messages(peer_id, is_group, before_ts, limit)?;
+    Ok(messages.into_iter().map(ChatMessageDto::from).collect())
+}
+
+pub async fn get_state_snapshot() -> anyhow::Result<ClientStateDto> {
+    let client = get_client().await?;
+    let snapshot = client.lock().await.get_state_snapshot().await;
+    Ok(ClientStateDto {
+        logged_in: snapshot.logged_in,
+        user_id: snapshot.user_id,
+        username: snapshot.user_info.as_ref().map(|u| u.username.clone()),
+        avatar_url: snapshot
+            .user_info
+            .as_ref()
+            .and_then(|u| u.avatar_url.clone()),
+    })
+}
+
+pub async fn get_me() -> anyhow::Result<UserInfoDto> {
+    let client = get_client().await?;
+    let info = client.lock().await.api.get_me().await?;
+    Ok(UserInfoDto::from(info))
 }
 
 pub async fn update_profile(username: String) -> anyhow::Result<()> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    client.api.update_me(&username).await
+    let client = get_client().await?;
+    client.lock().await.api.update_me(&username).await
 }
 
-pub async fn change_password(user_id: u32, old_password: String, new_password: String) -> anyhow::Result<()> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    client.api.change_password(user_id, &old_password, &new_password).await
+pub async fn change_password(
+    user_id: u32,
+    old_password: String,
+    new_password: String,
+) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client
+        .lock()
+        .await
+        .api
+        .change_password(user_id, &old_password, &new_password)
+        .await
 }
 
-pub async fn get_local_messages(peer_id: u32, is_group: bool, limit: u32, offset: u32) -> anyhow::Result<String> {
-    let client = get_client()?;
-    let client = client.lock().await;
-    let msgs = client.storage.load_messages(peer_id, is_group, limit, offset)?;
-    Ok(serde_json::to_string(&msgs)?)
+pub async fn get_local_avatar_path(user_id: u32) -> anyhow::Result<Option<String>> {
+    let client = get_client().await?;
+    client.lock().await.get_local_avatar_path(user_id)
+}
+
+#[derive(Clone, Debug)]
+pub struct ClientStateDto {
+    pub logged_in: bool,
+    pub user_id: Option<u32>,
+    pub username: Option<String>,
+    pub avatar_url: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct UserInfoDto {
+    pub user_id: u32,
+    pub username: String,
+    pub avatar_url: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct FriendDto {
+    pub user_id: u32,
+    pub username: String,
+    pub avatar_url: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct GroupDto {
+    pub group_id: u32,
+    pub title: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct ContactListDto {
+    pub friends: Vec<FriendDto>,
+    pub groups: Vec<GroupDto>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ConversationDto {
+    pub peer_id: u32,
+    pub is_group: bool,
+    pub title: String,
+    pub last_message: String,
+    pub last_ts: i64,
+    pub unread_count: u32,
+    pub avatar_path: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ChatMessageDto {
+    pub message_id: u64,
+    pub sender_id: u32,
+    pub message: String,
+    pub timestamp: i64,
+    pub message_type: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct ClientEventDto {
+    pub kind: String,
+    pub peer_id: Option<u32>,
+    pub is_group: Option<bool>,
+    pub message_json: Option<String>,
+}
+
+pub async fn register_event_listener(
+    sink: crate::frb_generated::StreamSink<ClientEventDto>,
+) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    let rx = client.lock().await.subscribe_events();
+    drop(client);
+
+    tokio::spawn(async move {
+        let mut rx = rx;
+        loop {
+            match rx.recv().await {
+                Ok(event) => {
+                    let dto = event_to_dto(event);
+                    if sink.add(dto).is_err() {
+                        break;
+                    }
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+    });
+
+    Ok(())
+}
+
+impl From<ContactList> for ContactListDto {
+    fn from(value: ContactList) -> Self {
+        Self {
+            friends: value
+                .friends
+                .into_iter()
+                .map(|f| FriendDto {
+                    user_id: f.user_id,
+                    username: f.username,
+                    avatar_url: f.avatar_url,
+                })
+                .collect(),
+            groups: value
+                .groups
+                .into_iter()
+                .map(|g| GroupDto {
+                    group_id: g.group_id,
+                    title: g.title,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<uchat_client::Conversation> for ConversationDto {
+    fn from(value: uchat_client::Conversation) -> Self {
+        Self {
+            peer_id: value.peer_id,
+            is_group: value.is_group,
+            title: value.title,
+            last_message: value.last_message,
+            last_ts: value.last_ts,
+            unread_count: value.unread_count,
+            avatar_path: value.avatar_path,
+        }
+    }
+}
+
+impl From<SessionMessage> for ChatMessageDto {
+    fn from(value: SessionMessage) -> Self {
+        Self {
+            message_id: value.message_id,
+            sender_id: value.sender_id,
+            message: value.message,
+            timestamp: value.timestamp,
+            message_type: value.message_type.to_string(),
+        }
+    }
+}
+
+impl From<UserDetailedInfo> for UserInfoDto {
+    fn from(value: UserDetailedInfo) -> Self {
+        Self {
+            user_id: value.user_id,
+            username: value.username,
+            avatar_url: value.avatar_url,
+        }
+    }
+}
+
+fn event_to_dto(event: ClientEvent) -> ClientEventDto {
+    match event {
+        ClientEvent::NewMessage {
+            peer_id,
+            is_group,
+            message,
+        } => ClientEventDto {
+            kind: "new_message".to_string(),
+            peer_id: Some(peer_id),
+            is_group: Some(is_group),
+            message_json: serde_json::to_string(&message).ok(),
+        },
+        ClientEvent::ContactsUpdated => ClientEventDto {
+            kind: "contacts_updated".to_string(),
+            peer_id: None,
+            is_group: None,
+            message_json: None,
+        },
+        ClientEvent::OnlineStatusChanged { user_id, online } => ClientEventDto {
+            kind: if online {
+                "online".to_string()
+            } else {
+                "offline".to_string()
+            },
+            peer_id: Some(user_id),
+            is_group: Some(false),
+            message_json: None,
+        },
+        ClientEvent::SyncCompleted => ClientEventDto {
+            kind: "sync_completed".to_string(),
+            peer_id: None,
+            is_group: None,
+            message_json: None,
+        },
+        ClientEvent::ConversationRead { peer_id, is_group } => ClientEventDto {
+            kind: "conversation_read".to_string(),
+            peer_id: Some(peer_id),
+            is_group: Some(is_group),
+            message_json: None,
+        },
+    }
 }

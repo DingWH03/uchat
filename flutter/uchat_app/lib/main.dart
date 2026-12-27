@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
-import 'src/rust/api/api.dart' as rust_api;
-import 'src/rust/api/frb_generated.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'screens/login_screen.dart';
+import 'src/rust/api/frb_generated.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
-  runApp(const UchatApp());
+  runApp(const ProviderScope(child: UchatApp()));
 }
 
 class UchatApp extends StatelessWidget {

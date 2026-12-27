@@ -1,0 +1,97 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../providers/app_providers.dart';
+import '../services/settings_service.dart';
+import '../widgets/app_toast.dart';
+
+class ServerSettingsSheet extends ConsumerStatefulWidget {
+  const ServerSettingsSheet({super.key});
+
+  @override
+  ConsumerState<ServerSettingsSheet> createState() => _ServerSettingsSheetState();
+}
+
+class _ServerSettingsSheetState extends ConsumerState<ServerSettingsSheet> {
+  late final TextEditingController _controller;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: SettingsService.defaultServerUrl);
+    _load();
+  }
+
+  Future<void> _load() async {
+    final url = await ref.read(settingsServiceProvider).getServerUrl();
+    _controller.text = url;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _save() async {
+    setState(() => _saving = true);
+    try {
+      final url = _controller.text.trim();
+      await ref.read(settingsServiceProvider).setServerUrl(url);
+      await ref.read(chatRepositoryProvider).resetClient(url);
+      ref.invalidate(serverUrlProvider);
+      if (mounted) Navigator.pop(context, url);
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, '保存失败', detail: e.toString());
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 24,
+        right: 24,
+        top: 24,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '服务器设置',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _controller,
+            decoration: const InputDecoration(
+              labelText: '服务器地址',
+              hintText: 'http://127.0.0.1:8080',
+              border: OutlineInputBorder(),
+              prefixIcon: Icon(Icons.dns),
+            ),
+          ),
+          const SizedBox(height: 16),
+          FilledButton(
+            onPressed: _saving ? null : _save,
+            child: _saving
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('保存'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+}

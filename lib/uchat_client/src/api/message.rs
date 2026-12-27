@@ -40,19 +40,30 @@ impl ApiClient {
         self.handle_response(resp).await
     }
 
-    pub async fn get_private_messages_after(&self, friend_id: u32, timestamp: i64) -> anyhow::Result<Vec<SessionMessage>> {
-        let resp = self.client
+    pub async fn get_private_messages_after(
+        &self,
+        friend_id: u32,
+        timestamp: i64,
+        limit: u32,
+    ) -> anyhow::Result<Vec<SessionMessage>> {
+        let resp = self
+            .client
             .get(self.url(&format!("/message/user/{}/after", friend_id)))
-            .query(&AfterTimestampQuery { timestamp })
+            .query(&AfterTimestampQuery { timestamp, limit })
             .send()
             .await?;
         self.handle_response(resp).await
     }
 
-    pub async fn get_all_private_messages_after(&self, timestamp: i64) -> anyhow::Result<Vec<IdMessagePair>> {
-        let resp = self.client
+    pub async fn get_all_private_messages_after(
+        &self,
+        timestamp: i64,
+        limit: u32,
+    ) -> anyhow::Result<Vec<IdMessagePair>> {
+        let resp = self
+            .client
             .get(self.url("/message/user/after"))
-            .query(&AfterTimestampQuery { timestamp })
+            .query(&AfterTimestampQuery { timestamp, limit })
             .send()
             .await?;
         self.handle_response(resp).await
@@ -91,19 +102,30 @@ impl ApiClient {
         self.handle_response(resp).await
     }
 
-    pub async fn get_group_messages_after(&self, group_id: u32, timestamp: i64) -> anyhow::Result<Vec<SessionMessage>> {
-        let resp = self.client
+    pub async fn get_group_messages_after(
+        &self,
+        group_id: u32,
+        timestamp: i64,
+        limit: u32,
+    ) -> anyhow::Result<Vec<SessionMessage>> {
+        let resp = self
+            .client
             .get(self.url(&format!("/message/group/{}/after", group_id)))
-            .query(&AfterTimestampQuery { timestamp })
+            .query(&AfterTimestampQuery { timestamp, limit })
             .send()
             .await?;
         self.handle_response(resp).await
     }
 
-    pub async fn get_all_group_messages_after(&self, timestamp: i64) -> anyhow::Result<Vec<IdMessagePair>> {
-        let resp = self.client
+    pub async fn get_all_group_messages_after(
+        &self,
+        timestamp: i64,
+        limit: u32,
+    ) -> anyhow::Result<Vec<IdMessagePair>> {
+        let resp = self
+            .client
             .get(self.url("/message/group/after"))
-            .query(&AfterTimestampQuery { timestamp })
+            .query(&AfterTimestampQuery { timestamp, limit })
             .send()
             .await?;
         self.handle_response(resp).await

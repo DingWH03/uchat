@@ -7,21 +7,23 @@ impl ApiClient {
             userid,
             password: password.to_string(),
         };
-        let resp = self.client
+        let resp = self
+            .client
             .post(self.url("/auth/login"))
             .json(&body)
             .send()
             .await?;
         let session_id: String = self.handle_response(resp).await?;
+        // 即使响应已带 Set-Cookie，也显式写入，避免仅 body 返回 session 时后续请求无 Cookie
+        self.set_session_cookie(&session_id)?;
         Ok(session_id)
     }
 
     pub async fn logout(&self) -> anyhow::Result<()> {
-        let resp = self.client
-            .post(self.url("/auth/logout"))
-            .send()
-            .await?;
-        self.handle_empty_response(resp).await
+        let resp = self.client.post(self.url("/auth/logout")).send().await?;
+        let result = self.handle_empty_response(resp).await;
+        self.clear_session_cookie();
+        result
     }
 
     pub async fn register(&self, username: &str, password: &str) -> anyhow::Result<u32> {

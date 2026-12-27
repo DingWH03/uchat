@@ -6,13 +6,22 @@
 import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `get_client`
+// These functions are ignored because they are not marked as `pub`: `event_to_dto`, `get_client`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
 
 Future<void> initClient({required String serverUrl, required String dataDir}) =>
     RustLib.instance.api.crateApiInitClient(
       serverUrl: serverUrl,
       dataDir: dataDir,
     );
+
+Future<void> resetClient({
+  required String serverUrl,
+  required String dataDir,
+}) => RustLib.instance.api.crateApiResetClient(
+  serverUrl: serverUrl,
+  dataDir: dataDir,
+);
 
 Future<String> login({required int userid, required String password}) =>
     RustLib.instance.api.crateApiLogin(userid: userid, password: password);
@@ -26,6 +35,8 @@ Future<int> register({required String username, required String password}) =>
 Future<void> logout() => RustLib.instance.api.crateApiLogout();
 
 Future<void> connectWs() => RustLib.instance.api.crateApiConnectWs();
+
+Future<void> syncAll() => RustLib.instance.api.crateApiSyncAll();
 
 Future<void> sendMessage({required int receiver, required String message}) =>
     RustLib.instance.api.crateApiSendMessage(
@@ -41,11 +52,8 @@ Future<void> sendGroupMessage({
   message: message,
 );
 
-Future<String> getFriends() => RustLib.instance.api.crateApiGetFriends();
-
-Future<String> getGroups() => RustLib.instance.api.crateApiGetGroups();
-
-Future<String> getContacts() => RustLib.instance.api.crateApiGetContacts();
+Future<ContactListDto> getContactsLocal() =>
+    RustLib.instance.api.crateApiGetContactsLocal();
 
 Future<void> refreshContacts() =>
     RustLib.instance.api.crateApiRefreshContacts();
@@ -56,21 +64,33 @@ Future<void> addFriend({required int userId}) =>
 Future<int> createGroup({required String name, required List<int> members}) =>
     RustLib.instance.api.crateApiCreateGroup(name: name, members: members);
 
-Future<String> getPrivateMessages({
-  required int friendId,
-  required int offset,
-}) => RustLib.instance.api.crateApiGetPrivateMessages(
-  friendId: friendId,
-  offset: offset,
+Future<List<ConversationDto>> getConversations() =>
+    RustLib.instance.api.crateApiGetConversations();
+
+Future<List<ChatMessageDto>> openConversation({
+  required int peerId,
+  required bool isGroup,
+}) => RustLib.instance.api.crateApiOpenConversation(
+  peerId: peerId,
+  isGroup: isGroup,
 );
 
-Future<String> getGroupMessages({required int groupId, required int offset}) =>
-    RustLib.instance.api.crateApiGetGroupMessages(
-      groupId: groupId,
-      offset: offset,
-    );
+Future<List<ChatMessageDto>> queryLocalMessages({
+  required int peerId,
+  required bool isGroup,
+  PlatformInt64? beforeTs,
+  required int limit,
+}) => RustLib.instance.api.crateApiQueryLocalMessages(
+  peerId: peerId,
+  isGroup: isGroup,
+  beforeTs: beforeTs,
+  limit: limit,
+);
 
-Future<String> getMe() => RustLib.instance.api.crateApiGetMe();
+Future<ClientStateDto> getStateSnapshot() =>
+    RustLib.instance.api.crateApiGetStateSnapshot();
+
+Future<UserInfoDto> getMe() => RustLib.instance.api.crateApiGetMe();
 
 Future<void> updateProfile({required String username}) =>
     RustLib.instance.api.crateApiUpdateProfile(username: username);
@@ -85,14 +105,229 @@ Future<void> changePassword({
   newPassword: newPassword,
 );
 
-Future<String> getLocalMessages({
-  required int peerId,
-  required bool isGroup,
-  required int limit,
-  required int offset,
-}) => RustLib.instance.api.crateApiGetLocalMessages(
-  peerId: peerId,
-  isGroup: isGroup,
-  limit: limit,
-  offset: offset,
-);
+Future<String?> getLocalAvatarPath({required int userId}) =>
+    RustLib.instance.api.crateApiGetLocalAvatarPath(userId: userId);
+
+Stream<ClientEventDto> registerEventListener() =>
+    RustLib.instance.api.crateApiRegisterEventListener();
+
+class ChatMessageDto {
+  final BigInt messageId;
+  final int senderId;
+  final String message;
+  final PlatformInt64 timestamp;
+  final String messageType;
+
+  const ChatMessageDto({
+    required this.messageId,
+    required this.senderId,
+    required this.message,
+    required this.timestamp,
+    required this.messageType,
+  });
+
+  @override
+  int get hashCode =>
+      messageId.hashCode ^
+      senderId.hashCode ^
+      message.hashCode ^
+      timestamp.hashCode ^
+      messageType.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ChatMessageDto &&
+          runtimeType == other.runtimeType &&
+          messageId == other.messageId &&
+          senderId == other.senderId &&
+          message == other.message &&
+          timestamp == other.timestamp &&
+          messageType == other.messageType;
+}
+
+class ClientEventDto {
+  final String kind;
+  final int? peerId;
+  final bool? isGroup;
+  final String? messageJson;
+
+  const ClientEventDto({
+    required this.kind,
+    this.peerId,
+    this.isGroup,
+    this.messageJson,
+  });
+
+  @override
+  int get hashCode =>
+      kind.hashCode ^ peerId.hashCode ^ isGroup.hashCode ^ messageJson.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClientEventDto &&
+          runtimeType == other.runtimeType &&
+          kind == other.kind &&
+          peerId == other.peerId &&
+          isGroup == other.isGroup &&
+          messageJson == other.messageJson;
+}
+
+class ClientStateDto {
+  final bool loggedIn;
+  final int? userId;
+  final String? username;
+  final String? avatarUrl;
+
+  const ClientStateDto({
+    required this.loggedIn,
+    this.userId,
+    this.username,
+    this.avatarUrl,
+  });
+
+  @override
+  int get hashCode =>
+      loggedIn.hashCode ^
+      userId.hashCode ^
+      username.hashCode ^
+      avatarUrl.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClientStateDto &&
+          runtimeType == other.runtimeType &&
+          loggedIn == other.loggedIn &&
+          userId == other.userId &&
+          username == other.username &&
+          avatarUrl == other.avatarUrl;
+}
+
+class ContactListDto {
+  final List<FriendDto> friends;
+  final List<GroupDto> groups;
+
+  const ContactListDto({required this.friends, required this.groups});
+
+  @override
+  int get hashCode => friends.hashCode ^ groups.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ContactListDto &&
+          runtimeType == other.runtimeType &&
+          friends == other.friends &&
+          groups == other.groups;
+}
+
+class ConversationDto {
+  final int peerId;
+  final bool isGroup;
+  final String title;
+  final String lastMessage;
+  final PlatformInt64 lastTs;
+  final int unreadCount;
+  final String? avatarPath;
+
+  const ConversationDto({
+    required this.peerId,
+    required this.isGroup,
+    required this.title,
+    required this.lastMessage,
+    required this.lastTs,
+    required this.unreadCount,
+    this.avatarPath,
+  });
+
+  @override
+  int get hashCode =>
+      peerId.hashCode ^
+      isGroup.hashCode ^
+      title.hashCode ^
+      lastMessage.hashCode ^
+      lastTs.hashCode ^
+      unreadCount.hashCode ^
+      avatarPath.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ConversationDto &&
+          runtimeType == other.runtimeType &&
+          peerId == other.peerId &&
+          isGroup == other.isGroup &&
+          title == other.title &&
+          lastMessage == other.lastMessage &&
+          lastTs == other.lastTs &&
+          unreadCount == other.unreadCount &&
+          avatarPath == other.avatarPath;
+}
+
+class FriendDto {
+  final int userId;
+  final String username;
+  final String avatarUrl;
+
+  const FriendDto({
+    required this.userId,
+    required this.username,
+    required this.avatarUrl,
+  });
+
+  @override
+  int get hashCode => userId.hashCode ^ username.hashCode ^ avatarUrl.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FriendDto &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          username == other.username &&
+          avatarUrl == other.avatarUrl;
+}
+
+class GroupDto {
+  final int groupId;
+  final String title;
+
+  const GroupDto({required this.groupId, required this.title});
+
+  @override
+  int get hashCode => groupId.hashCode ^ title.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GroupDto &&
+          runtimeType == other.runtimeType &&
+          groupId == other.groupId &&
+          title == other.title;
+}
+
+class UserInfoDto {
+  final int userId;
+  final String username;
+  final String? avatarUrl;
+
+  const UserInfoDto({
+    required this.userId,
+    required this.username,
+    this.avatarUrl,
+  });
+
+  @override
+  int get hashCode => userId.hashCode ^ username.hashCode ^ avatarUrl.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UserInfoDto &&
+          runtimeType == other.runtimeType &&
+          userId == other.userId &&
+          username == other.username &&
+          avatarUrl == other.avatarUrl;
+}

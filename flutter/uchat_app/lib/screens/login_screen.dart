@@ -1,21 +1,24 @@
 import 'package:flutter/material.dart';
-import '../src/rust/api/api.dart' as rust_api;
-import 'contacts_screen.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class LoginScreen extends StatefulWidget {
+import '../providers/app_providers.dart';
+import '../widgets/app_toast.dart';
+import 'main_shell.dart';
+import 'server_settings_sheet.dart';
+
+class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
-  final _serverController = TextEditingController(text: 'http://127.0.0.1:8080');
+class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _useridController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _loading = false;
-  String? _error;
   bool _initialized = false;
+  bool _isLoginMode = true;
 
   @override
   void initState() {
@@ -25,156 +28,208 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _initClient() async {
     try {
-      await rust_api.initClient(
-        serverUrl: _serverController.text,
-        dataDir: '/tmp/uchat_client_data',
-      );
-      setState(() => _initialized = true);
+      final url = await ref.read(settingsServiceProvider).getServerUrl();
+      await ref.read(chatRepositoryProvider).initClient(url);
+      if (mounted) setState(() => _initialized = true);
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) {
+        AppToast.error(
+          context,
+          '初始化客户端失败',
+          detail: e.toString(),
+        );
+      }
     }
   }
 
+  Future<void> _openSettings() async {
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => const ServerSettingsSheet(),
+    );
+    await _initClient();
+  }
+
+  String _summarizeError(Object e) {
+    final text = e.toString();
+    final firstLine = text.split('\n').first;
+    if (firstLine.length <= 80) return firstLine;
+    return '${firstLine.substring(0, 80)}…';
+  }
+
   Future<void> _login() async {
-    if (!_initialized) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    if (!_initialized) {
+      AppToast.info(context, '客户端尚未就绪，请稍候或检查服务器设置');
+      return;
+    }
+    setState(() => _loading = true);
 
     try {
       final userid = int.parse(_useridController.text);
-      final password = _passwordController.text;
-
-      await rust_api.login(userid: userid, password: password);
-      await rust_api.connectWs();
+      await ref
+          .read(chatRepositoryProvider)
+          .login(userid, _passwordController.text);
+      await ref.read(chatRepositoryProvider).connectWs();
 
       if (mounted) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const ContactsScreen()),
+          MaterialPageRoute(builder: (_) => const MainShell()),
         );
       }
+    } on FormatException {
+      if (mounted) {
+        AppToast.error(context, '请输入有效的用户 ID');
+      }
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) {
+        AppToast.error(
+          context,
+          _summarizeError(e),
+          detail: e.toString(),
+        );
+      }
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _register() async {
-    if (!_initialized) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    if (!_initialized) {
+      AppToast.info(context, '客户端尚未就绪，请稍候或检查服务器设置');
+      return;
+    }
+    setState(() => _loading = true);
 
     try {
-      final username = _useridController.text;
-      final password = _passwordController.text;
-
-      final userId = await rust_api.register(username: username, password: password);
+      final userId = await ref.read(chatRepositoryProvider).register(
+            _useridController.text,
+            _passwordController.text,
+          );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('注册成功，用户ID: $userId')),
+        AppToast.success(
+          context,
+          '注册成功，用户 ID: $userId',
+          detail: '请使用该用户 ID 登录。',
         );
+        setState(() {
+          _isLoginMode = true;
+          _useridController.text = '$userId';
+        });
       }
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) {
+        AppToast.error(
+          context,
+          _summarizeError(e),
+          detail: e.toString(),
+        );
+      }
     } finally {
-      setState(() => _loading = false);
+      if (mounted) setState(() => _loading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Uchat 登录')),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 400),
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.chat_bubble_outline,
-                  size: 80,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                const SizedBox(height: 32),
-                TextField(
-                  controller: _serverController,
-                  decoration: const InputDecoration(
-                    labelText: '服务器地址',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.dns),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _useridController,
-                  decoration: const InputDecoration(
-                    labelText: '用户ID / 用户名',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.person),
-                  ),
-                  keyboardType: TextInputType.number,
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _passwordController,
-                  decoration: const InputDecoration(
-                    labelText: '密码',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.lock),
-                  ),
-                  obscureText: true,
-                  onSubmitted: (_) => _login(),
-                ),
-                if (_error != null) ...[
-                  const SizedBox(height: 16),
-                  Text(
-                    _error!,
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: _loading ? null : _login,
-                        child: _loading
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : const Text('登录'),
+      body: Stack(
+        children: [
+          SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.chat_bubble_outline,
+                        size: 88,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: _loading ? null : _register,
-                        child: const Text('注册'),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Uchat',
+                        style: Theme.of(context).textTheme.headlineMedium,
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 32),
+                      TextField(
+                        controller: _useridController,
+                        decoration: InputDecoration(
+                          labelText: _isLoginMode ? '用户 ID' : '用户名',
+                          border: const OutlineInputBorder(),
+                          prefixIcon: const Icon(Icons.person),
+                        ),
+                        keyboardType: _isLoginMode
+                            ? TextInputType.number
+                            : TextInputType.text,
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: _passwordController,
+                        decoration: const InputDecoration(
+                          labelText: '密码',
+                          border: OutlineInputBorder(),
+                          prefixIcon: Icon(Icons.lock),
+                        ),
+                        obscureText: true,
+                        onSubmitted: (_) =>
+                            _isLoginMode ? _login() : _register(),
+                      ),
+                      const SizedBox(height: 24),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: _loading || !_initialized
+                              ? null
+                              : (_isLoginMode ? _login : _register),
+                          child: _loading
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : Text(_isLoginMode ? '登录' : '注册'),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextButton(
+                        onPressed: _loading
+                            ? null
+                            : () =>
+                                setState(() => _isLoginMode = !_isLoginMode),
+                        child: Text(
+                          _isLoginMode ? '没有账号？注册' : '已有账号？登录',
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ],
+              ),
             ),
           ),
-        ),
+          Positioned(
+            right: 16,
+            bottom: 16,
+            child: SafeArea(
+              child: FloatingActionButton(
+                onPressed: _openSettings,
+                tooltip: '服务器设置',
+                child: const Icon(Icons.settings),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
   @override
   void dispose() {
-    _serverController.dispose();
     _useridController.dispose();
     _passwordController.dispose();
     super.dispose();

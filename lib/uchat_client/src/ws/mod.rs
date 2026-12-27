@@ -1,18 +1,22 @@
 mod handler;
 
 use std::sync::Arc;
-use tokio::sync::{Mutex, mpsc};
+
 use futures_util::{SinkExt, StreamExt};
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::client_async;
 use tokio::net::TcpStream;
+use tokio::sync::{broadcast, mpsc, Mutex};
+use tokio_tungstenite::client_async;
+use tokio_tungstenite::tungstenite::Message;
 use url::Url;
 use std::net::ToSocketAddrs;
 
-use uchat_model::message::ClientMessage;
 use uchat_model::frame::FrameCodec;
+use uchat_model::message::ClientMessage;
+
+use crate::event::ClientEvent;
 use crate::state::AppState;
 use crate::storage::Storage;
+use handler::WsContext;
 
 pub struct WsClient {
     tx: mpsc::Sender<ClientMessage>,
@@ -20,9 +24,17 @@ pub struct WsClient {
 }
 
 impl WsClient {
-    pub async fn connect(ws_url: &str, session_id: &str) -> anyhow::Result<Self> {
+    pub async fn connect(
+        ws_url: &str,
+        session_id: &str,
+        state: Arc<Mutex<AppState>>,
+        storage: Storage,
+        events: broadcast::Sender<ClientEvent>,
+    ) -> anyhow::Result<Self> {
         let url = Url::parse(ws_url)?;
-        let host = url.host_str().ok_or_else(|| anyhow::anyhow!("no host in url"))?;
+        let host = url
+            .host_str()
+            .ok_or_else(|| anyhow::anyhow!("no host in url"))?;
         let port = url.port_or_known_default().unwrap_or(80);
         let addr = format!("{}:{}", host, port)
             .to_socket_addrs()?
@@ -31,15 +43,25 @@ impl WsClient {
 
         let stream = TcpStream::connect(&addr).await?;
 
-        let mut req = tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(
-            ws_url,
-        )?;
+        let mut req =
+            tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(
+                ws_url,
+            )?;
         req.headers_mut().insert(
             "Cookie",
             format!("session_id={}", session_id).parse()?,
         );
 
         let (ws_stream, _) = client_async(req, stream).await?;
+
+        let my_user_id = state.lock().await.user_id.unwrap_or(0);
+
+        let ctx = Arc::new(WsContext {
+            state,
+            storage,
+            events,
+            my_user_id,
+        });
 
         let (write, read) = ws_stream.split();
         let (tx, rx) = mpsc::channel::<ClientMessage>(128);
@@ -49,13 +71,20 @@ impl WsClient {
         let write_clone = write.clone();
 
         tokio::spawn(Self::write_loop(write_clone, rx, shutdown_rx));
-        tokio::spawn(Self::read_loop(read, write));
+        tokio::spawn(Self::read_loop(read, ctx));
 
         Ok(Self { tx, shutdown_tx })
     }
 
     async fn write_loop(
-        write: Arc<Mutex<futures_util::stream::SplitSink<tokio_tungstenite::WebSocketStream<TcpStream>, Message>>>,
+        write: Arc<
+            Mutex<
+                futures_util::stream::SplitSink<
+                    tokio_tungstenite::WebSocketStream<TcpStream>,
+                    Message,
+                >,
+            >,
+        >,
         mut rx: mpsc::Receiver<ClientMessage>,
         mut shutdown_rx: mpsc::Receiver<()>,
     ) {
@@ -85,17 +114,19 @@ impl WsClient {
     }
 
     async fn read_loop(
-        read: futures_util::stream::SplitStream<tokio_tungstenite::WebSocketStream<TcpStream>>,
-        _write: Arc<Mutex<futures_util::stream::SplitSink<tokio_tungstenite::WebSocketStream<TcpStream>, Message>>>,
+        read: futures_util::stream::SplitStream<
+            tokio_tungstenite::WebSocketStream<TcpStream>,
+        >,
+        ctx: Arc<WsContext>,
     ) {
         let mut read = read;
         while let Some(msg) = read.next().await {
             match msg {
                 Ok(Message::Binary(data)) => {
-                    handler::handle_binary_message(&data).await;
+                    handler::handle_binary_message(&data, &ctx).await;
                 }
                 Ok(Message::Text(text)) => {
-                    log::info!("ws text: {}", text);
+                    log::debug!("ws text: {}", text);
                 }
                 Ok(Message::Close(_)) => {
                     log::info!("ws closed by server");
@@ -126,10 +157,6 @@ impl WsClient {
         };
         self.tx.send(msg).await?;
         Ok(())
-    }
-
-    pub async fn start(&self, _state: Arc<Mutex<AppState>>, _storage: Storage) {
-        // Future: register message callbacks here
     }
 
     pub async fn close(&self) {

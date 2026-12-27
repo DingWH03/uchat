@@ -1,0 +1,93 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../src/rust/api/api.dart';
+import 'avatar_widget.dart';
+
+class MessageBubble extends StatelessWidget {
+  final ChatMessageDto message;
+  final bool isMine;
+  final String? avatarPath;
+  final String? senderName;
+
+  const MessageBubble({
+    super.key,
+    required this.message,
+    required this.isMine,
+    this.avatarPath,
+    this.senderName,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final time = DateTime.fromMillisecondsSinceEpoch(message.timestamp.toInt() * 1000);
+    final timeStr = DateFormat.Hm().format(time);
+    final colorScheme = Theme.of(context).colorScheme;
+
+    final bubbleColor = isMine
+        ? colorScheme.primaryContainer
+        : colorScheme.surfaceContainerHighest;
+
+    final alignment = isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        mainAxisAlignment:
+            isMine ? MainAxisAlignment.end : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (!isMine) ...[
+            AvatarWidget(
+              localPath: avatarPath,
+              label: senderName ?? '${message.senderId}',
+              radius: 16,
+            ),
+            const SizedBox(width: 8),
+          ],
+          Flexible(
+            child: Column(
+              crossAxisAlignment: alignment,
+              children: [
+                if (!isMine && senderName != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4, left: 4),
+                    child: Text(
+                      senderName!,
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: bubbleColor,
+                    borderRadius: BorderRadius.only(
+                      topLeft: const Radius.circular(16),
+                      topRight: const Radius.circular(16),
+                      bottomLeft: Radius.circular(isMine ? 16 : 4),
+                      bottomRight: Radius.circular(isMine ? 4 : 16),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: alignment,
+                    children: [
+                      Text(message.message),
+                      const SizedBox(height: 4),
+                      Text(
+                        timeStr,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: colorScheme.outline,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (isMine) const SizedBox(width: 8),
+        ],
+      ),
+    );
+  }
+}
