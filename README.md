@@ -1,110 +1,122 @@
 # Uchat
 
-这是一个完全由 Rust 语言打造的实时通讯后端平台。
+Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核心与协议模型使用 Rust，桌面/移动界面使用 Flutter，并通过 `flutter_rust_bridge` 调用 Rust 客户端核心。
 
-## 特性
+> 当前处于早期开发阶段。已知问题与后续计划见 [docs/iteration-plan.md](docs/iteration-plan.md)，架构说明见 [docs/architecture.md](docs/architecture.md)。
 
-- 基于 axum 框架
-- 使用session_id提供身份验证
-- 模块化，便于扩展
+## 主要能力（当前代码）
+
+- REST 用户/好友/群组/消息接口，基于 `session_id` Cookie 的身份认证
+- WebSocket 实时消息与在线事件模型（协议对齐修复中，见 `ISSUE-001`）
+- 数据层支持 PostgreSQL 或 MySQL（通过 Cargo feature 选择，SQLx 查询）
+- 会话与缓存支持 Redis 或内存实现（通过 Cargo feature 选择）
+- MinIO 对象存储（头像上传）
+- Rust 客户端核心：HTTP/WS、增量同步、事件广播、SQLite 本地缓存
+- Flutter 应用：登录/注册、会话列表、通讯录、聊天页、个人页、服务器地址设置
+
+## 仓库结构
+
+```text
+.
+├── bin/
+│   ├── server/                 # Rust 服务端（axum，当前 workspace 成员）
+│   └── client/                 # 历史遗留目录（未加入 workspace，待清理）
+├── crate/
+│   └── uchat_model/            # 共享模型、REST DTO、二进制帧、事件定义
+├── lib/
+│   └── uchat_client/           # Rust 客户端核心（HTTP/WS/同步/SQLite）
+├── flutter/
+│   └── uchat_app/              # Flutter 应用与 FRB 桥接（独立 Cargo workspace）
+├── docs/                       # 工程文档、ADR、API 文档与迭代计划
+├── tools/                      # 数据库初始化与 OpenAPI 转 Markdown 脚本
+├── .sqlx/                      # SQLx 离线查询缓存（当前为 PostgreSQL）
+├── Cargo.toml / Cargo.lock     # 根 workspace
+├── config.toml.example         # 服务端配置模板
+├── .env.example                # 环境变量模板
+└── CHANGELOG.md / CONTRIBUTING.md / LICENSE
+```
 
 ## 快速开始
 
 ### 依赖环境
 
-- Rust 版本 >= 1.75
-- Mysql 或 PostgreSql
-- Minio
-- Redis
+- Rust edition 2024（需要 Rust >= 1.85；检视环境使用 Rust 1.100）
+- Flutter 3.50.3 / Dart 3.14.3 与 `flutter_rust_bridge` 2.11.1（用于构建客户端）
+- PostgreSQL 或 MySQL
+- Redis（默认 feature 启用）
+- MinIO（当前服务端启动时强制初始化）
+- Python 3.11+（运行数据库初始化脚本）
 
-### 配置文件
+当前宿主机可直接使用 Docker 镜像进行 Rust/Flutter 构建，例如 `flutter-rust-env:ubuntu24.04-3.50.3`；具体容器命令与已知环境限制（OpenSSL 版本、swagger 下载、SQLx 离线缓存）见 [docs/development.md](docs/development.md)。
 
-需要准备好数据库、minio 对象存储和 Redis 高性能数据库，将 URL 全部写在配置文件 `.env` 中。
+### 配置
+
+复制模板并填写真实环境信息（不要提交真实配置）：
 
 ```bash
+cp config.toml.example config.toml
 cp .env.example .env
 ```
 
-然后对其中的配置项进行修改即可。
+- `config.toml.example` 包含完整的 `[database]`、`[server]`、`[redis.sessions/events/cache]`、`[minio]`、`[local]` 配置项。
+- 默认配置读取路径为 `config.toml`，可用环境变量 `CONFIG_PATH` 覆盖。
+- `.env` 仅保存 `CONFIG_PATH` 与 `RUST_LOG` 等非敏感项；真实密码只放在未跟踪的 `config.toml` 或部署环境中。
 
-完成环境变量的修改后，需要预先对数据库进行建库操作，并使用 `tools/init_mysql.py` 进行基础表的创建。
-
-```bash
-python -m pip install pymysql
-python -m pip install dotenv
-python tools/init_mysql.py
-```
-
-### 构建 & 运行
+### 初始化数据库
 
 ```bash
-# 克隆项目
-git clone https://github.com/DingWH03/uchat.git
-cd uchat
+# PostgreSQL（需要 psycopg）
+python3 tools/init_postgresql.py
 
-# 编译运行
-RUST_LOG=debug cargo run --bin=uchat-server
+# 或 MySQL（需要 pymysql）
+python3 tools/init_mysql.py
 ```
 
-### API 文档
+初始化脚本与配置格式说明见 [tools/README.md](tools/README.md)。当前尚无版本化数据库迁移，相关改造计划见 `docs/iteration-plan.md` 的 `ISSUE-010`。
 
-server 运行后，访问 `SERVER_URL/swagger` 可以访问 swagger-ui 在线查看文档，也可以查看预生成的[openapi.json](doc/api/openapi.json)，openapi.json 转换的md文件[openapi.md](doc/api/openapi.md)。
+### 启动服务端
 
-## 目录结构
-
-```text
-.
-├── bin
-│   ├── client              # 未使用的客户端程序
-│   │   ├── Cargo.toml
-│   │   └── src
-│   │       ├── client.rs
-│   │       └── main.rs
-│   └── server              # 服务端核心程序
-│       ├── build.rs
-│       ├── Cargo.toml
-│       └── src
-│           ├── api         # manager和request实际处理过程和handler函数
-│           ├── db          # 数据库抽象层
-│           ├── error.rs    # 错误处理
-│           ├── main.rs     # 主程序
-│           ├── redis       # Redis抽象层
-│           ├── server      # axum server
-│           ├── session     # 会话管理
-│           └── storage     # 对象存储抽象层
-├── Cargo.lock
-├── Cargo.toml
-├── CHANGELOG.md
-├── CONTRIBUTING.md
-├── crate
-│   └── uchat_protocol      # 数据模型以及api接口定义模块
-│       ├── Cargo.toml
-│       └── src
-│           ├── frame.rs
-│           ├── lib.rs
-│           ├── manager
-│           ├── message.rs
-│           ├── model.rs
-│           ├── mod.rs
-│           └── request
-├── doc
-│   └── api                 # api文档
-│       ├── openapi.json
-│       └── openapi.md
-├── LICENSE
-├── README.md
-└── tools                   # python工具
-    ├── apidoc2md.py
-    ├── init_mysql.py
-    ├── init_postgresql.py
-    └── README.md
+```bash
+RUST_LOG=debug cargo run -p uchat-server
 ```
 
-## 贡献
+服务端默认监听配置中的 `server.address`（模板为 `0.0.0.0:25597`）。启动前请确保数据库、Redis 与 MinIO 均可用。
+
+### 构建 / 运行 Flutter 应用
+
+```bash
+cd flutter/uchat_app
+flutter pub get
+flutter run -d linux    # 或目标平台
+```
+
+- 修改 `flutter/uchat_app/rust/src/api.rs` 等 FRB 契约后，在 `flutter/uchat_app` 目录执行 `flutter_rust_bridge_codegen generate` 更新生成绑定（不要手改生成文件）。
+- 客户端默认服务器地址当前为 `http://127.0.0.1:8080`，服务端示例端口为 `25597`；请在设置页修改为实际地址（不一致问题登记在 `ISSUE-014`）。
+
+## API 文档
+
+服务端启用 `swagger` feature 运行时提供：
+
+- Swagger UI：`/swagger`
+- OpenAPI JSON：`/api-docs/openapi.json`
+
+仓库内预生成的离线文档位于：
+
+- [docs/api/openapi.json](docs/api/openapi.json)
+- [docs/api/openapi.md](docs/api/openapi.md)
+
+`tools/apidoc2md.py` 可将 `docs/api/openapi.json` 转换为 Markdown（在仓库根目录执行）。修改接口后请同步更新预生成文档（流程后续纳入检查，见 `ISSUE-011`）。
+
+## 文档与贡献
+
+- 文档总索引：[docs/README.md](docs/README.md)
+- 架构说明：[docs/architecture.md](docs/architecture.md)
+- 开发规范：[docs/development.md](docs/development.md)
+- 迭代计划与问题：[docs/iteration-plan.md](docs/iteration-plan.md)
+- 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
 
 欢迎提 PR、Issue！
-详见 [CONTRIBUTING.md](./CONTRIBUTING.md)
 
 ## License
 
-本项目采用 GPL-V3 License - 详见 [LICENSE](./LICENSE)
+本项目采用 GPL-V3 License - 详见 [LICENSE](LICENSE)。

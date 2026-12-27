@@ -2,49 +2,52 @@
 
 欢迎你为本项目贡献代码、文档或建议！
 
+完整的开发环境、验证命令、分支与提交规范见 [docs/development.md](docs/development.md)，架构与模块边界见 [docs/architecture.md](docs/architecture.md)，活跃问题与建议批次见 [docs/iteration-plan.md](docs/iteration-plan.md)。本文仅列出入门步骤。
+
 ## 如何贡献
 
 1. **Fork 本仓库**
-2. 新建分支：`git checkout -b my-feature`
-3. 提交更改：`git commit -am 'Add some feature'`
-4. 推送分支：`git push origin my-feature`
-5. 在 GitHub 上创建 Pull Request
+2. 从 `master` 拉出分支（建议 `feature/<描述>`、`fix/<描述>`、`docs/<描述>`）
+3. 提交更改并按规范写 commit（推荐 Conventional Commits，例如 `fix(server): 修复...`）
+4. 推送分支并在 GitHub 上创建 Pull Request
 
-## 代码规范
+## 提交前自检
 
-- 保持代码整洁、风格统一。请在提交前运行：
-
-```bash
-  cargo fmt
-  cargo clippy
-```
-
-- 提交前确保所有测试通过：
-
+- Rust 格式化与检查（容器环境见 `docs/development.md`）：
   ```bash
-  cargo test
+  cargo fmt --all -- --check
+  SQLX_OFFLINE=true cargo check --workspace --all-targets \
+    --no-default-features --features postgres,session-redis,cache-redis
+  cargo test --workspace
   ```
+- Flutter 改动：
+  ```bash
+  cd flutter/uchat_app
+  flutter pub get && flutter analyze && flutter test
+  ```
+- 注意：当前存量代码的 `cargo fmt` / clippy 与测试仍在补齐中（见 `ISSUE-011`）；增量改动应保证新增/修改部分格式正确、可编译，并尽量补回归测试。
+
+## 规范摘要
+
+- 不提交真实密钥、密码、连接串、session/token；`config.toml`、`.env` 不应进入版本库。
+- 一个 commit 只做一类事；生成文件（`flutter_rust_bridge` 生成代码）不要手改，修改 `rust/src/api.rs` 后重新生成并一起提交。
+- 修改协议/模型/数据库/安全默认值时，同步更新 `docs/architecture.md`、必要 ADR、`docs/iteration-plan.md` 与 `CHANGELOG.md`。
+- 用户要求先审阅文档/方案时，保持相关文档改动未提交，待确认后再提交。
 
 ## Issue 反馈
 
 - Bug 报告、功能建议请在 [Issue](https://github.com/DingWH03/uchat/issues) 区提交
-- 报告 Bug 时请附上复现步骤、期望行为、实际行为及相关日志（如有）
+- 报告 Bug 时请附上复现步骤、期望行为、实际行为及相关日志（脱敏后）
+- 安全问题请优先通过私下渠道联系维护者，不要在公开 Issue 中粘贴真实凭据或可利用细节
 
 ## Pull Request 说明
 
-- 请描述你的更改内容与动机
+- 请描述改动目的、方案、验证命令与结果、是否涉及数据库迁移/协议变化
 - 关联相关 Issue（如适用）
-- 保证 PR 不引入未使用依赖或无关更改
-
-## 提交信息
-
-- 推荐使用英文，简洁明了
-- 格式建议：`[类型] 描述（#issue号）`
-
-  - 示例: `fix: 修复登录接口超时 (#12)`
+- 保证 PR 不引入未使用依赖、真实凭据或无关更改
 
 ## 联系方式
 
-如有疑问或合作意向，可通过 Issues 或邮件联系我。
+如有疑问或合作意向，可通过 Issues 或邮件联系维护者。
 
 感谢你的贡献！

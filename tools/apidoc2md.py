@@ -1,7 +1,7 @@
 import json
 
 # Load the JSON file
-with open("doc/api/openapi.json", "r", encoding='utf-8') as file:
+with open("docs/api/openapi.json", "r", encoding='utf-8') as file:
     openapi_data = json.load(file)
 
 def parse_schema(schema, components):
@@ -89,9 +89,9 @@ def convert_to_markdown(openapi_data):
 markdown_content = convert_to_markdown(openapi_data)
 
 # Save to a file
-with open("doc/api/openapi.md", "w", encoding='utf-8') as file:
+with open("docs/api/openapi.md", "w", encoding='utf-8') as file:
     file.write(markdown_content)
 
-print("OpenAPI documentation has been converted to Markdown format and saved to doc/api/openapi.md")
+print("OpenAPI documentation has been converted to Markdown format and saved to docs/api/openapi.md")
 print("Markdown content preview:")
 print(markdown_content[:500])  # Preview first 500 characters

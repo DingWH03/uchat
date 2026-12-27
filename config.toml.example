@@ -1,24 +1,32 @@
 [database]
-# 数据库连接 URL（支持 MySQL 或 PostgreSQL）
-url = "mysql://username:password@host:port/dbname"
-type = "mysql"
+# 数据库连接 URL（PostgreSQL 或 MySQL，需与 type 及编译 feature 匹配）
+url = "postgresql://username:password@host:5432/uchat"
+type = "postgres" # postgres | mysql
 
 [server]
-# 服务监听地址与端口
+# 服务监听地址与端口（Flutter 默认服务器地址需与此保持一致）
 address = "0.0.0.0:25597"
 
-[redis]
-# Redis 连接地址（支持密码认证）
-url = "redis://:your_password@host:port/0"
+[redis.sessions]
+# 会话存储 Redis（启用 session-redis feature 时使用）
+url = "redis://:your_password@host:6379/0"
+
+[redis.events]
+# 预留事件广播 Redis 实例
+url = "redis://:your_password@host:6379/1"
+
+[redis.cache]
+# 好友/群成员缓存 Redis（启用 cache-redis feature 时使用）
+url = "redis://:your_password@host:6379/2"
 
 [minio]
-# MinIO 对象存储配置
-endpoint = "http://minio-host:port"
+# MinIO 对象存储配置（当前服务端启动时强依赖，需可连接）
+endpoint = "http://minio-host:9000"
 access_key = "your_minio_access_key"
 secret_key = "your_minio_secret_key"
-bucket = "your_bucket_name"
-base_url = "http://public-access-url:port"
+bucket = "uchat"
+base_url = "http://public-access-url:9000"
 
 [local]
-# 本地存储目录（用于开发环境或调试）
+# 本地存储目录预留项（当前 MinIO 为默认对象存储后端）
 storage_dir = "./data"

@@ -1,0 +1,40 @@
+# Uchat 工程文档索引
+
+本目录是 Uchat 的工程文档入口。文档随代码同步维护；涉及协议、架构边界、安全默认值或用户可见行为的改动，应在同一轮迭代中更新对应文档，而不是事后补记。
+
+> 当前文档基于本轮整体检视（代码基线 `7181e41`）整理，计划类文档保持未提交状态，待维护者拍板后再落地与提交。
+
+## 推荐阅读路径
+
+| 目标 | 先读 |
+|------|------|
+| 了解项目当前结构、数据流与已知风险 | [architecture.md](architecture.md) |
+| 参与开发、配置环境、运行检查与提交 | [development.md](development.md) |
+| 查看活跃问题、优先级与建议执行顺序 | [iteration-plan.md](iteration-plan.md) |
+| 查看产品功能候选与后续路线 | [feature-roadmap.md](feature-roadmap.md) |
+| 理解关键设计决策 | [adr/README.md](adr/README.md) |
+| 查看或生成 REST API 文档 | [api/openapi.md](api/openapi.md) / [api/openapi.json](api/openapi.json) |
+| 查看项目概览与快速开始 | [../README.md](../README.md) |
+| 查看版本变更记录 | [../CHANGELOG.md](../CHANGELOG.md) |
+
+## 文档清单
+
+- [architecture.md](architecture.md)：总体分层、Rust 服务端/客户端核心/共享模型/Flutter 边界、HTTP 与 WebSocket 数据流、本地 SQLite 缓存、当前实现约束与已知差距。
+- [development.md](development.md)：环境与 Docker 工具链、配置与初始化、构建/测试/代码生成命令、Commit 规范与质量门禁。
+- [iteration-plan.md](iteration-plan.md)：活跃问题唯一登记入口，包含优先级/状态/编号规则、问题总表、建议执行批次与验收标准。
+- [feature-roadmap.md](feature-roadmap.md)：新功能候选池与产品路线想法，不混入活跃缺陷表。
+- [adr/README.md](adr/README.md)：架构决策记录索引、模板与状态约定。
+- [api/openapi.md](api/openapi.md)：由 `doc/api/openapi.json` 迁移而来的 REST API 文档（生成物）。
+- [../CONTRIBUTING.md](../CONTRIBUTING.md)：贡献流程入口，详细规范引用本目录文档。
+
+## 文档维护规则
+
+1. **行为与文档同步**：功能、协议、默认值、配置文件或用户交互发生变化时，更新相关文档；用户可见变更同步 `CHANGELOG.md`。
+2. **架构决策进入 ADR**：涉及跨模块边界、协议格式、存储结构、安全默认值、并发/性能策略等难以回退的决策，新增 `docs/adr/NNNN-*.md` 并更新索引。
+3. **架构与计划分离**：`architecture.md` 描述当前实现与约束；`iteration-plan.md` 只登记活跃问题与待拍板方案；`feature-roadmap.md` 只放产品候选。
+4. **用户拍板前不代改**：用户要求先检视/先看方案时，只做只读分析；用户要求先审阅文档时，文档改动保持未提交，待确认后再提交。
+5. **图表使用 Mermaid**：流程图、时序图、状态图尽量使用 GitHub/GitLab 可直接渲染的 `mermaid` 代码块。
+6. **不写死个人路径与真实凭据**：文档中的路径使用仓库相对路径；配置示例使用占位值，不出现真实数据库/Redis/MinIO 密码或 token。
+7. **中文为主，标识符保持原文**：说明使用中文，crate、API、命令、文件名保持代码原样。
+8. **验证证据优先**：不能验证的平台、环境或外部依赖（数据库、Redis、MinIO、移动设备等）必须如实标注，不把未验证行为写成已完成。
+9. **问题编号不复用**：新增问题使用 `ISSUE-NNN`，历史编号保持不变；验收通过后归档到历史/变更记录。

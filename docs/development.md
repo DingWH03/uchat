@@ -1,0 +1,205 @@
+# Uchat 开发与协作规范
+
+架构与模块边界见 [architecture.md](architecture.md)；活跃问题与优先级见 [iteration-plan.md](iteration-plan.md)；文档索引见 [README.md](README.md)。本文约定本地环境、构建验证、生成文件、Commit 与质量门禁。
+
+> 本文中的分支、CI 与门禁条目为后续建议基线；已落地部分与待建设部分会随 [iteration-plan.md](iteration-plan.md) 更新。当前仓库仍处于早期阶段，不把尚未配置的 CI 写成已验证事实。
+
+## 1. 工具链与环境
+
+### 1.1 版本要求
+
+| 组件 | 要求/当前检视环境 | 说明 |
+|------|-------------------|------|
+| Rust | edition 2024，需要 Rust >= 1.85；当前容器为 1.100.0 | 根 workspace 与 `flutter/uchat_app/rust` 各自有 `Cargo.lock` |
+| Flutter / Dart | Flutter 3.50.3 / Dart 3.14.3（`flutter-rust-env:ubuntu24.04-3.50.3`） | 宿主机当前未安装 `flutter`，使用容器执行 |
+| Flutter Rust Bridge | 2.11.1（`pubspec.yaml` 与 `Cargo.toml` 均锁定） | 生成代码与版本必须一致 |
+| 数据库 | PostgreSQL 或 MySQL | `bin/server` 通过 feature 选择；当前 `.sqlx` 只有 PostgreSQL 缓存 |
+| Redis / MinIO | 默认 feature 启动时必需 | 当前尚无本地集成环境，见 `ISSUE-013` |
+
+**已知环境问题（2026-12-27 检视）：**
+
+- 宿主机 OpenSSL 4.1 会导致 `openssl-sys` 构建失败；容器内 OpenSSL 3.0.13 可正常构建。短期统一使用容器，长期评估将 `reqwest`/`sqlx` 切换到 rustls 或明确工具链要求。
+- `utoipa-swagger-ui` 构建脚本会尝试从 GitHub 下载 Swagger UI；受限网络下 `cargo check --workspace`（默认启用 `swagger` feature）会失败。离线检查可先关闭 `swagger`：
+  ```bash
+  SQLX_OFFLINE=true cargo check --workspace --all-targets \
+    --no-default-features --features postgres,session-redis,cache-redis
+  ```
+- `.sqlx/` 当前只包含 PostgreSQL 查询缓存；`--features mysql` 离线构建尚不可用，见 `ISSUE-010`。
+
+### 1.2 容器内常用检查
+
+以下命令在仓库根目录执行（按实际环境替换镜像名；网络慢时先确认镜像与依赖缓存）：
+
+```bash
+# 根 workspace Rust 检查（不启用 swagger，使用 SQLx 离线缓存）
+docker run --rm -v "$PWD":/workspace -w /workspace \
+  flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
+  'SQLX_OFFLINE=true cargo check --workspace --all-targets --no-default-features --features postgres,session-redis,cache-redis'
+
+# Flutter 侧 Rust bridge（独立 workspace）
+docker run --rm -v "$PWD":/workspace -w /workspace/flutter/uchat_app/rust \
+  flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
+  'cargo check --all-targets'
+
+# Flutter 依赖、静态分析与测试
+docker run --rm -v "$PWD":/workspace -w /workspace/flutter/uchat_app \
+  flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
+  'flutter pub get && flutter analyze && flutter test'
+```
+
+注意：
+
+- 容器外直接执行 `cargo check` 可能因本机 OpenSSL 版本失败；`cargo fmt` 不依赖 OpenSSL，可在宿主机执行。
+- 目前 `cargo fmt --all -- --check` 对存量代码会报大量差异，尚未纳入通过门禁；格式化应作为独立 `style:` 提交处理。
+- 当前环境没有 PostgreSQL/Redis/MinIO 实例；涉及真实数据库/缓存的集成测试需等基础设施就绪或使用后续计划中的 `docker compose`，不能把仅编译通过描述为集成已验证。
+
+### 1.3 配置与初始化
+
+实际配置由 `CONFIG_PATH` 指定（默认 `config.toml`），结构以 `bin/server/src/config/model.rs` 为准：
+
+```toml
+[database]
+url = "postgresql://user:password@host:5432/uchat"
+type = "postgres" # 或 mysql（需启用对应 feature）
+
+[server]
+address = "0.0.0.0:25597"
+
+[redis.sessions]
+url = "redis://:password@host:6379/0"
+
+[redis.events]
+url = "redis://:password@host:6379/1"
+
+[redis.cache]
+url = "redis://:password@host:6379/2"
+
+[minio]
+endpoint = "http://minio-host:9000"
+access_key = "your_access_key"
+secret_key = "your_secret_key"
+bucket = "uchat"
+base_url = "http://public-access-url:9000"
+
+[local]
+storage_dir = "./data"
+```
+
+- 真实 `config.toml` 已在 `.gitignore` 中忽略；不要提交真实凭据。当前工作区存在一份带真实凭据的本地 `config.toml`，只用于本机调试，不得进入版本库或日志/文档。
+- 初始化数据库：
+  ```bash
+  python3 tools/init_postgresql.py   # 需要 psycopg 与 Python 3.11+ tomllib
+  # 或
+  python3 tools/init_mysql.py        # 需要 pymysql
+  ```
+- 服务器启动：
+  ```bash
+  RUST_LOG=debug cargo run -p uchat-server
+  ```
+  需要先准备上述数据库、Redis 和 MinIO；当前无配套基础设施时不要求执行这一步。
+- 更新 SQLx 离线缓存（当前仅 PostgreSQL）：
+  ```bash
+  SQLX_OFFLINE=false DATABASE_URL="postgresql://..." \
+    cargo sqlx prepare --workspace -- \
+      --no-default-features --features postgres,swagger,session-redis,cache-redis -p uchat-server
+  ```
+
+## 2. 代码结构与修改边界
+
+- `crate/uchat_model`：服务端与客户端共享的数据模型、REST DTO、二进制帧、事件结构。修改协议/模型时，同时检查服务端、客户端与 Flutter FRB 生成文件。
+- `lib/uchat_client`：客户端业务核心，负责 HTTP API、WebSocket、同步、SQLite 存储与本地状态。业务状态和持久化放在 Rust 侧；Flutter 只做展示与交互。
+- `flutter/uchat_app/rust`：FRB 桥接层，负责客户端单例、DTO 映射和事件流。新增/修改导出 API 后必须运行 `flutter_rust_bridge_codegen generate`，不要手改生成文件。
+- `bin/server`：axum 服务端。路由在 `server/route/`，请求处理在 `api/handler/`，业务编排在 `api/request/` 与 `api/manager/`，数据层在 `db/`。
+- `flutter/uchat_app/lib`：Flutter UI、Riverpod providers、repository、service、widget；`src/rust/` 为生成绑定，不手改。
+- `docs/`：工程文档；`docs/api/` 为 OpenAPI 生成文档；`docs/adr/` 为架构决策记录。
+- `bin/client`：历史遗留目录，未加入 workspace；清理或归档列入 `ISSUE-012`，新代码不要依赖它。
+
+## 3. 生成文件与工具
+
+1. **FRB 绑定**（修改 `flutter/uchat_app/rust/src/api.rs` 等后）：
+   ```bash
+   cd flutter/uchat_app
+   flutter_rust_bridge_codegen generate
+   ```
+   生成文件包括 `flutter/uchat_app/rust/src/frb_generated.rs`、`flutter/uchat_app/lib/src/rust/api/**`；确认生成的 Dart 侧与 Rust 侧契约同步。
+
+2. **OpenAPI 文档**：
+   - 服务端启用 `swagger` feature 运行时提供 `/swagger` 与 `/api-docs/openapi.json`；预生成 JSON/Markdown 位于 `docs/api/`。
+   - `tools/apidoc2md.py` 将 `docs/api/openapi.json` 转为 `docs/api/openapi.md`（在仓库根目录执行 `python3 tools/apidoc2md.py`）。
+   - 当前文档已落后于最新接口（例如 `AfterTimestampQuery.limit` 未出现在预生成文档中），见 `ISSUE-011`/`ISSUE-012`。
+
+3. **SQLx 离线缓存**：见 1.3；修改 SQL 查询后必须更新 `.sqlx/` 并在离线模式下验证。MySQL 查询缓存策略待 `ISSUE-010` 确定。
+
+4. **数据库初始化脚本**：`tools/init_postgresql.py` / `tools/init_mysql.py`；当前没有版本化迁移机制，修改表结构时需要同步脚本、SQLx 缓存与（后续）迁移文件。
+
+## 4. 分支、提交与协作约定
+
+> 当前仓库历史直接在 `master` 上提交，尚无强制分支保护；以下为建议基线，待维护者确认后在 CI/仓库设置中启用。
+
+### 4.1 分支模型（建议）
+
+| 分支 | 用途 |
+|------|------|
+| `master` | 可发布/可演示主干，保持可构建 |
+| `feature/*` / `fix/*` / `chore/*` / `docs/*` | 从 `master` 拉出，小步提交，完成后合入主干 |
+| `v*` Tag | 里程碑版本标记；版本号唯一来源待引入根 `VERSION`（`ISSUE-012`） |
+
+### 4.2 Commit 格式
+
+采用 Conventional Commits：
+
+```text
+<type>(<scope>): <subject>
+
+[optional body]
+```
+
+- `type`：`feat`、`fix`、`refactor`、`perf`、`docs`、`test`、`chore`、`ci`、`style`。
+- `scope`：`server`、`client`、`model`、`flutter`、`docs`、`ci`、`auth`、`message` 等。
+- subject 简洁说明意图，不加句号；中文或英文均可，同一次提交保持一致。
+- 一个 commit 只做一类事：功能、修复、生成文件、格式化和文档尽量分开；禁止提交密钥、token、真实配置。
+- 生成文件（`frb_generated.*`、`lib/src/rust/**`）与对应的 API 改动放在同一功能提交；不要手改生成文件。
+- 当前历史示例：
+  - `feat(server): 消息增量分页支持 limit 并登录下发 Cookie`
+  - `feat(client): 接入本地 SQLite 缓存、同步事件与 Flutter 界面重构`
+
+### 4.3 方案拍板与提交节奏
+
+- 用户只要求评估/梳理时：只读分析，不改代码、不提交。
+- 用户要求先审阅文档时：文档保持未提交，待确认后提交。
+- 用户明确要求提交时再提交；不自行 push、打 tag 或重写已推送历史。
+- 大改动先更新 `docs/adr/`（Proposed）与 `docs/iteration-plan.md`，实现后同步架构文档与 `CHANGELOG.md`。
+- 涉及数据库、协议、认证或本地存储格式的改动必须补对应测试，并说明无法验证的环境限制。
+
+## 5. 质量门禁（目标与实际）
+
+### 5.1 当前实际可用检查
+
+```bash
+# 仓库根
+cargo fmt --all -- --check          # 当前会失败：存量格式未统一
+SQLX_OFFLINE=true cargo check --workspace --all-targets \
+  --no-default-features --features postgres,session-redis,cache-redis
+# Flutter 侧 Rust bridge（在 flutter/uchat_app/rust 目录）
+cargo check --all-targets
+# Flutter（容器内，在 flutter/uchat_app 目录）
+flutter pub get && flutter analyze && flutter test
+```
+
+### 5.2 目标门禁（待 `ISSUE-011` 落地）
+
+- `cargo fmt --all -- --check`
+- `cargo clippy --workspace --all-targets --no-default-features --features postgres,session-redis,cache-redis -- -D warnings`
+- `cargo check --workspace --all-targets`（离线场景需先解决 swagger 下载或固定本地资源）
+- `cargo test --workspace`（需先补齐 Rust 单元/集成测试）
+- Flutter：`flutter analyze`、`flutter test`
+- `tools/README.md` 中的 SQLx 离线校验（PostgreSQL；MySQL 方案确定后补齐）
+- OpenAPI 文档/生成文件一致性检查（待补脚本）
+- CI 中执行上述门禁，并在 `docs/iteration-plan.md` 记录实现 vs 验收状态。
+
+## 6. 安全与文档纪律
+
+- 不在日志、错误响应、文档或提交中出现真实密码、连接串、私钥、session 或 token；示例配置只用占位符。
+- 用户输入校验、认证/授权、上传限制与错误脱敏属于功能的一部分，不是可选项。
+- 修改行为时同步：本目录相关文档、`docs/architecture.md`、`CHANGELOG.md`（用户可见变更）、必要时新增 ADR。
+- 文档中的路径使用仓库相对路径；不写个人绝对路径；验证结论区分“已运行通过”与“未验证/环境受限”。
