@@ -4,11 +4,13 @@ use log::info;
 const POSTGRES_MIGRATIONS: &[(i32, &str, &str)] = &[
     (1, "base", include_str!("../../migrations/postgres/0001_base.sql")),
     (2, "social_media", include_str!("../../migrations/postgres/0002_social_media.sql")),
+    (3, "contact_timestamp_ms", include_str!("../../migrations/postgres/0003_contact_timestamp_ms.sql")),
 ];
 
 const MYSQL_MIGRATIONS: &[(i32, &str, &str)] = &[
     (1, "base", include_str!("../../migrations/mysql/0001_base.sql")),
     (2, "social_media", include_str!("../../migrations/mysql/0002_social_media.sql")),
+    (3, "contact_timestamp_ms", include_str!("../../migrations/mysql/0003_contact_timestamp_ms.sql")),
 ];
 
 #[cfg(feature = "postgres")]

@@ -3,7 +3,6 @@ use crate::db::{UserDB, error::DBError};
 use anyhow::Result;
 use async_trait::async_trait;
 use sqlx::{Arguments, Row};
-use chrono::NaiveDateTime;
 use uchat_model::{
     RoleType, UpdateTimestamps, UserDetailedInfo,
     request::{PatchUserRequest, UpdateUserRequest},
@@ -52,21 +51,20 @@ impl UserDB for MysqlDB {
     }
 
     async fn get_update_timestamps(&self, id: u32) -> Result<UpdateTimestamps, DBError> {
-        let row = sqlx::query("SELECT friends_updated_at, groups_updated_at FROM users WHERE id = ?")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row: Option<(i64, i64)> = sqlx::query_as(
+            "SELECT
+                COALESCE(CAST(UNIX_TIMESTAMP(friends_updated_at) * 1000 AS SIGNED), 0),
+                COALESCE(CAST(UNIX_TIMESTAMP(groups_updated_at) * 1000 AS SIGNED), 0)
+             FROM users WHERE id = ?",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
         match row {
-            Some(row) => {
-                let friends: Option<NaiveDateTime> = row.get(0);
-                let groups: Option<NaiveDateTime> = row.get(1);
-                let friends_ts = friends.ok_or(DBError::NotFound)?.and_utc().timestamp();
-                let groups_ts = groups.ok_or(DBError::NotFound)?.and_utc().timestamp();
-                Ok(UpdateTimestamps {
-                    friends_updated_at: friends_ts,
-                    groups_updated_at: groups_ts,
-                })
-            }
+            Some((friends_updated_at, groups_updated_at)) => Ok(UpdateTimestamps {
+                friends_updated_at,
+                groups_updated_at,
+            }),
             None => Err(DBError::NotFound),
         }
     }
@@ -163,14 +161,16 @@ impl UserDB for MysqlDB {
 
     async fn bump_contacts_for_profile_update(&self, id: u32) -> Result<(), DBError> {
         sqlx::query(
-            "UPDATE users SET friends_updated_at = NOW()
+            "UPDATE users
+             SET friends_updated_at = GREATEST(NOW(3), friends_updated_at + INTERVAL 0.001 SECOND)
              WHERE id IN (SELECT friend_id FROM friendships WHERE user_id = ?)",
         )
         .bind(id)
         .execute(&self.pool)
         .await?;
         sqlx::query(
-            "UPDATE users SET groups_updated_at = NOW()
+            "UPDATE users
+             SET groups_updated_at = GREATEST(NOW(3), groups_updated_at + INTERVAL 0.001 SECOND)
              WHERE id IN (
                 SELECT DISTINCT gm2.user_id
                 FROM group_members gm1

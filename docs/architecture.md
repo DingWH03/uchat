@@ -172,7 +172,7 @@ flowchart LR
 - 本地 SQLite 表：`sync_meta`、`users`、`groups`、`conversations`、`messages`、`sessions`；头像文件保存在应用数据目录 `avatars/`。`messages` 主键为 `(is_group, message_id)`（私聊/群聊各自序列的 message_id 不会互相覆盖），旧单列主键库在启动时自动迁移并保留数据。
 - `Storage::new` 使用 `PRAGMA user_version` 顺序迁移（当前 v1，兼容旧单列主键 `messages` 表）；旧 JSON（`contacts.json`、`msg_u_*.json`、`msg_g_*.json`）在单事务内一次性导入并写入 `legacy_json_migrated` 标记，解析失败回滚、保留文件可在下次启动重试。
 - 所有 SQLite 公共读写经 `spawn_blocking` 在阻塞线程池执行，Mutex 中毒自动恢复；头像缓存写入使用临时文件 + rename 原子替换，仅接受 PNG/JPEG/WebP 扩展名并限制总量 64 MiB（淘汰最旧文件）。
-- 时间戳语义统一为**毫秒级 Unix 时间戳**：服务端消息写入使用 `timestamp_millis()`，模型注释、客户端乐观消息、Flutter 会话时间与消息气泡均按毫秒处理。
+- 时间戳语义统一为**毫秒级 Unix 时间戳**：服务端消息写入使用 `timestamp_millis()`，联系人/群组更新时间戳接口返回毫秒（v3 迁移保证数据库列毫秒精度，资料更新使用 GREATEST 单调推进），模型注释、客户端乐观消息、Flutter 会话时间与消息气泡均按毫秒处理。
 - 增量接口使用稳定 keyset 游标：查询参数 `timestamp`（必填）、`after_id`（可选）、`limit`（默认 500，服务端裁剪到 1..=500）。服务端按 `timestamp, id` 排序，条件为 `timestamp > ts OR (timestamp = ts AND id > after_id)`；未传 `after_id` 的旧调用保持 `timestamp > ts` 语义。客户端分别保存 `last_message_ts/id` 与 `last_group_message_ts/id`，每个同步批次在同一个 SQLite 事务中写入消息与更新游标（`Storage::apply_sync_batch`），只有事务成功后才前进游标，并逐条广播 `NewMessage` 事件。
 - `SyncService::open_conversation` 按本地最新 `(ts, id)` 循环拉取直到不足一页，再标记本地已读并调用 `POST /message/read` 上报服务端单调游标；本地历史分页通过 `before_ts + before_id` 使用 `(timestamp, message_id)` 稳定翻页（FRB `queryLocalMessages` 参数已同步更新）。
 - 服务端 PostgreSQL/MySQL 增量查询与新增媒体/已读/好友申请/群管理/管理查询均使用运行时 SQL；MySQL feature 已通过离线编译检查但真实数据库运行验证仍待环境（`ISSUE-010`）；本地 PostgreSQL 实测迁移、同毫秒分页、`after_id` 边界与 `limit=0` 裁剪通过。
@@ -192,7 +192,7 @@ flowchart LR
 ### 2.7 数据存储层
 
 - **服务端关系库**：`db::DB` 由 `InitDB + UserDB + FriendDB + GroupDB + MessageDB + ManagerDB` 组合而成；MySQL 与 PostgreSQL 各自实现同一 trait，SQL 与结构映射存在重复维护。
-- **版本化迁移**：`bin/server/migrations/{postgres,mysql}` 包含 v1 基线（表/索引/视图/触发器）与 v2 增量（群成员 `role`、好友申请、群加入申请与已读游标表）；服务端启动自动按 `_uchat_migrations` 顺序应用，空库与旧库均可升级。`tools/init_*.py` 保留为手工初始化脚本。
+- **版本化迁移**：`bin/server/migrations/{postgres,mysql}` 包含 v1 基线（表/索引/视图/触发器）、v2 增量（群成员 `role`、好友申请、群加入申请与已读游标表）与 v3 增量（联系人更新时间戳升级为毫秒精度 `TIMESTAMP(3)` / `DATETIME(3)`）；服务端启动自动按 `_uchat_migrations` 顺序应用，空库与旧库均可升级。`tools/init_*.py` 保留为手工初始化脚本。
 - **SQLx 离线缓存**：`.sqlx/` 仅含 PostgreSQL 缓存；MySQL 全部查询（含原有 manager/friend/group/user/message 与新增社交/媒体/管理接口）已改为运行时 `sqlx::query*`，可离线 `cargo check --features mysql`；真实 MySQL 运行验证仍待环境。
 - **Session/Cache**：`session-redis` 与 `cache-redis` 默认启用；关闭 feature 时使用内存实现。配置结构体中 `redis.sessions/events/cache` 三个实例字段始终存在；`config.toml.example` 已与配置模型对齐，并新增 `[server].cookie_secure` 与 `[server].session_expire_secs`（有默认值，兼容旧配置）。
 - **对象存储**：`[local].enabled=true` 使用本地文件存储（`/files/{path}` 公开读取，文件写入临时文件 + rename），否则使用 MinIO/S3 并在启动时校验连接/自动建 bucket 与公共读策略；配置 `[minio].base_url` 决定公开 URL 前缀。

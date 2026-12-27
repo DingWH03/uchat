@@ -59,32 +59,23 @@ impl UserDB for PgSqlDB {
         Ok(())
     }
 
-    /// 获取用户的好友和群组更新时间（返回时间戳，单位：秒）
+    /// 获取用户的好友和群组更新时间（返回毫秒时间戳）
     async fn get_update_timestamps(&self, id: u32) -> Result<UpdateTimestamps, DBError> {
-        let row = sqlx::query!(
-            "SELECT friends_updated_at, groups_updated_at FROM users WHERE id = $1",
-            id as i32
+        let row: Option<(i64, i64)> = sqlx::query_as(
+            "SELECT
+                COALESCE((EXTRACT(EPOCH FROM friends_updated_at) * 1000)::bigint, 0),
+                COALESCE((EXTRACT(EPOCH FROM groups_updated_at) * 1000)::bigint, 0)
+             FROM users WHERE id = $1",
         )
+        .bind(id as i32)
         .fetch_optional(&self.pool)
         .await?;
-
-        if let Some(row) = row {
-            let friends_ts = row
-                .friends_updated_at
-                .ok_or(DBError::NotFound)?
-                .and_utc()
-                .timestamp();
-            let groups_ts = row
-                .groups_updated_at
-                .ok_or(DBError::NotFound)?
-                .and_utc()
-                .timestamp();
-            Ok(UpdateTimestamps {
-                friends_updated_at: friends_ts,
-                groups_updated_at: groups_ts,
-            })
-        } else {
-            Err(DBError::NotFound)
+        match row {
+            Some((friends_updated_at, groups_updated_at)) => Ok(UpdateTimestamps {
+                friends_updated_at,
+                groups_updated_at,
+            }),
+            None => Err(DBError::NotFound),
         }
     }
 
@@ -193,14 +184,16 @@ impl UserDB for PgSqlDB {
 
     async fn bump_contacts_for_profile_update(&self, id: u32) -> Result<(), DBError> {
         sqlx::query(
-            "UPDATE users SET friends_updated_at = NOW()
+            "UPDATE users
+             SET friends_updated_at = GREATEST(NOW(), friends_updated_at + INTERVAL '1 millisecond')
              WHERE id IN (SELECT friend_id FROM friendships WHERE user_id = $1)",
         )
         .bind(id as i32)
         .execute(&self.pool)
         .await?;
         sqlx::query(
-            "UPDATE users SET groups_updated_at = NOW()
+            "UPDATE users
+             SET groups_updated_at = GREATEST(NOW(), groups_updated_at + INTERVAL '1 millisecond')
              WHERE id IN (
                 SELECT DISTINCT gm2.user_id
                 FROM group_members gm1

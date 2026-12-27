@@ -332,7 +332,7 @@
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-005`、`ISSUE-007`、`ISSUE-011`
-- **进展（2026-12-27）**：新增 `bin/server/src/db/migrations.rs` 与 `bin/server/migrations/{postgres,mysql}` 版本化迁移（v1 基线 + v2 社交/媒体/已读表及群角色列）；服务端启动自动建 `_uchat_migrations` 并顺序应用，已有 PostgreSQL 本地库从旧 schema 升级成功（`role` 列、好友申请/群申请/已读游标表均创建）。MySQL 侧 35 处 `query!` 宏全部转换为运行时 `sqlx::query*`，`SQLX_OFFLINE=true cargo check -p uchat-server --no-default-features --features mysql,session-redis,cache-redis` 通过；MySQL 实库运行验证仍缺环境。PostgreSQL 真实集成（迁移、分页、媒体、群管理、已读游标）通过本地 compose。
+- **进展（2026-12-27）**：新增 `bin/server/src/db/migrations.rs` 与 `bin/server/migrations/{postgres,mysql}` 版本化迁移（v1 基线 + v2 社交/媒体/已读表及群角色列 + v3 联系人毫秒时间戳）；服务端启动自动建 `_uchat_migrations` 并顺序应用，已有 PostgreSQL 本地库从旧 schema 升级成功（`role` 列、好友申请/群申请/已读游标表均创建）。MySQL 侧 35 处 `query!` 宏全部转换为运行时 `sqlx::query*`，`SQLX_OFFLINE=true cargo check -p uchat-server --no-default-features --features mysql,session-redis,cache-redis` 通过；MySQL 实库运行验证仍缺环境。PostgreSQL 真实集成（迁移、分页、媒体、群管理、已读游标）通过本地 compose。
 - **现状**：
   - `bin/server/src/db/mysql/**` 与 `postgresql/**` 手工维护两套 SQL/trait 实现，字段类型转换（i32/u32/i64/u64、timestamp 毫秒）分散且易漂移；`MessageDB` 新加 `limit` 两套都需同步改。
   - `.sqlx/` 40 个离线缓存全部 `db_name: PostgreSQL`；`tools/README.md` 准备命令也只覆盖 PostgreSQL；启用 `mysql` feature 在离线模式无法编译。
