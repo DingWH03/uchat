@@ -109,7 +109,7 @@
 - **优先级**：P0
 - **来源**：第一轮整体检视（2026-12-27，基线 `7181e41`）
 - **关联**：`docs/adr/0002-websocket-protocol.md`、`ISSUE-006`、`ISSUE-009`
-- **进展**：采用方案 A（统一二进制帧，ADR-0002 Accepted）。已完成协议对齐：客户端/服务端统一 Binary 帧、Text 拒绝并关闭/告警；服务端消息/事件均改为 `to_frame()` 广播；`frame/message/PublicEvent` 增加帧/消息/事件长度上限、尾随字节/截断/方向/UTF-8 边界校验与单元测试（`cargo test` 已通过）；架构文档与 CHANGELOG 已同步。剩余：WS handler 级不依赖数据库测试、显式版本/能力协商与 ACK/错误反馈细节、真实双客户端集成测试（待基础设施）。
+- **进展**：采用方案 A（统一二进制帧，ADR-0002 Accepted）。已完成协议对齐：客户端/服务端统一 Binary 帧、Text 拒绝并关闭/告警；服务端消息/事件均改为 `to_frame()` 广播；`frame/message/PublicEvent` 增加帧/消息/事件长度上限、尾随字节/截断/方向/UTF-8 边界校验与单元测试（`cargo test` 已通过）；架构文档与 CHANGELOG 已同步。**本地 compose 基础设施上真实端到端 `live_e2e` 已通过**：双客户端登录登录态、私聊/群聊二进制收发、接收方本地 SQLite 入库与事件、毫秒时间戳、退出登录好友事件。剩余：WS handler 级不依赖数据库测试、显式版本/能力协商与 ACK/错误反馈细节。
 
 - **现状（事实）**：
   - 客户端 `lib/uchat_client/src/ws/mod.rs` 写循环发送 `Message::Binary(msg.to_frame())`；读循环只处理 `Message::Binary` 并调用 `ServerMessage::from_frame`，`Message::Text` 仅 debug 日志。
@@ -135,7 +135,7 @@
 - **优先级**：P0
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-004`
-- **进展**：已重写 `handle_admin_dashboard`：校验管理员 Cookie/session（401/403）、移除全部写操作 query、页面只读且仅显示会话序号/IP/创建时间而不输出原始 session_id；有 HTML 脱敏单元测试。剩余：HTTP 层匿名/普通用户/管理员集成测试与统一管理路由中间件（目前其它管理 handler 仍各自重复校验）。
+- **进展**：已重写 `handle_admin_dashboard`：校验管理员 Cookie/session（401/403）、移除全部写操作 query、页面只读且仅显示会话序号/IP/创建时间而不输出原始 session_id；有 HTML 脱敏单元测试；本地直连实测匿名/普通用户 401/403、管理员 200，兼容 `/manager` 与 `/manager/`。剩余：统一管理路由中间件（目前其它管理 handler 仍各自重复校验）与自动化 HTTP 集成测试。
 
 - **现状**：
   - `bin/server/src/api/handler/manager/dashboard.rs` 的 `handle_admin_dashboard` 未检查 Cookie/session，也没有校验管理员角色。
@@ -183,7 +183,7 @@
 - **优先级**：P0
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-002`、`ISSUE-003`、`ISSUE-005`
-- **进展**：新增 `server/src/security.rs`：bcrypt cost 12、登录成功透明重哈希、256-bit 随机会话令牌（64 hex）、按 IP 登录失败滑动窗口限速；认证相关数据库/内部错误改为通用提示，登录失败统一凭据无效不区分用户存在性；Cookie 通过 `authentication/cookie.rs` 统一生成/清除，`[server]` 新增 `cookie_secure`/`session_expire_secs`（有默认值）；新增哈希/令牌/限速/Cookie 单元测试。剩余：HTTP 层登录限速/错误语义集成测试、客户端会话安全存储评估（keyring）、HTTPS/TLS 部署说明。
+- **进展**：新增 `server/src/security.rs`：bcrypt cost 12、登录成功透明重哈希、256-bit 随机会话令牌（64 hex）、按 IP 登录失败滑动窗口限速；认证相关数据库/内部错误改为通用提示，登录失败统一凭据无效不区分用户存在性；Cookie 通过 `authentication/cookie.rs` 统一生成/清除，`[server]` 新增 `cookie_secure`/`session_expire_secs`（有默认值）；新增哈希/令牌/限速/Cookie 单元测试。**本地真实服务端验证**：不存在用户与错误密码均返回 401 统一文案；连续 10 次失败后第 11 次返回 429；登录 Set-Cookie 含 `HttpOnly/SameSite=Lax/Max-Age=7200`，退出返回 `Max-Age=0` 清除 Cookie；管理员登录后 200、普通用户 403。剩余：客户端会话安全存储评估（keyring）、HTTPS/TLS 部署说明、旧 cost 哈希在线重哈希的端到端断言。
 
 - **现状**：
   - `bin/server/src/api/request/user.rs` 注册与改密使用 `bcrypt::hash(password, 4)`，cost=4 过低。

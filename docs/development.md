@@ -55,6 +55,15 @@ docker run --rm -v "$PWD":/workspace -v /tmp/opencode/uchat-pub-cache:/home/dev/
   'flutter --no-version-check pub get && flutter --no-version-check analyze --no-fatal-infos && flutter --no-version-check test'
 ```
 
+真实服务端端到端测试（需先启动 `docker compose up -d`、初始化数据库并启动 server；脚本位于 `lib/uchat_client/tests/live_e2e.rs`，未设置 `UCHAT_LIVE_URL` 时自动跳过）：
+
+```bash
+docker run --rm --network host -v "$PWD":/workspace -w /workspace \
+  -e UCHAT_LIVE_URL=http://127.0.0.1:25597 \
+  flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
+  'SQLX_OFFLINE=true cargo test -p uchat_client --test live_e2e -- --nocapture'
+```
+
 注意：
 
 - 容器外直接执行 `cargo check` 可能因本机 OpenSSL 版本失败；`cargo fmt` 不依赖 OpenSSL，可在宿主机执行。

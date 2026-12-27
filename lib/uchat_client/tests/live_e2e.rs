@@ -1,0 +1,183 @@
+//! 可选的真实服务端端到端测试。
+//!
+//! 仅在设置 `UCHAT_LIVE_URL`（例如 `http://127.0.0.1:25597`）时运行，
+//! 需要已启动的 uchat-server 及 PostgreSQL/Redis/S3 兼容存储。
+//! 默认 `cargo test` 会打印 skip 并返回，不依赖外部环境。
+
+use std::time::Duration;
+
+use tokio::sync::broadcast;
+use tokio::time::{timeout, Instant};
+use uchat_client::event::ClientEvent;
+use uchat_client::UchatClient;
+
+fn temp_dir(tag: &str) -> std::path::PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let dir = std::env::temp_dir().join(format!(
+        "uchat-live-{tag}-{}-{nanos}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+async fn wait_for_event<F>(
+    rx: &mut broadcast::Receiver<ClientEvent>,
+    predicate: F,
+) -> ClientEvent
+where
+    F: Fn(&ClientEvent) -> bool,
+{
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(!remaining.is_zero(), "等待 WebSocket 事件超时");
+        match timeout(remaining, rx.recv()).await {
+            Ok(Ok(event)) if predicate(&event) => return event,
+            Ok(Ok(_)) => continue,
+            Ok(Err(broadcast::error::RecvError::Lagged(n))) => {
+                eprintln!("event receiver lagged {n}");
+                continue;
+            }
+            Ok(Err(broadcast::error::RecvError::Closed)) => {
+                panic!("event channel closed")
+            }
+            Err(_) => panic!("等待 WebSocket 事件超时"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn live_private_group_ws_events_and_cursor() {
+    let Ok(base_url) = std::env::var("UCHAT_LIVE_URL") else {
+        eprintln!("skip live e2e: UCHAT_LIVE_URL not set");
+        return;
+    };
+
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let password = "e2e-test-password-123";
+
+    let dir1 = temp_dir("client1");
+    let dir2 = temp_dir("client2");
+    let c1 = UchatClient::new(&base_url, &dir1.to_string_lossy()).unwrap();
+    let c2 = UchatClient::new(&base_url, &dir2.to_string_lossy()).unwrap();
+
+    let id1 = c1
+        .api
+        .register(&format!("e2e_user1_{unique}"), password)
+        .await
+        .unwrap();
+    let id2 = c2
+        .api
+        .register(&format!("e2e_user2_{unique}"), password)
+        .await
+        .unwrap();
+
+    c1.login(id1, password).await.unwrap();
+    c2.login(id2, password).await.unwrap();
+
+    c1.api.add_friend(id2).await.unwrap();
+    c1.refresh_contacts().await.unwrap();
+    c2.refresh_contacts().await.unwrap();
+    let group_id = c1
+        .api
+        .create_group(&format!("e2e_group_{unique}"), vec![id2])
+        .await
+        .unwrap();
+    c1.refresh_contacts().await.unwrap();
+    c2.refresh_contacts().await.unwrap();
+
+    let mut events2 = c2.subscribe_events();
+    c1.connect_ws().await.unwrap();
+    c2.connect_ws().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    // 私聊：客户端 -> 服务端 -> 双端广播 -> 客户端本地 SQLite + 事件
+    c1.send_message(id2, "hello private").await.unwrap();
+    let event = wait_for_event(&mut events2, |event| {
+        matches!(
+            event,
+            ClientEvent::NewMessage {
+                peer_id,
+                is_group: false,
+                message,
+            } if *peer_id == id1 && message.message == "hello private"
+        )
+    })
+    .await;
+    let ClientEvent::NewMessage { message, .. } = event else {
+        unreachable!()
+    };
+    assert!(
+        message.timestamp > 1_000_000_000_000,
+        "消息时间戳应为毫秒级: {}",
+        message.timestamp
+    );
+    let local_private = c2.query_local_messages(id1, false, None, None, 10).unwrap();
+    assert!(local_private
+        .iter()
+        .any(|m| m.message == "hello private" && m.timestamp == message.timestamp));
+
+    // 群聊
+    c1.send_group_message(group_id, "hello group").await.unwrap();
+    wait_for_event(&mut events2, |event| {
+        matches!(
+            event,
+            ClientEvent::NewMessage {
+                peer_id,
+                is_group: true,
+                message,
+            } if *peer_id == group_id && message.message == "hello group"
+        )
+    })
+    .await;
+    let local_group = c2.query_local_messages(group_id, true, None, None, 10).unwrap();
+    assert!(local_group.iter().any(|m| m.message == "hello group"));
+
+    // HTTP 增量接口 keyset：同一时间戳下 after_id 可区分已读边界
+    let pairs = c1
+        .api
+        .get_all_private_messages_after(0, Some(0), 500)
+        .await
+        .unwrap();
+    let pair = pairs
+        .iter()
+        .find(|p| p.message.message == "hello private")
+        .expect("HTTP after 接口应返回私聊消息");
+    let same_ts_with_zero_id = c1
+        .api
+        .get_all_private_messages_after(pair.message.timestamp, Some(0), 500)
+        .await
+        .unwrap();
+    assert!(same_ts_with_zero_id
+        .iter()
+        .any(|p| p.message.message_id == pair.message.message_id));
+    let after_self = c1
+        .api
+        .get_all_private_messages_after(
+            pair.message.timestamp,
+            Some(pair.message.message_id),
+            500,
+        )
+        .await
+        .unwrap();
+    assert!(!after_self
+        .iter()
+        .any(|p| p.message.message_id == pair.message.message_id));
+
+    // 退出登录广播给好友，客户端收到 ContactsUpdated 事件
+    c1.logout().await.unwrap();
+    wait_for_event(&mut events2, |event| {
+        matches!(event, ClientEvent::ContactsUpdated)
+    })
+    .await;
+
+    let _ = std::fs::remove_dir_all(dir1);
+    let _ = std::fs::remove_dir_all(dir2);
+}

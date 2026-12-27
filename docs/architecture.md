@@ -116,7 +116,7 @@ flowchart LR
 ### 2.3 管理后台接口
 
 - `/manager/**` 下所有管理 handler 读取 Cookie 并通过 `SessionManagerTrait::check_session_role` 检查 `RoleType::Admin`；未登录返回 401，非管理员返回 403。
-- `GET /manager/` 的 `handle_admin_dashboard` 已改为**只读概览**：必须管理员会话访问；不再接受 `clear_all` / `remove_user` 等写操作 query；页面不输出原始 `session_id`（仅显示会话序号、IP、创建时间）；会话管理继续通过受保护的管理 API 执行。对应 HTML 渲染有单元测试确保不泄露 session_id 与操作表单（`ISSUE-002`）。
+- `GET /manager`（兼容 `/manager/`）的 `handle_admin_dashboard` 已改为**只读概览**：必须管理员会话访问；不再接受 `clear_all` / `remove_user` 等写操作 query；页面不输出原始 `session_id`（仅显示会话序号、IP、创建时间）；会话管理继续通过受保护的管理 API 执行。对应 HTML 渲染有单元测试确保不泄露 session_id 与操作表单（`ISSUE-002`）。
 
 ### 2.4 WebSocket 实时通道与协议
 

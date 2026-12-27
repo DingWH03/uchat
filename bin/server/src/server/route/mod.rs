@@ -18,5 +18,10 @@ pub fn router() -> Router {
         .nest("/group", group::router())
         .nest("/message", message::router())
         .nest("/manager", manager::router())
+        // 兼容带尾斜杠的管理后台访问路径；权限校验由 handler 统一执行。
+        .route(
+            "/manager/",
+            get(handler::manager::dashboard::handle_admin_dashboard),
+        )
         .nest("/user", user::router())
 }
