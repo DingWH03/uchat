@@ -132,7 +132,7 @@ flowchart LR
 - 编解码边界：`MAX_FRAME_PAYLOAD = 1 MiB`、`MAX_MESSAGE_BYTES = 16 KiB`、事件内容/字符串长度上限；拒绝截断帧、尾随字节、错误方向/kind、非法 UTF-8 与超限声明，长度校验发生在分配前。
 - 服务端 `ws/mod.rs` 只处理 `Message::Binary` 并调用 `ClientMessage::from_frame`；收到 `Message::Text` 时记录告警并关闭连接。服务端私聊/群聊消息与 `event_broadcast` 统一用 `ServerMessage::to_frame()` 生成 `Message::Binary` 广播。
 - 客户端 `ws/mod.rs` 发送 `ClientMessage::to_frame()` 二进制帧，只处理 `Message::Binary` 并调用 `ServerMessage::from_frame`；发送前校验消息长度不超过 `MAX_MESSAGE_BYTES`；收到 `Message::Text` 记录告警。
-- 协议编解码与边界已有单元测试（`crate/uchat_model/tests/protocol.rs`）。剩余改进：显式的协议版本/能力协商、消息 ACK/错误回执、WS handler 级不依赖数据库的测试，以及待基础设施就绪后的真实双客户端端到端测试（`ISSUE-001` 保持待验收，不把缺失的集成验证标为完成）。
+- 协议编解码与边界已有单元测试（`crate/uchat_model/tests/protocol.rs`）；真实双客户端端到端测试已通过（`UCHAT_LIVE_URL` 门控的 `lib/uchat_client/tests/live_e2e.rs`，覆盖私聊/群聊/事件/毫秒时间戳/keyset 游标）。剩余改进：显式的协议版本/能力协商、消息 ACK/错误回执、WS handler 级不依赖数据库的测试（`ISSUE-001` 保持待验收，不把缺失项标为完成）。
 - 连接生命周期（自动重连、心跳失败状态、发送队列等）仍由 `ISSUE-009` 跟踪。
 
 ### 2.5 客户端增量同步与本地缓存
@@ -157,7 +157,7 @@ flowchart LR
 - 时间戳语义统一为**毫秒级 Unix 时间戳**：服务端消息写入使用 `timestamp_millis()`，模型注释、客户端乐观消息、Flutter 会话时间与消息气泡均按毫秒处理。
 - 增量接口使用稳定 keyset 游标：查询参数 `timestamp`（必填）、`after_id`（可选）、`limit`（默认 500，服务端裁剪到 1..=500）。服务端按 `timestamp, id` 排序，条件为 `timestamp > ts OR (timestamp = ts AND id > after_id)`；未传 `after_id` 的旧调用保持 `timestamp > ts` 语义。客户端分别保存 `last_message_ts/id` 与 `last_group_message_ts/id`，每个同步批次在同一个 SQLite 事务中写入消息与更新游标（`Storage::apply_sync_batch`），只有事务成功后才前进游标，并逐条广播 `NewMessage` 事件。
 - `SyncService::open_conversation` 按本地最新 `(ts, id)` 循环拉取直到不足一页，再标记已读；本地历史分页通过 `before_ts + before_id` 使用 `(timestamp, message_id)` 稳定翻页（FRB `queryLocalMessages` 参数已同步更新）。
-- 服务端 PostgreSQL/MySQL 增量查询改为运行时 `query_as`（不依赖 `.sqlx` 查询宏），并补充了 `timestamp, id` 组合索引脚本；尚未在真实数据库上执行集成验证（待基础设施）。
+- 服务端 PostgreSQL/MySQL 增量查询改为运行时 `query_as`（不依赖 `.sqlx` 查询宏），并补充了 `timestamp, id` 组合索引脚本；已在本地 PostgreSQL 实测同毫秒多条消息分页、 `after_id` 边界与 `limit=0` 裁剪；MySQL 的编译与执行验证仍待补（`ISSUE-010`）。
 - 客户端事件通过 `tokio::sync::broadcast` 广播，FRB 侧 `register_event_listener` 将 `ClientEvent` 转为 `ClientEventDto` 推给 Dart `StreamProvider`；广播容量 256，落后时会丢弃并继续（`ISSUE-009`）。
 - 仍待改进：`sync_all` 在登录/连接期间仍可能持有客户端状态锁并顺序下载头像；SQLite 同步访问、schema 版本化与头像缓存安全见 `ISSUE-008`/`ISSUE-009`。
 
@@ -216,11 +216,11 @@ Flutter 端目录职责：
 
 | 领域 | 当前状态 | 待办/问题编号 |
 |------|----------|---------------|
-| 实时消息 | 已统一二进制帧并加固解码边界（单元测试通过）；待 WS handler 级测试与真实双客户端集成验证 | ISSUE-001（待验收） |
-| 管理后台 | 仪表盘已加管理员鉴权、移除写操作并隐藏 session_id（渲染测试通过）；待 HTTP 级 401/403 与管理员访问集成测试 | ISSUE-002（待验收） |
+| 实时消息 | 已统一二进制帧并加固解码边界；单元测试与本地双客户端 live E2E（私聊/群聊/事件）通过；待 WS handler 级单元测试与显式版本协商/ACK | ISSUE-001（待验收） |
+| 管理后台 | 仪表盘已加管理员鉴权、移除写操作并隐藏 session_id；本地 HTTP 实测 `/manager` 与 `/manager/` 匿名 401、普通用户 403、管理员 200 且无 session_id 泄漏 | ISSUE-002（待验收） |
 | 配置与密钥 | 配置 Debug 已脱敏、示例模板对齐、新增配置解析/脱敏测试；日志中密码/session 已脱敏 | ISSUE-003（待验收） |
-| 认证安全 | bcrypt cost 12 + 登录透明升级、256-bit 随机令牌、Cookie 属性/退出清除、按 IP 登录限速、统一认证错误；客户端会话安全存储与完整 HTTP 集成测试待做 | ISSUE-004（待验收） |
-| 同步一致性 | 毫秒单位统一、`(timestamp, after_id)` keyset 游标、limit 1..=500、事务内消息+游标、SQLite 复合主键迁移与本地分页 tie-breaker；真实 PostgreSQL/MySQL 集成与 Flutter 验证待做 | ISSUE-005（待验收） |
+| 认证安全 | bcrypt cost 12 + 登录透明升级、256-bit 随机令牌、Cookie 属性/退出清除、按 IP 登录限速、统一认证错误；本地实测限速 429、Cookie 属性/清除与统一 401；客户端安全存储、HTTPS/TLS 与旧哈希重哈希 E2E 待做 | ISSUE-004（待验收） |
+| 同步一致性 | 毫秒单位统一、`(timestamp, after_id)` keyset 游标、limit 1..=500、事务内消息+游标、SQLite 复合主键迁移与本地分页 tie-breaker；本地 PostgreSQL 同毫秒分页/limit 裁剪与 Flutter analyze/test 验证通过；MySQL 验证待做 | ISSUE-005（待验收） |
 | 服务端并发 | 全局 `Arc<Mutex<Request/Manager>>` 覆盖 DB/Redis 调用，串行化请求 | ISSUE-006 |
 | 输入/授权 | 群消息读取/发送缺少成员校验；消息/用户名/头像大小与内容校验、上传路径清理、统一错误脱敏仍待补 | ISSUE-007 |
 | 客户端存储 | SQLite 无 `user_version` 版本迁移；同步 Mutex 阻塞；JSON 迁移每次启动重复；头像下载无上限/安全校验 | ISSUE-008 |

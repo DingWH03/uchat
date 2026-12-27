@@ -27,7 +27,7 @@
 - `.sqlx/` 当前只包含 PostgreSQL 查询缓存；`--features mysql` 离线构建尚不可用，见 `ISSUE-010`。
 - 容器内 `flutter_rust_bridge_codegen` 当前为 2.13.0，而项目依赖锁定 `flutter_rust_bridge = 2.11.1`；直接执行生成器会尝试升级依赖失败并产生版本不匹配的生成文件。在决定升级依赖或安装匹配 2.11.1 生成器之前，谨慎运行代码生成；本轮 `before_id` 参数对应的生成绑定已按 2.11.1 格式补充，后续应纳入 `ISSUE-011` 的工具链固定方案。
 - Flutter 3.50.3 已将 `package:flutter/material.dart` 标记为 deprecated（建议迁移到官方 `material_ui` 包）；当前静态分析会报告 12 条 `deprecated_member_use` info，使用 `flutter analyze --no-fatal-infos` 可通过且 `flutter test` 通过。迁移/版本策略见 `ISSUE-014`/`ISSUE-011`。
-- 当前还没有 PostgreSQL/MySQL/Redis/MinIO 本地实例；仓库已提供 `docker-compose.yml`，计划允许后续在 Docker 中逐步拉取镜像（网络较慢，不阻塞纯代码工作；截至本次提交镜像尚未拉取）。
+- 本地 `docker-compose.yml` 已拉取并验证启动 PostgreSQL/Redis/`pgsty/silo`（镜像已缓存；MySQL 尚未编排）；可用于运行 PostgreSQL 初始化脚本、服务端冒烟与 `live_e2e`，测试后可按需 `docker compose down -v` 清理数据卷。
 
 ### 1.2 容器内常用检查
 

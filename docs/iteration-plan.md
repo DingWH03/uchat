@@ -8,7 +8,7 @@
 - 架构决策：[adr/README.md](adr/README.md)
 - 文档总索引：[README.md](README.md)
 
-> 本轮检视基线：代码提交 `7181e41`（文档整理提交 `aefdbc9`）；阶段 1 P0 实现见各条目“进展”。当前环境暂无 PostgreSQL/Redis/MinIO 配套；需要真实基础设施的验证项明确标注“待基础设施”。
+> 本轮检视基线：代码提交 `7181e41`（文档整理提交 `aefdbc9`）；阶段 1 P0 实现见各条目“进展”。本地已通过 `docker compose` 启动 PostgreSQL/Redis/S3 兼容存储（`pgsty/silo`）并完成 PostgreSQL + 真实 WebSocket 集成验证；MySQL 与客户端安全存储等验证项仍明确标注待办。
 
 ## 1. 使用与维护规则
 
@@ -99,7 +99,7 @@
 
 ## 4. 问题详情
 
-> 说明：阶段 1 P0（`ISSUE-001`~`ISSUE-005`）的代码与 19 个 Rust 单元测试已落地；Flutter 侧 `analyze --no-fatal-infos` 与 `test` 已通过（仅 12 条 `material.dart` 弃用 info，迁移见 `ISSUE-014`）；数据库/Redis/MinIO/真实 WebSocket 集成测试待基础设施；因此 P0 条目暂标记“待验收”，验收证据补齐后再归档。
+> 说明：阶段 1 P0（`ISSUE-001`~`ISSUE-005`）的代码与 19 个 Rust 单元测试已落地；Flutter 侧 `analyze --no-fatal-infos` 与 `test` 已通过（仅 12 条 `material.dart` 弃用 info，迁移见 `ISSUE-014`）；本地 PostgreSQL/Redis/Silo 基础设施与真实 WebSocket `live_e2e`、HTTP 鉴权/限速/Cookie、同时间戳 keyset 分页均已实测通过。剩余差异（WS handler 级单测、显式协议版本/ACK、旧哈希重哈希 E2E、MySQL 验证、客户端安全存储/TLS 文档等）保留在各条目进展中，P0 条目暂标记“待验收”，验收项补齐后再归档。
 
 ### 4.1 P0 问题
 
@@ -135,7 +135,7 @@
 - **优先级**：P0
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-004`
-- **进展**：已重写 `handle_admin_dashboard`：校验管理员 Cookie/session（401/403）、移除全部写操作 query、页面只读且仅显示会话序号/IP/创建时间而不输出原始 session_id；有 HTML 脱敏单元测试；本地直连实测匿名/普通用户 401/403、管理员 200，兼容 `/manager` 与 `/manager/`。剩余：统一管理路由中间件（目前其它管理 handler 仍各自重复校验）与自动化 HTTP 集成测试。
+- **进展**：已重写 `handle_admin_dashboard`：校验管理员 Cookie/session（401/403）、移除全部写操作 query、页面只读且仅显示会话序号/IP/创建时间而不输出原始 session_id；有 HTML 脱敏单元测试；本地直连实测匿名/普通用户 401/403、管理员 200，`/manager` 与 `/manager/` 均兼容且页面无原始 session_id。剩余：统一管理路由中间件（目前其它管理 handler 仍各自重复校验）与自动化 HTTP 集成测试。
 
 - **现状**：
   - `bin/server/src/api/handler/manager/dashboard.rs` 的 `handle_admin_dashboard` 未检查 Cookie/session，也没有校验管理员角色。
@@ -210,7 +210,7 @@
 - **优先级**：P0
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-001`、`ISSUE-008`
-- **进展**：全链路消息时间戳统一为毫秒（Flutter 显示/乐观消息修正）；`AfterTimestampQuery` 增加可选 `after_id` 与 `clamp_after_limit(1..=500)`；PostgreSQL/MySQL 四个增量查询改为运行时 `query_as`，按 `(timestamp, id)` keyset 条件与排序，旧 `after_id` 缺失保持 `timestamp > ts` 兼容，脚本补充组合索引；客户端每类消息分别保存 `(ts, id)` 游标，`Storage::apply_sync_batch` 在单事务内写消息与游标，同步循环推进并在不前进时中断告警；`open_conversation` 循环拉取；SQLite `messages` 主键升级为 `(is_group, message_id)` 并带旧库迁移及测试；本地分页增加 `before_id`（FRB 绑定已同步补充），有存储/游标相关单测（共 6 个客户端测试）。剩余：真实 PostgreSQL/MySQL 执行验证与 MySQL 全量编译验证、Flutter 侧 `flutter analyze/test` 验证、模拟中途新增/失败回滚的更完整集成测试。
+- **进展**：全链路消息时间戳统一为毫秒（Flutter 显示/乐观消息修正）；`AfterTimestampQuery` 增加可选 `after_id` 与 `clamp_after_limit(1..=500)`；PostgreSQL/MySQL 四个增量查询改为运行时 `query_as`，按 `(timestamp, id)` keyset 条件与排序，旧 `after_id` 缺失保持 `timestamp > ts` 兼容，脚本补充组合索引；客户端每类消息分别保存 `(ts, id)` 游标，`Storage::apply_sync_batch` 在单事务内写消息与游标，同步循环推进并在不前进时中断告警；`open_conversation` 循环拉取；SQLite `messages` 主键升级为 `(is_group, message_id)` 并带旧库迁移及测试；本地分页增加 `before_id`（FRB 绑定已同步补充），有存储/游标相关单测（共 6 个客户端测试）。**本地 PostgreSQL 实测**：插入同毫秒 5 条消息后 `limit=2` 分页按 `(timestamp,id)` 连续翻页无重复/遗漏，`after_id` 可排除边界消息，`limit=0` 被裁剪为 1；`live_e2e` 私聊/群聊消息与同步通过。剩余：MySQL 编译与执行验证、模拟中途写入/失败回滚的更完整集成测试；Flutter `analyze --no-fatal-infos`/`test` 已通过。
 
 - **现状**：
   - 服务端消息写入使用 `Utc::now().timestamp_millis()`（毫秒，见 `db/postgresql/message.rs` 的 `add_message`/`add_group_message` 与 MySQL 对应实现），而 `uchat_model` 注释/Flutter 展示逻辑按秒换算（`DateTime.fromMillisecondsSinceEpoch(ts * 1000)`），客户端乐观消息用秒（`millisecondsSinceEpoch ~/ 1000`）；单位不一致会导致时间显示和游标错误。
