@@ -25,6 +25,8 @@
     --no-default-features --features postgres,session-redis,cache-redis
   ```
 - `.sqlx/` 当前只包含 PostgreSQL 查询缓存；`--features mysql` 离线构建尚不可用，见 `ISSUE-010`。
+- 容器内 `flutter_rust_bridge_codegen` 当前为 2.13.0，而项目依赖锁定 `flutter_rust_bridge = 2.11.1`；直接执行生成器会尝试升级依赖失败并产生版本不匹配的生成文件。在决定升级依赖或安装匹配 2.11.1 生成器之前，谨慎运行代码生成；本轮 `before_id` 参数对应的生成绑定已按 2.11.1 格式补充，后续应纳入 `ISSUE-011` 的工具链固定方案。
+- 当前还没有 PostgreSQL/MySQL/Redis/MinIO 本地实例；计划允许后续在 Docker 中逐步拉取镜像并补 `docker-compose.yml`（网络较慢，不阻塞纯代码工作）。
 
 ### 1.2 容器内常用检查
 
@@ -36,15 +38,20 @@ docker run --rm -v "$PWD":/workspace -w /workspace \
   flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
   'SQLX_OFFLINE=true cargo check --workspace --all-targets --no-default-features --features postgres,session-redis,cache-redis'
 
+# 根 workspace Rust 单元/集成测试
+docker run --rm -v "$PWD":/workspace -w /workspace \
+  flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
+  'SQLX_OFFLINE=true cargo test --workspace --no-default-features --features postgres,session-redis,cache-redis'
+
 # Flutter 侧 Rust bridge（独立 workspace）
 docker run --rm -v "$PWD":/workspace -w /workspace/flutter/uchat_app/rust \
   flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
   'cargo check --all-targets'
 
-# Flutter 依赖、静态分析与测试
-docker run --rm -v "$PWD":/workspace -w /workspace/flutter/uchat_app \
-  flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
-  'flutter pub get && flutter analyze && flutter test'
+# Flutter 依赖、静态分析与测试（建议挂载持久 pub-cache 避免每次重下）
+docker run --rm -v "$PWD":/workspace -v /tmp/opencode/uchat-pub-cache:/home/dev/.pub-cache \
+  -w /workspace/flutter/uchat_app flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
+  'flutter --no-version-check pub get && flutter --no-version-check analyze && flutter --no-version-check test'
 ```
 
 注意：
@@ -53,7 +60,42 @@ docker run --rm -v "$PWD":/workspace -w /workspace/flutter/uchat_app \
 - 目前 `cargo fmt --all -- --check` 对存量代码会报大量差异，尚未纳入通过门禁；格式化应作为独立 `style:` 提交处理。
 - 当前环境没有 PostgreSQL/Redis/MinIO 实例；涉及真实数据库/缓存的集成测试需等基础设施就绪或使用后续计划中的 `docker compose`，不能把仅编译通过描述为集成已验证。
 
-### 1.3 配置与初始化
+### 1.3 本地基础设施（Docker Compose）
+
+仓库提供 `docker-compose.yml`（开发/测试用途，包含 PostgreSQL、Redis、MinIO 与创建 `uchat` 桶的初始化容器）：
+
+```bash
+docker compose up -d
+docker compose ps
+# 清理（含数据卷，慎用）：
+# docker compose down -v
+```
+
+本地配置示例（写入未跟踪的 `config.toml`，按需修改）：
+
+```toml
+[database]
+url = "postgresql://uchat:uchat_dev_password@127.0.0.1:5432/uchat"
+type = "postgres"
+
+[redis.sessions]
+url = "redis://127.0.0.1:6379/0"
+[redis.events]
+url = "redis://127.0.0.1:6379/1"
+[redis.cache]
+url = "redis://127.0.0.1:6379/2"
+
+[minio]
+endpoint = "http://127.0.0.1:9000"
+access_key = "minioadmin"
+secret_key = "minioadmin"
+bucket = "uchat"
+base_url = "http://127.0.0.1:9000"
+```
+
+启动基础设施后执行 `python3 tools/init_postgresql.py` 初始化表结构。当前网络较慢时镜像拉取可能耗时，先保证纯代码/单元测试不被阻塞；需要 MySQL 验证时可停止展开 `init_mysql.py` 与 `mysql` feature 的缓存方案（见 `ISSUE-010`）。
+
+### 1.4 配置与初始化
 
 实际配置由 `CONFIG_PATH` 指定（默认 `config.toml`），结构以 `bin/server/src/config/model.rs` 为准：
 
@@ -64,6 +106,10 @@ type = "postgres" # 或 mysql（需启用对应 feature）
 
 [server]
 address = "0.0.0.0:25597"
+cookie_secure = false       # HTTPS 部署设为 true
+session_expire_secs = 7200  # 会话与 Cookie 有效期（秒）
+cookie_secure = false       # HTTPS 部署设为 true
+session_expire_secs = 7200  # 会话与 Cookie 有效期（秒）
 
 [redis.sessions]
 url = "redis://:password@host:6379/0"
@@ -97,7 +143,7 @@ storage_dir = "./data"
   RUST_LOG=debug cargo run -p uchat-server
   ```
   需要先准备上述数据库、Redis 和 MinIO；当前无配套基础设施时不要求执行这一步。
-- 更新 SQLx 离线缓存（当前仅 PostgreSQL）：
+- 更新 SQLx 离线缓存（当前仅 PostgreSQL；消息增量查询已改为运行时查询，其余 query! 仍需缓存）：
   ```bash
   SQLX_OFFLINE=false DATABASE_URL="postgresql://..." \
     cargo sqlx prepare --workspace -- \

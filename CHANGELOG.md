@@ -14,17 +14,25 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
-- 服务端消息增量接口（after）支持 `limit` 参数（默认 500），登录成功下发 `HttpOnly; SameSite=Lax` 的 `session_id` Cookie。
-- 客户端新增 SQLite 本地缓存、增量同步、事件广播、Cookie Jar 会话保持。
-- Flutter 端新增 Riverpod 状态管理、主框架/会话/通讯录/我的页面、服务器地址设置与聊天消息组件。
+- 服务端消息增量接口（after）支持 `limit` 参数（默认 500，裁剪到 1..=500）与可选 `after_id` keyset 游标；登录成功下发带 `HttpOnly; SameSite=Lax; Max-Age` 的 `session_id` Cookie。
+- 客户端新增 SQLite 本地缓存、增量同步、事件广播、Cookie Jar 会话保持；同步游标使用 `(timestamp, message_id)` 并在单事务中写消息与游标。
+- Flutter 端新增 Riverpod 状态管理、主框架/会话/通讯录/我的页面、服务器地址设置与聊天消息组件；消息时间戳统一按毫秒显示。
+- 服务端新增配置/安全模块：配置 Debug 脱敏、bcrypt cost 12 透明升级、256-bit 随机会话令牌、登录失败限速、Cookie Secure/清除、session 日志指纹。
 
 ### Changed
 
 - Flutter 登录页与聊天页重构，业务访问改为 repository/provider 结构；新增生成绑定。
+- WebSocket 数据通道统一为二进制 `FrameCodec` 帧，服务端/客户端拒绝文本业务帧，并增加帧/消息/事件长度与边界校验。
+- 管理后台 `/manager/` 改为仅管理员可访问的只读概览，不再执行写操作或输出原始 session_id。
+- SQLite `messages` 主键改为 `(is_group, message_id)` 并自动迁移旧单列主键库，防止私聊/群聊 ID 冲突。
+
+### 安全
+
+- 修复 `/manager/` 未鉴权访问；移除日志中的密码、原始 session 与配置密钥输出；认证错误响应统一脱敏。
 
 ### 已知问题
 
-- 客户端 WebSocket 使用二进制帧，服务端仍以 JSON 文本收发，协议尚未对齐（`ISSUE-001`），实时消息链路暂不可用；详情与修复计划见 `docs/iteration-plan.md`。
+- 阶段 1 P0 已实现并有 Rust 单元测试覆盖，但真实 PostgreSQL/MySQL/WebSocket 集成与 Flutter 完整门禁仍待基础设施与网络环境验证；详见 `docs/iteration-plan.md`。
 
 ## [1.0.0] - 2025-07-06
 

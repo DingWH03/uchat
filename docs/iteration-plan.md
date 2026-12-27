@@ -8,7 +8,7 @@
 - 架构决策：[adr/README.md](adr/README.md)
 - 文档总索引：[README.md](README.md)
 
-> 本轮检视基线：代码提交 `7181e41`（当前未提交的文档与配置模板整理见各条目说明）。当前环境暂无 PostgreSQL/Redis/MinIO 配套；需要真实基础设施的验证项明确标注“待基础设施”。
+> 本轮检视基线：代码提交 `7181e41`（文档整理提交 `aefdbc9`）；阶段 1 P0 实现见各条目“进展”。当前环境暂无 PostgreSQL/Redis/MinIO 配套；需要真实基础设施的验证项明确标注“待基础设施”。
 
 ## 1. 使用与维护规则
 
@@ -56,29 +56,29 @@
 
 | ID | 优先级 | 状态 | 领域 | 概述 |
 |----|--------|------|------|------|
-| [ISSUE-001](#issue-001) | P0 | 进行中 | 协议/实时消息 | WebSocket 客户端二进制帧与服务端 JSON 文本双向不一致，实时消息/事件不通 |
-| [ISSUE-002](#issue-002) | P0 | 待办 | 安全/管理后台 | `/manager/` 仪表盘未鉴权即可管理会话并泄露 session_id/IP |
-| [ISSUE-003](#issue-003) | P0 | 待办 | 安全/配置 | 启动日志输出密钥；示例配置/README 与实际配置结构不一致；`.env` 跟踪问题 |
-| [ISSUE-004](#issue-004) | P0 | 待办 | 认证/会话 | bcrypt cost 4、UUID v7 会话令牌、Cookie 属性/退出清理、错误信息泄漏与无限速 |
-| [ISSUE-005](#issue-005) | P0 | 待办 | 同步/数据一致性 | 毫秒/秒时间戳混用；timestamp 游标分页会漏同时间消息；limit 无上限；同步阻塞 |
+| [ISSUE-001](#issue-001) | P0 | 待验收 | 协议/实时消息 | WebSocket 统一二进制帧并加固解码边界；待 WS handler 级与真实集成验证 |
+| [ISSUE-002](#issue-002) | P0 | 待验收 | 安全/管理后台 | `/manager/` 仪表盘已鉴权、只读并隐藏 session_id；待 HTTP 级 401/403 集成验证 |
+| [ISSUE-003](#issue-003) | P0 | 待验收 | 安全/配置 | 配置 Debug 脱敏、示例配置/文档对齐、`.env` 移出跟踪；待完整日志审计验证 |
+| [ISSUE-004](#issue-004) | P0 | 待验收 | 认证/会话 | bcrypt cost 12 透明升级、256-bit 令牌、Cookie 属性/清除、登录限速；待完整集成测试 |
+| [ISSUE-005](#issue-005) | P0 | 待验收 | 同步/数据一致性 | 毫秒统一、keyset 游标、limit 裁剪、事务游标、SQLite 复合主键迁移；待 DB/Flutter 验证 |
 | [ISSUE-006](#issue-006) | P1 | 待办 | 服务端并发 | `AppState` 全局 `Mutex<Request/Manager>` 覆盖异步 I/O，串行化所有请求 |
 | [ISSUE-007](#issue-007) | P1 | 待办 | 服务端校验/授权 | 群接口缺成员校验；消息/用户名/头像缺限制；错误响应泄漏内部细节 |
 | [ISSUE-008](#issue-008) | P1 | 待办 | 客户端存储 | SQLite 无版本迁移；Mutex 阻塞；JSON 迁移重复；头像下载无上限/校验 |
 | [ISSUE-009](#issue-009) | P1 | 待办 | 客户端生命周期 | WS 无自动重连/状态反馈；旧连接/监听未清理；session 未恢复；事件落后丢弃 |
 | [ISSUE-010](#issue-010) | P1 | 待办 | 数据层 | 双数据库 SQL 重复；SQLx 缓存仅 PostgreSQL；无版本化迁移；索引不足 |
-| [ISSUE-011](#issue-011) | P1 | 待办 | 测试/CI/构建 | Rust 无测试、Flutter 仅 smoke；无 CI；工具链未固定；swagger 构建依赖外网；fmt/clippy 未过 |
+| [ISSUE-011](#issue-011) | P1 | 进行中 | 测试/CI/构建 | 已新增 19 个 Rust 单测；仍无 CI、工具链未固定、Flutter 覆盖少、swagger 依赖外网、fmt/clippy 未过 |
 | [ISSUE-012](#issue-012) | P1 | 进行中 | 仓库/文档/依赖 | 遗留 `bin/client`、重复 FFI 模块、版本号多源不一致、OpenAPI/README 漂移；本轮已完成文档/模板/目录整理（待审阅提交） |
 | [ISSUE-013](#issue-013) | P2 | 待办 | 运维/可观测性 | 无 health/ready、无优雅关闭、启动强依赖 MinIO/Redis、无本地 compose |
 | [ISSUE-014](#issue-014) | P2 | 待办 | Flutter 体验 | 中文硬编码、默认端口不一致、资料/密码错误处理、缺少头像上传/群成员选择等 |
 
-## 3. 建议执行批次与拍板点
+## 3. 执行批次与实施记录
 
 ### 3.1 推荐批次
 
 | 阶段 | 条目 | 目标 | 依赖/说明 |
 |------|------|------|-----------|
 | 阶段 0（本轮） | 已完成现有代码提交；文档与计划待审阅 | 先保存当前工作，建立文档基线与问题台账 | 文档/模板改动待确认后再提交 |
-| 阶段 1（P0 可用与安全） | `ISSUE-001`、`ISSUE-002`、`ISSUE-003`、`ISSUE-004`、`ISSUE-005` | 实时消息可用；关闭未鉴权后台；凭据与认证基线；同步不漏消息 | 001/002/003/004 大量可离线单元测试；005 的 SQLite/游标测试可离线，SQL/集成待 DB |
+| 阶段 1（P0 可用与安全） | `ISSUE-001`、`ISSUE-002`、`ISSUE-003`、`ISSUE-004`、`ISSUE-005` | 实时消息可用；关闭未鉴权后台；凭据与认证基线；同步不漏消息；当前均进入待验收 | 代码与 19 个 Rust 单测已在容器通过；真实 WS/数据库集成与 Flutter 分析/测试待完成验证 |
 | 阶段 2（P1 稳定与工程化） | `ISSUE-006`、`ISSUE-007`、`ISSUE-008`、`ISSUE-009`、`ISSUE-010`、`ISSUE-011`、`ISSUE-012` | 并发与授权/校验健全；本地存储可迁移；测试/CI 门禁与仓库整洁 | 010/011 的集成部分依赖基础设施；012 中已有本轮文档/模板整理 |
 | 阶段 3（P2 与产品） | `ISSUE-013`、`ISSUE-014`、feature-roadmap 候选 | 运维可观测、开发环境一键化、Flutter 体验与功能补齐 | 按产品优先级选择 |
 
@@ -97,17 +97,19 @@
 2. **数据库支持策略（`ISSUE-010`）**：PostgreSQL 作为主支持库并明确 MySQL 维护策略，还是继续双库等价维护（需双倍测试与 SQLx 缓存方案）。
 3. **数据库初始化方式**：保留 Python 脚本 + 新增版本化迁移（如 `sqlx migrate`），或仅保留迁移工具；需在动手前确定。
 
-## 4. 待办详情
+## 4. 问题详情
 
-### 4.1 P0 待办
+> 说明：阶段 1 P0（`ISSUE-001`~`ISSUE-005`）的代码与 19 个 Rust 单元测试已落地；Flutter 侧分析与测试在容器后台执行（网络较慢），数据库/Redis/MinIO 集成测试待基础设施；因此 P0 条目暂标记“待验收”，验收证据补齐后再归档。
+
+### 4.1 P0 问题
 
 <a id="issue-001"></a>
 ### ISSUE-001 WebSocket 双向协议不一致导致实时消息与事件不可用
-- **状态**：进行中
+- **状态**：待验收
 - **优先级**：P0
 - **来源**：第一轮整体检视（2026-12-27，基线 `7181e41`）
 - **关联**：`docs/adr/0002-websocket-protocol.md`、`ISSUE-006`、`ISSUE-009`
-- **进展**：维护者已拍板采用方案 A（统一二进制帧 FrameCodec，见 ADR-0002 Accepted）；正在实施协议对齐与边界测试。
+- **进展**：采用方案 A（统一二进制帧，ADR-0002 Accepted）。已完成协议对齐：客户端/服务端统一 Binary 帧、Text 拒绝并关闭/告警；服务端消息/事件均改为 `to_frame()` 广播；`frame/message/PublicEvent` 增加帧/消息/事件长度上限、尾随字节/截断/方向/UTF-8 边界校验与单元测试（`cargo test` 已通过）；架构文档与 CHANGELOG 已同步。剩余：WS handler 级不依赖数据库测试、显式版本/能力协商与 ACK/错误反馈细节、真实双客户端集成测试（待基础设施）。
 
 - **现状（事实）**：
   - 客户端 `lib/uchat_client/src/ws/mod.rs` 写循环发送 `Message::Binary(msg.to_frame())`；读循环只处理 `Message::Binary` 并调用 `ServerMessage::from_frame`，`Message::Text` 仅 debug 日志。
@@ -129,10 +131,11 @@
 
 <a id="issue-002"></a>
 ### ISSUE-002 管理后台 `/manager/` 未鉴权且暴露会话信息
-- **状态**：待办
+- **状态**：待验收
 - **优先级**：P0
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-004`
+- **进展**：已重写 `handle_admin_dashboard`：校验管理员 Cookie/session（401/403）、移除全部写操作 query、页面只读且仅显示会话序号/IP/创建时间而不输出原始 session_id；有 HTML 脱敏单元测试。剩余：HTTP 层匿名/普通用户/管理员集成测试与统一管理路由中间件（目前其它管理 handler 仍各自重复校验）。
 
 - **现状**：
   - `bin/server/src/api/handler/manager/dashboard.rs` 的 `handle_admin_dashboard` 未检查 Cookie/session，也没有校验管理员角色。
@@ -151,12 +154,11 @@
 
 <a id="issue-003"></a>
 ### ISSUE-003 敏感配置输出与示例配置/文档不一致
-- **状态**：待办
+- **状态**：待验收
 - **优先级**：P0
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-004`、`ISSUE-012`
-
-- **进展**：本轮工作区已整理 `config.toml.example`、`.env.example`、`.gitignore` 与 `README.md`（未提交，待审阅）；日志脱敏、配置解析测试与凭据处理尚未实施。
+- **进展**：`DatabaseConfig`/`RedisInstance`/`MinioConfig` 自定义 Debug 脱敏；`main` 仅输出监听地址与数据库类型，配置/启动失败改为非零退出码；认证/管理/WS 日志移除密码与原始 session（改用 `session_fingerprint`）；`config.toml.example` 与 `README`/`.env.example`/`.gitignore` 已整理（文档提交 `aefdbc9`）；新增配置解析与 Debug 脱敏测试。剩余：启动托管环境中的真实凭据轮换提醒、其它接口日志持续审计。
 - **现状**：
   - `bin/server/src/main.rs` 启动配置加载成功后执行 `info!("配置加载成功：{:?}", config)`，`AppConfig` 派生 `Debug`，会把数据库 URL（含密码）、Redis URL（含密码）、MinIO `secret_key` 写入日志。
   - `config.toml.example` 使用单个 `[redis] url`，而 `bin/server/src/config/model.rs` 要求 `[redis.sessions]`、`[redis.events]`、`[redis.cache]`（三处 `url`），按示例配置无法启动。
@@ -173,14 +175,15 @@
   - 启动日志不含任何密码/secret 字段（测试或代码审阅）；
   - 复制配置模板并按说明填写即可通过配置解析测试；
   - 文档命令可复现且无断链；`.env` 不被意外提交；
-  - 本轮已整理部分文档/模板（未提交），确认后归档对应文档变更。
+  - 文档/模板整理已随 `aefdbc9` 提交；配置脱敏与相关测试已随阶段 1 P0 实现落地。
 
 <a id="issue-004"></a>
 ### ISSUE-004 认证与会话安全基线不足
-- **状态**：待办
+- **状态**：待验收
 - **优先级**：P0
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-002`、`ISSUE-003`、`ISSUE-005`
+- **进展**：新增 `server/src/security.rs`：bcrypt cost 12、登录成功透明重哈希、256-bit 随机会话令牌（64 hex）、按 IP 登录失败滑动窗口限速；认证相关数据库/内部错误改为通用提示，登录失败统一凭据无效不区分用户存在性；Cookie 通过 `authentication/cookie.rs` 统一生成/清除，`[server]` 新增 `cookie_secure`/`session_expire_secs`（有默认值）；新增哈希/令牌/限速/Cookie 单元测试。剩余：HTTP 层登录限速/错误语义集成测试、客户端会话安全存储评估（keyring）、HTTPS/TLS 部署说明。
 
 - **现状**：
   - `bin/server/src/api/request/user.rs` 注册与改密使用 `bcrypt::hash(password, 4)`，cost=4 过低。
@@ -203,10 +206,11 @@
 
 <a id="issue-005"></a>
 ### ISSUE-005 同步游标、分页与时间戳语义导致漏消息/错序
-- **状态**：待办
+- **状态**：待验收
 - **优先级**：P0
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-001`、`ISSUE-008`
+- **进展**：全链路消息时间戳统一为毫秒（Flutter 显示/乐观消息修正）；`AfterTimestampQuery` 增加可选 `after_id` 与 `clamp_after_limit(1..=500)`；PostgreSQL/MySQL 四个增量查询改为运行时 `query_as`，按 `(timestamp, id)` keyset 条件与排序，旧 `after_id` 缺失保持 `timestamp > ts` 兼容，脚本补充组合索引；客户端每类消息分别保存 `(ts, id)` 游标，`Storage::apply_sync_batch` 在单事务内写消息与游标，同步循环推进并在不前进时中断告警；`open_conversation` 循环拉取；SQLite `messages` 主键升级为 `(is_group, message_id)` 并带旧库迁移及测试；本地分页增加 `before_id`（FRB 绑定已同步补充），有存储/游标相关单测（共 6 个客户端测试）。剩余：真实 PostgreSQL/MySQL 执行验证与 MySQL 全量编译验证、Flutter 侧 `flutter analyze/test` 验证、模拟中途新增/失败回滚的更完整集成测试。
 
 - **现状**：
   - 服务端消息写入使用 `Utc::now().timestamp_millis()`（毫秒，见 `db/postgresql/message.rs` 的 `add_message`/`add_group_message` 与 MySQL 对应实现），而 `uchat_model` 注释/Flutter 展示逻辑按秒换算（`DateTime.fromMillisecondsSinceEpoch(ts * 1000)`），客户端乐观消息用秒（`millisecondsSinceEpoch ~/ 1000`）；单位不一致会导致时间显示和游标错误。
@@ -349,16 +353,16 @@
 
 <a id="issue-011"></a>
 ### ISSUE-011 测试、CI、工具链与可复现构建缺口
-- **状态**：待办
+- **状态**：进行中
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-001`、`ISSUE-005`、`ISSUE-010`
 
 - **现状**：
-  - Rust 侧没有 `#[test]`/`#[tokio::test]` 测试（仅 `flutter/uchat_app/test/widget_test.dart` 一个 Flutter smoke test）；协议编解码、同步、存储、配置、认证等核心路径无回归保护。
+  - 阶段 1 P0 已新增 19 个 Rust 单测（协议 5、服务端配置/安全/授权 8、客户端存储/同步 6），`cargo test --workspace --no-default-features --features postgres,session-redis,cache-redis` 在容器内通过；Flutter 侧仍主要是 smoke test，且容器内 `flutter_rust_bridge_codegen` 版本（2.13.0）与项目锁定（2.11.1）不一致，生成器自动升级失败，本轮已按 2.11.1 格式补全一参数绑定。
   - 仓库没有 `.github/` CI、`rust-toolchain.toml`、clippy/deny 配置；历史提交直接进入 `master`，无自动门禁。
   - `cargo fmt --all -- --check` 对存量代码失败；`cargo check` 产生多处 warning（dead_code、unused must use、unused dependency `flutter_rust_bridge` 在 `lib/uchat_client`）。
-  - 宿主机 OpenSSL 4.1 导致 `openssl-sys` 失败，需依赖特定容器；`utoipa-swagger-ui` 构建需访问 GitHub 下载 Swagger UI，受限网络无法构建默认 feature；预生成 OpenAPI 文档未同步最新 `limit` 参数。
+  - 宿主机 OpenSSL 4.1 导致 `openssl-sys` 失败，需依赖特定容器；`utoipa-swagger-ui` 构建需访问 GitHub 下载 Swagger UI，受限网络无法构建默认 feature；预生成 OpenAPI 文档未同步 `limit`/`after_id`/新配置。
   - 当前 Flutter 验证需容器内 `flutter pub get/analyze/test`；本轮检视时基础设施/网络受限，完整结果需记录（已有命令见 `development.md`）。
 - **目标**：
   1. 建立测试矩阵并优先补纯逻辑/离线可测部分：模型/帧/事件编解码边界、同步游标与 SQLite 存储迁移、认证配置、业务授权（用 fake DB trait）；涉及真实 DB/Redis/MinIO 的集成测试用 docker-compose/testcontainers 并按环境跳过或单独 job。
@@ -374,7 +378,7 @@
 
 <a id="issue-012"></a>
 ### ISSUE-012 仓库结构、依赖与版本/文档一致性清理
-- **状态**：进行中（文档/模板整理已在本轮工作区完成，待审阅提交；代码清理待做）
+- **状态**：进行中（文档/模板整理已随 `aefdbc9` 提交；代码清理待做）
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-003`、`ISSUE-011`
@@ -382,7 +386,7 @@
 - **现状**：
   - `bin/client/` 仍在仓库但不在 workspace，不参与编译；`lib/uchat_client/src/ffi/` 与 `flutter/uchat_app/rust/src/api.rs` 存在重复 FFI 封装历史；`lib/uchat_client/Cargo.toml` 声明了未使用的 `flutter_rust_bridge` 依赖。
   - 版本号分散：`bin/server/Cargo.toml` 1.0.2、`crate/uchat_model` 0.1.0、`lib/uchat_client` 0.1.0、Flutter `1.0.0+1`、`CHANGELOG.md` 当前有 Unreleased/1.0.0，无根 `VERSION` 或一致性检查。
-  - 目录/文档：本轮检视已在工作区（未提交，待审阅）完成 `doc/api` → `docs/api` 迁移、`README.md`/`CONTRIBUTING.md`/`tools/README.md`/`flutter/uchat_app/README.md`/`CHANGELOG.md` 整理、`config.toml.example` 与配置模型对齐、新增 `.env.example` 并将 `.env` 移出跟踪。仍待做：OpenAPI 预生成文档未更新（缺少 `limit` 字段）、版本号未统一、旧文档/模板引用需持续校验；`.env` 移出跟踪后需提醒本地保留与轮换任何曾暴露的凭据。
+  - 目录/文档：已随 `aefdbc9` 完成 `doc/api` → `docs/api` 迁移、`README.md`/`CONTRIBUTING.md`/`tools/README.md`/`flutter/uchat_app/README.md`/`CHANGELOG.md` 整理、`config.toml.example` 与配置模型对齐、新增 `.env.example` 并将 `.env` 移出跟踪。仍待做：OpenAPI 预生成文档未更新（缺少 `limit`/`after_id`/新配置）、版本号未统一、旧文档/模板引用需持续校验；`.env` 移出跟踪后需提醒本地保留与轮换任何曾暴露的凭据。
   - 客户端 `docs/architecture.md` 之外，Flutter 默认服务器地址 `http://127.0.0.1:8080` 与服务端默认端口 `25597` 不一致；`intl` 等依赖使用分散。
 - **目标**：
   1. 清理/归档历史遗留：删除或迁移 `bin/client`（先确认无用途）；评估移除 `lib/uchat_client/src/ffi` 与无用 `flutter_rust_bridge` 依赖（确认无调用后）。
@@ -394,7 +398,7 @@
   - 无死代码参与构建/无 workspace 外遗留误导目录；依赖无 unused 警告；
   - 版本号单一来源且校验脚本/测试通过；
   - 文档链接/示例配置/README 与代码一致，旧 `doc/` 不再并存；
-  - 文档与配置模板整理结果经确认后提交（本轮保持未提交待审阅）。
+  - 文档与配置模板整理结果已随 `aefdbc9` 提交；后续代码清理与新文档变更继续按审阅流程执行。
 
 ### 4.3 P2 待办
 
@@ -406,9 +410,9 @@
 - **关联**：`ISSUE-010`、`ISSUE-011`
 
 - **现状**：
-  - 无 `/healthz`/`/readyz` 或版本/指标端点；日志仅 env_logger 文本，缺请求 ID/用户/会话/耗时等结构化字段；无优雅关闭（await 期间直接退出）与启动失败状态区分（多处 panic；`start()` 错误后 main 仍成功退出）。
+  - 无 `/healthz`/`/readyz` 或版本/指标端点；日志仅 env_logger 文本，缺请求 ID/用户/会话/耗时等结构化字段；无优雅关闭；配置/启动失败已改为非零退出码，但 Server 初始化内部仍有多处 panic。
   - 默认启动强依赖 Redis + MinIO（`StorageBackend::Minio` 硬编码并在启动时 `test_connection` panic），MinIO 不可用/本地开发未配置时无法启动；`[local]` 配置项存在但本地存储仅注释。
-  - 没有本地开发编排（PostgreSQL/MySQL、Redis、MinIO 需手工准备），也没有健康检查/测试数据初始化说明；目前维护者环境暂无配套设施。
+  - 本地开发编排已在 `docker-compose.yml` 补充 PostgreSQL/Redis/MinIO 与 MinIO 桶初始化（开发用途，镜像拉取待网络）；MySQL 与自动迁移尚未编排。
 - **目标**：
   1. 增加 `/healthz`（进程存活）与 `/readyz`（DB/Redis/可选对象存储状态）端点；结构化/可关联日志（不输出敏感信息）；优雅关闭处理连接与后台任务；启动失败以非零退出码并给出可操作错误。
   2. 明确并实现存储后端可选策略（如本地存储/禁用 MinIO 的 feature 或配置），让开发/测试可按需启动；为 Redis/DB 提供清晰 feature 配置与错误提示。

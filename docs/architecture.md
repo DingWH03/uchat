@@ -84,9 +84,12 @@ sequenceDiagram
     Bridge-->>UI: session_id
 ```
 
-- 服务端会话由 `SessionManagerTrait` 管理：默认 feature 使用 Redis（`session-redis`），关闭后可使用内存实现；会话默认过期时间 2 小时（Redis 分支滑动刷新）。
+- 服务端会话由 `SessionManagerTrait` 管理：默认 feature 使用 Redis（`session-redis`），关闭后可使用内存实现；会话默认过期时间 2 小时（可由 `[server].session_expire_secs` 配置，Redis 分支滑动刷新）。
+- 登录成功时密码校验使用 bcrypt（`BCRYPT_COST = 12`，旧低成本哈希在登录成功后透明重哈希）；会话令牌改为 256-bit 随机性（两个 UUID v4 拼接为 64 位十六进制字符串，见 `server/src/security.rs`）。
+- 登录 Cookie 通过 `session_cookie_header` 统一生成：`Path=/; HttpOnly; SameSite=Lax; Max-Age=<session_expire_secs>`，`[server].cookie_secure = true` 时附加 `Secure`；退出登录成功时下发 `Max-Age=0` 清除 Cookie。
+- 登录按 IP 做内存滑动窗口失败限速（默认 5 分钟内最多 10 次失败，超限返回 429）；对“用户不存在”和“密码错误”统一返回认证失败，认证相关数据库内部错误不再回传客户端；日志中的 session 标识使用不可逆指纹（`session_fingerprint`）。
 - 客户端 `ApiClient` 使用 `reqwest::cookie::Jar` 保存 `session_id`，登录成功时同时依赖 Set-Cookie 和本地兜底写入 Cookie；WebSocket 握手通过 Cookie 头携带 `session_id`。
-- 当前客户端启动时固定进入登录页，尚未使用 SQLite 中保存的历史 session 自动恢复登录。
+- 当前客户端启动时固定进入登录页，尚未使用 SQLite 中保存的历史 session 自动恢复登录；登录请求日志已移除密码字段。
 
 ### 2.2 HTTP REST 请求（普通用户接口）
 
@@ -107,36 +110,30 @@ flowchart LR
 
 - 路由按 `/auth`、`/user`、`/friend`、`/group`、`/message`、`/manager` 分组（见 `bin/server/src/server/route/`）。
 - 普通接口通过 `auth_with_session` 包装认证：从 Cookie 读取 `session_id`，调用 `SessionManagerTrait::check_session` 取得用户 ID，再把 `Arc<Mutex<Request>>` 与用户 ID 交给业务闭包。
-- 响应统一包装为 `RequestResponse<T> { status, code, message, data }`，其 `IntoResponse` 同时把 `code` 映射为 HTTP 状态码；业务错误目前多数直接返回数据库/内部错误字符串。
-- 服务端 `AppState` 只有两个全局锁：`request: Arc<Mutex<Request>>` 与 `manager: Arc<Mutex<Manager>>`。handler 在业务闭包内再次 `lock().await`，并在持有锁期间执行数据库/缓存/对象存储等异步调用。
+- 响应统一包装为 `RequestResponse<T> { status, code, message, data }`，其 `IntoResponse` 同时把 `code` 映射为 HTTP 状态码；认证与分页接口已改为脱敏错误提示，其余普通接口仍存在透传内部错误字符串的情况（`ISSUE-007` 继续清理）。
+- 服务端 `AppState` 只有两个全局锁：`request: Arc<Mutex<Request>>` 与 `manager: Arc<Mutex<Manager>>`。handler 在业务闭包内再次 `lock().await`，并在持有锁期间执行数据库/缓存/对象存储等异步调用（`ISSUE-006`）。
 
 ### 2.3 管理后台接口
 
-- `/manager/**` 下大多数 handler 自行读取 Cookie 并通过 `SessionManagerTrait::check_session_role` 检查 `RoleType::Admin`。
-- **例外（高风险）**：`GET /manager/` 的 `handle_admin_dashboard` 没有鉴权，直接根据 query 参数执行 `clear_all` / `remove_user` 操作，并在 HTML 中输出在线用户、原始 session_id 与 IP。该项已登记到 [iteration-plan.md](iteration-plan.md) 的 `ISSUE-002`。
+- `/manager/**` 下所有管理 handler 读取 Cookie 并通过 `SessionManagerTrait::check_session_role` 检查 `RoleType::Admin`；未登录返回 401，非管理员返回 403。
+- `GET /manager/` 的 `handle_admin_dashboard` 已改为**只读概览**：必须管理员会话访问；不再接受 `clear_all` / `remove_user` 等写操作 query；页面不输出原始 `session_id`（仅显示会话序号、IP、创建时间）；会话管理继续通过受保护的管理 API 执行。对应 HTML 渲染有单元测试确保不泄露 session_id 与操作表单（`ISSUE-002`）。
 
 ### 2.4 WebSocket 实时通道与协议
 
-模型层同时存在两套编码：
+按 [ADR-0002](adr/0002-websocket-protocol.md) 拍板结果，WebSocket 数据通道统一采用自定义二进制帧，REST 继续使用 JSON：
 
-1. **REST JSON**：`RequestResponse<T>`、请求 DTO 等基于 `serde_json`；目前服务端 WebSocket 文本消息也使用 `serde_json` 序列化 `ClientMessage` / `ServerMessage`。
-2. **自定义二进制帧**：`crate/uchat_model/src/frame.rs` 定义固定的 11 字节帧头：
+- 帧头固定 11 字节：
 
-   ```text
-   [ magic(2)="IM" | version(1)=1 | dir(1) | kind(1) | flags(2) | payload_len(4) | payload... ]
-   ```
+  ```text
+  [ magic(2)="IM" | version(1)=1 | dir(1) | kind(1) | flags(2) | payload_len(4) | payload... ]
+  ```
 
-   `ClientMessage`（C2S）与 `ServerMessage`（S2C）实现 `FrameCodec`；`PublicEvent` 也有独立二进制编解码。
-
-当前服务端与客户端的实际行为如下：
-
-| 方向 | 发送方当前行为 | 接收方当前行为 | 结果 |
-|------|----------------|----------------|------|
-| 客户端 → 服务端 | `lib/uchat_client/src/ws/mod.rs` 发送 `Message::Binary(ClientMessage::to_frame())` | `bin/server/src/api/handler/ws/mod.rs` 只解析 `Message::Text` JSON，`Message::Binary` 分支为空 | 私聊/群聊消息不会入库或转发 |
-| 服务端 → 客户端（消息） | `bin/server/src/api/request/message.rs` 用 `serde_json::to_string(&ServerMessage)` 发送 `Message::Text` | `lib/uchat_client/src/ws/mod.rs` 只处理 `Message::Binary` 并调用 `ServerMessage::from_frame` | 客户端忽略服务端消息 |
-| 服务端 → 客户端（事件） | `api/request/utils.rs::event_broadcast` 用 JSON Text 广播 `ServerMessage::Event` | 同上，只处理 Binary | 上线/下线/资料更新事件不会被客户端处理 |
-
-这是当前实时聊天链路不work的直接原因，作为 P0 事项登记为 `ISSUE-001`。后续需要在 ADR 中确定唯一协议（推荐统一为 `uchat_model::frame` 二进制帧，或统一为 JSON Text），并引入协议版本/能力协商与帧大小上限。
+- `ClientMessage`（C2S）、`ServerMessage`（S2C）实现 `FrameCodec`；`PublicEvent` 在 `ServerMessage::Event` 内使用独立二进制内容编码。
+- 编解码边界：`MAX_FRAME_PAYLOAD = 1 MiB`、`MAX_MESSAGE_BYTES = 16 KiB`、事件内容/字符串长度上限；拒绝截断帧、尾随字节、错误方向/kind、非法 UTF-8 与超限声明，长度校验发生在分配前。
+- 服务端 `ws/mod.rs` 只处理 `Message::Binary` 并调用 `ClientMessage::from_frame`；收到 `Message::Text` 时记录告警并关闭连接。服务端私聊/群聊消息与 `event_broadcast` 统一用 `ServerMessage::to_frame()` 生成 `Message::Binary` 广播。
+- 客户端 `ws/mod.rs` 发送 `ClientMessage::to_frame()` 二进制帧，只处理 `Message::Binary` 并调用 `ServerMessage::from_frame`；发送前校验消息长度不超过 `MAX_MESSAGE_BYTES`；收到 `Message::Text` 记录告警。
+- 协议编解码与边界已有单元测试（`crate/uchat_model/tests/protocol.rs`）。剩余改进：显式的协议版本/能力协商、消息 ACK/错误回执、WS handler 级不依赖数据库的测试，以及待基础设施就绪后的真实双客户端端到端测试（`ISSUE-001` 保持待验收，不把缺失的集成验证标为完成）。
+- 连接生命周期（自动重连、心跳失败状态、发送队列等）仍由 `ISSUE-009` 跟踪。
 
 ### 2.5 客户端增量同步与本地缓存
 
@@ -145,8 +142,8 @@ flowchart LR
     Login["登录成功 / connect_ws / 手动同步"] --> Sync["SyncService::sync_all"]
     Sync --> Contacts["sync_contacts：按更新时间戳拉取联系人"]
     Contacts --> SQLiteC["SQLite users/groups + sync_meta"]
-    Sync --> Msgs["sync_messages：按 last_message_ts 游标分页拉取"]
-    Msgs --> API["GET /message/*/after?timestamp=&limit="]
+    Sync --> Msgs["sync_messages：按 (timestamp, after_id) 游标分页拉取"]
+    Msgs --> API["GET /message/*/after?timestamp=&after_id=&limit="]
     API --> SQLiteM["SQLite messages/conversations"]
     Sync --> Avatars["cache_avatars：逐个下载头像文件"]
     Avatars --> Files["data_dir/avatars/*"]
@@ -155,33 +152,30 @@ flowchart LR
     FRB --> Riverpod["providers 刷新会话/通讯录"]
 ```
 
-- 本地 SQLite 表：`sync_meta`、`users`、`groups`、`conversations`、`messages`、`sessions`；头像文件保存在应用数据目录 `avatars/`。
-- `Storage::new` 建表后会扫描旧数据目录中的 `contacts.json`、`msg_u_*.json`、`msg_g_*.json` 并导入 SQLite（当前每次启动都会重复扫描，尚未记录迁移标记）。
-- 同步游标保存在 `sync_meta` 的 `last_message_ts` / `last_group_message_ts`，服务端接口按 `timestamp > after` + `LIMIT` 查询；客户端把每批最大 timestamp 作为下一轮游标。
-- 客户端事件通过 `tokio::sync::broadcast` 广播，FRB 侧 `register_event_listener` 将 `ClientEvent` 转为 `ClientEventDto` 推给 Dart `StreamProvider`；广播容量 256，落后时会丢弃并继续。
-- 当前同步与时间戳相关约束：
-  - 服务端消息时间戳使用 `Utc::now().timestamp_millis()`（毫秒），而模型注释、Flutter 列表/气泡的显示换算与客户端乐观消息使用秒级换算，单位不一致；
-  - 仅用 `timestamp > after` 无法处理同一毫秒内的多条消息，达到 `limit` 后可能漏消息；
-  - `AfterTimestampQuery.limit` 没有服务端上限校验（客户端默认 500）；
-  - `SyncService::open_conversation` 只拉取一次 500 条增量；`sync_messages` 在登录/连接 WebSocket 期间同步执行并阻塞客户端全局锁。
-
-以上同步一致性问题归入 `ISSUE-005`，存储与生命周期问题归入 `ISSUE-008`/`ISSUE-009`。
+- 本地 SQLite 表：`sync_meta`、`users`、`groups`、`conversations`、`messages`、`sessions`；头像文件保存在应用数据目录 `avatars/`。`messages` 主键为 `(is_group, message_id)`（私聊/群聊各自序列的 message_id 不会互相覆盖），旧单列主键库在启动时自动迁移并保留数据。
+- `Storage::new` 建表后会扫描旧数据目录中的 `contacts.json`、`msg_u_*.json`、`msg_g_*.json` 并导入 SQLite（当前每次启动都会重复扫描，尚未记录迁移标记，归入 `ISSUE-008`）。
+- 时间戳语义统一为**毫秒级 Unix 时间戳**：服务端消息写入使用 `timestamp_millis()`，模型注释、客户端乐观消息、Flutter 会话时间与消息气泡均按毫秒处理。
+- 增量接口使用稳定 keyset 游标：查询参数 `timestamp`（必填）、`after_id`（可选）、`limit`（默认 500，服务端裁剪到 1..=500）。服务端按 `timestamp, id` 排序，条件为 `timestamp > ts OR (timestamp = ts AND id > after_id)`；未传 `after_id` 的旧调用保持 `timestamp > ts` 语义。客户端分别保存 `last_message_ts/id` 与 `last_group_message_ts/id`，每个同步批次在同一个 SQLite 事务中写入消息与更新游标（`Storage::apply_sync_batch`），只有事务成功后才前进游标，并逐条广播 `NewMessage` 事件。
+- `SyncService::open_conversation` 按本地最新 `(ts, id)` 循环拉取直到不足一页，再标记已读；本地历史分页通过 `before_ts + before_id` 使用 `(timestamp, message_id)` 稳定翻页（FRB `queryLocalMessages` 参数已同步更新）。
+- 服务端 PostgreSQL/MySQL 增量查询改为运行时 `query_as`（不依赖 `.sqlx` 查询宏），并补充了 `timestamp, id` 组合索引脚本；尚未在真实数据库上执行集成验证（待基础设施）。
+- 客户端事件通过 `tokio::sync::broadcast` 广播，FRB 侧 `register_event_listener` 将 `ClientEvent` 转为 `ClientEventDto` 推给 Dart `StreamProvider`；广播容量 256，落后时会丢弃并继续（`ISSUE-009`）。
+- 仍待改进：`sync_all` 在登录/连接期间仍可能持有客户端状态锁并顺序下载头像；SQLite 同步访问、schema 版本化与头像缓存安全见 `ISSUE-008`/`ISSUE-009`。
 
 ### 2.6 事件与在线状态
 
-- 用户登录/退出时，`api/request/user.rs` 构造 `Event` 并调用 `event_broadcast`；事件通过好友列表缓存 `get_friends_ids` 找到好友，再尝试以 JSON Text 广播 `ServerMessage::Event(PublicEvent)`。
-- `Event.event_id` 目前固定为 `0`，`EventKind` 与事件内容存在不完全对应（如 `LoginOut` 也使用 `LoginIn`）；事件仅面向好友，群组/资料更新广播范围尚未完善。
+- 用户登录/退出时，`api/request/user.rs` 构造 `Event` 并调用 `event_broadcast`；事件通过好友列表缓存 `get_friends_ids` 找到好友，再以二进制帧广播 `ServerMessage::Event(PublicEvent)`。
+- `Event.event_id` 目前固定为 `0`，`EventKind` 与事件内容存在不完全对应（如 `LoginOut` 仍使用 `LoginIn`，事件模型待扩展）；事件仅面向好友，群组/资料更新广播范围尚未完善。
 - 客户端 `handle_public_event` 会把 `LoginIn`/`LoginOut`/`UpdateProfile` 转为 `ClientEvent::ContactsUpdated`，但没有实际发放 `OnlineStatusChanged`（后续可结合在线状态查询或事件载荷实现）。
 - `bin/server/src/event_manager/` 目前只有说明文件与空模块，未接入服务；多实例部署时事件广播仍依赖单实例内存中的会话/连接。
 
 ### 2.7 数据存储层
 
 - **服务端关系库**：`db::DB` 由 `InitDB + UserDB + FriendDB + GroupDB + MessageDB + ManagerDB` 组合而成；MySQL 与 PostgreSQL 各自实现同一 trait，SQL 与结构映射存在重复维护。
-- **SQLx 离线缓存**：仓库 `.sqlx/` 目录目前包含 40 个 PostgreSQL 查询缓存（无 MySQL 条目）。`tools/README.md` 给出的 `cargo sqlx prepare` 命令也只针对 PostgreSQL；启用 `mysql` feature 时无法仅依靠现有 `.sqlx` 离线构建。
-- **初始化脚本**：`tools/init_postgresql.py` / `tools/init_mysql.py` 直接执行建表、索引、视图和触发器脚本，没有版本化迁移表/schema 版本校验。
-- **Session/Cache**：`session-redis` 与 `cache-redis` 默认启用；关闭 feature 时使用内存实现。配置结构体中 `redis.sessions/events/cache` 三个实例字段始终存在，`config.toml.example` 目前仍是单个 `[redis]` 节的旧格式，需要修正（`ISSUE-003`）。
-- **对象存储**：`StorageBackend::Minio` 在启动时硬编码启用并执行 `test_connection()`，MinIO 不可用会导致服务启动失败；本地存储实现只有注释占位。
-- **启动失败处理**：数据库/Redis/MinIO 初始化失败时服务端多处 `panic!`，`main` 中 `start()` 返回错误后进程仍以成功码退出，缺少就绪检查与优雅关闭。
+- **SQLx 离线缓存**：仓库 `.sqlx/` 目录目前包含 40 个 PostgreSQL 查询缓存（无 MySQL 条目）。`tools/README.md` 给出的 `cargo sqlx prepare` 命令也只针对 PostgreSQL；启用 `mysql` feature 时无法仅依靠现有 `.sqlx` 离线构建。消息增量查询已改为运行时查询，其余查询仍使用 `query!` 宏；MySQL 编译/集成验证待 `ISSUE-010`/基础设施。
+- **初始化脚本**：`tools/init_postgresql.py` / `tools/init_mysql.py` 直接执行建表、索引、视图和触发器脚本，没有版本化迁移表/schema 版本校验；本轮已补充 `(timestamp, id)` 等组合索引（仅新库脚本生效，已有库需迁移）。
+- **Session/Cache**：`session-redis` 与 `cache-redis` 默认启用；关闭 feature 时使用内存实现。配置结构体中 `redis.sessions/events/cache` 三个实例字段始终存在；`config.toml.example` 已与配置模型对齐，并新增 `[server].cookie_secure` 与 `[server].session_expire_secs`（有默认值，兼容旧配置）。
+- **对象存储**：`StorageBackend::Minio` 在启动时硬编码启用并执行 `test_connection()`，MinIO 不可用会导致服务启动失败；本地存储实现只有注释占位（`ISSUE-013`）。
+- **启动失败处理**：数据库/Redis/MinIO 初始化失败时服务端多处仍 `panic!`；`main` 中配置加载失败或 `start()` 返回错误时已改为记录错误并以非零退出码退出；就绪检查、优雅关闭与把 panic 改为可读错误归入 `ISSUE-013`。
 
 ## 3. 模块职责与目录
 
@@ -203,10 +197,9 @@ flowchart LR
 ├── tools/                      # 数据库初始化、OpenAPI 转 Markdown 脚本
 ├── .sqlx/                      # SQLx 离线查询缓存（当前仅 PostgreSQL）
 ├── Cargo.toml / Cargo.lock     # 根 workspace
-├── config.toml.example         # 配置模板（需与 config/model.rs 对齐）
-├── .env                        # 当前已跟踪的环境变量文件（应改为 .env.example）
+├── config.toml.example         # 配置模板（已与 config/model.rs 对齐）
+├── .env.example                # 环境变量模板（.env 不再跟踪）
 ├── README.md / CONTRIBUTING.md / CHANGELOG.md / LICENSE
-└── doc/                        # 旧文档目录（建议迁移到 docs/api）
 ```
 
 Flutter 端目录职责：
@@ -221,21 +214,21 @@ Flutter 端目录职责：
 
 下列问题在 [iteration-plan.md](iteration-plan.md) 中均有编号、证据、目标与验收标准：
 
-| 领域 | 当前事实 | 问题编号 |
-|------|----------|----------|
-| 实时消息 | 客户端二进制帧与服务端 JSON 文本双向不一致，消息/事件链路不通 | ISSUE-001 |
-| 管理后台 | `GET /manager/` 未鉴权即可清空/移除会话并暴露 session_id/IP | ISSUE-002 |
-| 配置与密钥 | 启动日志打印完整配置（含数据库/Redis/MinIO 凭据）；示例配置与解析结构不一致 | ISSUE-003 |
-| 认证安全 | bcrypt cost 4、UUID v7 会话令牌、Cookie 缺 Secure/Max-Age、退出未清 Cookie、错误信息暴露 | ISSUE-004 |
-| 同步一致性 | 毫秒/秒单位混用；仅按 timestamp 游标分页会漏同毫秒消息；limit 无上限；同步阻塞锁 | ISSUE-005 |
+| 领域 | 当前状态 | 待办/问题编号 |
+|------|----------|---------------|
+| 实时消息 | 已统一二进制帧并加固解码边界（单元测试通过）；待 WS handler 级测试与真实双客户端集成验证 | ISSUE-001（待验收） |
+| 管理后台 | 仪表盘已加管理员鉴权、移除写操作并隐藏 session_id（渲染测试通过）；待 HTTP 级 401/403 与管理员访问集成测试 | ISSUE-002（待验收） |
+| 配置与密钥 | 配置 Debug 已脱敏、示例模板对齐、新增配置解析/脱敏测试；日志中密码/session 已脱敏 | ISSUE-003（待验收） |
+| 认证安全 | bcrypt cost 12 + 登录透明升级、256-bit 随机令牌、Cookie 属性/退出清除、按 IP 登录限速、统一认证错误；客户端会话安全存储与完整 HTTP 集成测试待做 | ISSUE-004（待验收） |
+| 同步一致性 | 毫秒单位统一、`(timestamp, after_id)` keyset 游标、limit 1..=500、事务内消息+游标、SQLite 复合主键迁移与本地分页 tie-breaker；真实 PostgreSQL/MySQL 集成与 Flutter 验证待做 | ISSUE-005（待验收） |
 | 服务端并发 | 全局 `Arc<Mutex<Request/Manager>>` 覆盖 DB/Redis 调用，串行化请求 | ISSUE-006 |
-| 输入/授权 | 群消息读取/发送缺少成员校验；头像/消息/用户名缺少大小与内容校验；对象路径直接拼文件名 | ISSUE-007 |
-| 客户端存储 | SQLite 无 schema 版本；Mutex 阻塞；JSON 迁移每次重复；头像下载无上限/安全校验 | ISSUE-008 |
-| 客户端生命周期 | WS 无自动重连/失败状态；旧连接/监听任务未取消；未实现自动登录；事件广播落后丢弃 | ISSUE-009 |
-| 数据库 | 双数据库 SQL 重复维护；仅 PostgreSQL SQLx 缓存；无版本化迁移；缺少稳定 keyset 索引 | ISSUE-010 |
-| 工程保障 | Rust 无测试、Flutter 仅一个 smoke test；无 CI/工具链固定；fmt/clippy 未过；swagger 构建依赖外网下载 | ISSUE-011 |
-| 仓库/文档 | `bin/client` 遗留、重复 FFI 模块、版本号多处不一致、README/示例配置/OpenAPI 漂移 | ISSUE-012 |
+| 输入/授权 | 群消息读取/发送缺少成员校验；消息/用户名/头像大小与内容校验、上传路径清理、统一错误脱敏仍待补 | ISSUE-007 |
+| 客户端存储 | SQLite 无 `user_version` 版本迁移；同步 Mutex 阻塞；JSON 迁移每次启动重复；头像下载无上限/安全校验 | ISSUE-008 |
+| 客户端生命周期 | WS 无自动重连/连接状态；旧连接/监听任务未取消；未实现自动登录；事件广播落后丢弃 | ISSUE-009 |
+| 数据库 | 双数据库 SQL 重复维护；仅 PostgreSQL SQLx 缓存；无版本化迁移；现有库索引升级路径未建 | ISSUE-010 |
+| 工程保障 | 已新增 19 个 Rust 单测（协议/配置/安全/授权/存储/同步）；仍无 CI/工具链固定，fmt/clippy 未过，swagger 下载依赖外网，Flutter 检查依赖容器网络 | ISSUE-011 |
+| 仓库/文档 | `bin/client` 遗留、重复 FFI 模块、版本号多处不一致、OpenAPI 预生成文档未同步；文档/模板整理已提交 | ISSUE-012（进行中） |
 | 运维可观测性 | 无 health/ready、结构化日志、优雅关闭；MinIO/Redis 强依赖启动；无本地 compose | ISSUE-013 |
-| Flutter 体验 | 中文硬编码无 i18n、默认端口错误、资料/密码修改错误处理不足、缺少头像上传/群成员选择等 | ISSUE-014 |
+| Flutter 体验 | 中文硬编码无 i18n、默认服务器端口仍为 8080、资料/密码修改错误处理不足、缺少头像上传/群成员选择等 | ISSUE-014 |
 
-> 说明：架构文档只描述当前实现与风险，不把计划中的目标写成已完成。实现变化后需同步修订本文件与相关 ADR。
+> 说明：架构文档只描述当前实现与风险，不把计划中的目标写成已完成。标记“待验收”表示代码与本地单元测试已落地，但仍需完整门禁、Flutter/数据库集成或环境验证；实现变化后需同步修订本文件与相关 ADR。
