@@ -48,16 +48,20 @@ impl Request {
 
 
 
-    /// 批量获取所有的用户和好友列表
+    /// 并发获取好友与群组列表，减少远程数据库往返延迟。
     pub async fn get_contact_list(&self, user_id: u32) -> RequestResponse<ContactList> {
-        let friends = match self.db.get_friends(user_id).await {
+        let (friends_res, groups_res) = tokio::join!(
+            self.db.get_friends(user_id),
+            self.db.get_groups(user_id)
+        );
+        let friends = match friends_res {
             Ok(friends) => friends,
             Err(e) => {
                 error!("获取好友列表失败: {}", e);
                 return RequestResponse::err("服务器内部错误");
             }
         };
-        let groups = match self.db.get_groups(user_id).await {
+        let groups = match groups_res {
             Ok(groups) => groups,
             Err(e) => {
                 error!("获取群组列表失败: {}", e);

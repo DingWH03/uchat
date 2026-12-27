@@ -126,6 +126,7 @@ flowchart LR
 - 普通接口通过 `auth_with_session` 包装认证：从 Cookie 读取 `session_id`，调用 `SessionManagerTrait::check_session` 取得用户 ID，再把 `Arc<Request>` 与用户 ID 交给业务闭包。`AppState` 持有不可变 `Arc<Request>`/`Arc<Manager>`，已移除覆盖异步 I/O 的全局互斥锁；bcrypt 计算迁移到 `spawn_blocking`。
 - 响应统一包装为 `RequestResponse<T> { status, code, message, data }`，其 `IntoResponse` 同时把 `code` 映射为 HTTP 状态码；认证与分页接口已改为脱敏错误提示，其余普通接口仍存在透传内部错误字符串的情况（`ISSUE-007` 继续清理）。
 - 所有请求共享同一个请求上下文但无全局业务互斥锁；请求/管理操作带 `x-request-id` 与耗时日志，公网提供 `/healthz`/`/readyz`（检查数据库/会话/缓存），启动与关闭失败非零退出并支持 SIGINT/SIGTERM 优雅关闭。
+- 远程基础设施延迟优化：联系人列表的数据库查询并发执行；好友在线状态批量查询在 Redis 实现中通过单次 pipeline（按 200 用户分批）获取 `user_sessions:*` 集合，避免 N 个好友产生 N 次串行/无界并发 Redis RTT；状态查询接口限制一次最多 500 个用户。
 
 ### 2.3 管理后台接口与管理面板
 

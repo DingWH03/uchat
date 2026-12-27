@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 ### Verification / Media (2026-12-27)
 - 在真实 PostgreSQL 18.7、Redis 与 RustFS(S3) 环境完成迁移 v1~v3、`/readyz`、`live_e2e` 全链路验证（迁移、好友/群管理、媒体上传、已读游标、事件、keyset 同步）；RustFS 媒体对象公开读取返回正确 `image/png`。
 - 媒体上传按魔数/扩展名返回精确 Content-Type（不再使用 `image/*` 等通配 MIME），确保浏览器/Flutter 图片渲染兼容。
+- 针对真实远程基础设施延迟：联系人列表好友/群组查询并发化；Redis 在线状态批量查询改为 pipeline（分批 200 用户），状态查询限制最多 500 个用户。
 
 ### Events / Protocol / i18n (2026-12-27)
 - 多会话登录/退出仅在首次上线与最后下线时广播在线事件；资料/头像更新会发出 UpdateProfile 事件并推进好友/群成员联系人时间戳，离线重连可同步新资料。

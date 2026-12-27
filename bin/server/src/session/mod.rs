@@ -12,7 +12,7 @@ use axum::extract::ws::Message;
 use chrono::DateTime;
 use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, net::{IpAddr}, sync::Arc};
+use std::{collections::{HashMap, HashSet}, net::{IpAddr}, sync::Arc};
 use tokio::sync::mpsc::UnboundedSender;
 use uchat_model::{RoleType, manager::UserSessionInfo};
 
@@ -103,6 +103,20 @@ pub trait SessionManagerTrait: Send + Sync {
     async fn check_session(&self, session_id: &str) -> Option<u32>;
     async fn check_session_role(&self, session_id: &str) -> Option<RoleType>;
     async fn get_sessions_by_user(&self, user_id: u32) -> Option<Vec<String>>;
+    /// 批量判断用户是否在线（默认实现逐个查询，Redis 实现使用 pipeline）。
+    async fn get_online_user_ids(&self, user_ids: &[u32]) -> HashSet<u32> {
+        let mut online = HashSet::new();
+        for &user_id in user_ids {
+            if self
+                .get_sessions_by_user(user_id)
+                .await
+                .is_some_and(|sessions| !sessions.is_empty())
+            {
+                online.insert(user_id);
+            }
+        }
+        online
+    }
     async fn register_sender(
         &self,
         session_id: &str,

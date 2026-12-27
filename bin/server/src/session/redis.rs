@@ -112,6 +112,30 @@ impl SessionManagerTrait for RedisSessionManager {
         }
     }
 
+    async fn get_online_user_ids(&self, user_ids: &[u32]) -> std::collections::HashSet<u32> {
+        const BATCH_SIZE: usize = 200;
+        let mut online = std::collections::HashSet::new();
+        for chunk in user_ids.chunks(BATCH_SIZE) {
+            let keys: Vec<String> = chunk
+                .iter()
+                .map(|id| format!("user_sessions:{}", id))
+                .collect();
+            match self.redis.smembers_batch(&keys).await {
+                Ok(results) => {
+                    for (user_id, sessions) in chunk.iter().zip(results) {
+                        if !sessions.is_empty() {
+                            online.insert(*user_id);
+                        }
+                    }
+                }
+                Err(e) => {
+                    log::warn!("批量查询在线用户失败: {}", e);
+                }
+            }
+        }
+        online
+    }
+
     async fn register_sender(&self, session_id: &str, sender: UnboundedSender<Message>) {
         self.sender_store.insert(session_id, sender);
     }

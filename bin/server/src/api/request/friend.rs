@@ -10,18 +10,13 @@ impl Request {
         &self,
         user_id: u32,
     ) -> Result<Vec<UserSimpleInfo>, RequestError> {
-        // 获取所有好友（从数据库）
         let all_friends = self.db.get_friends(user_id).await?;
-        // 过滤在线好友（根据 sessions 判断）
-        let mut online_friends = Vec::new();
-        for friend in all_friends {
-            let sessions = self.sessions.get_sessions_by_user(friend.user_id).await;
-            if sessions.is_some_and(|sessions| !sessions.is_empty()) {
-                online_friends.push(friend);
-            }
-        }
-
-        Ok(online_friends)
+        let ids: Vec<u32> = all_friends.iter().map(|f| f.user_id).collect();
+        let online = self.sessions.get_online_user_ids(&ids).await;
+        Ok(all_friends
+            .into_iter()
+            .filter(|f| online.contains(&f.user_id))
+            .collect())
     }
 
     /// 返回一个用户的好友列表
@@ -50,23 +45,15 @@ impl Request {
             None => return RequestResponse::ok("获取成功", Vec::new()),
         };
 
-        let session_manager = self.sessions.clone();
-        let futures = friends.into_iter().map(|friend| {
-            let session_manager = session_manager.clone();
-            async move {
-                let online = session_manager
-                    .get_sessions_by_user(friend.user_id)
-                    .await
-                    .is_some_and(|sessions| !sessions.is_empty());
-
-                UserSimpleInfoWithStatus {
-                    base: friend,
-                    online,
-                }
-            }
-        });
-
-        let result = futures::future::join_all(futures).await;
+        let ids: Vec<u32> = friends.iter().map(|f| f.user_id).collect();
+        let online = self.sessions.get_online_user_ids(&ids).await;
+        let result = friends
+            .into_iter()
+            .map(|friend| UserSimpleInfoWithStatus {
+                online: online.contains(&friend.user_id),
+                base: friend,
+            })
+            .collect();
 
         RequestResponse::ok("获取成功", result)
     }
@@ -76,22 +63,17 @@ impl Request {
         &self,
         user_ids: &[u32],
     ) -> RequestResponse<Vec<UserStatus>> {
-        let session_manager = self.sessions.clone();
-
-        // 生成异步任务，查询每个 user_id 是否在线，返回 UserStatus 结构体
-        let futures = user_ids.iter().map(|&user_id| {
-            let session_manager = session_manager.clone();
-            async move {
-                let online = session_manager
-                    .get_sessions_by_user(user_id)
-                    .await
-                    .is_some_and(|sessions| !sessions.is_empty());
-                UserStatus { user_id, online }
-            }
-        });
-
-        let result = futures::future::join_all(futures).await;
-
+        if user_ids.len() > 500 {
+            return RequestResponse::bad_request("查询用户数量超出限制");
+        }
+        let online = self.sessions.get_online_user_ids(user_ids).await;
+        let result = user_ids
+            .iter()
+            .map(|&user_id| UserStatus {
+                user_id,
+                online: online.contains(&user_id),
+            })
+            .collect();
         RequestResponse::ok("获取成功", result)
     }
     /// 发送好友申请；若对方已向自己发送申请则直接成为好友。

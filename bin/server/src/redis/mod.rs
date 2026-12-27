@@ -118,6 +118,19 @@ impl RedisClient {
         conn.srem(key, member).await
     }
 
+    /// 批量获取多个集合键的成员（单次 pipeline，降低远程 Redis RTT）。
+    pub async fn smembers_batch(&self, keys: &[String]) -> RedisResult<Vec<Vec<String>>> {
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut conn = self.get_conn().await?;
+        let mut pipe = redis::pipe();
+        for key in keys {
+            pipe.cmd("SMEMBERS").arg(key);
+        }
+        pipe.query_async(&mut *conn).await
+    }
+
     /// 获取集合 key 的所有成员
     pub async fn smembers(&self, key: &str) -> RedisResult<Vec<String>> {
         let mut conn = self.get_conn().await?;
