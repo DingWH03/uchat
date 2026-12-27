@@ -412,7 +412,7 @@
 - **现状**：
   - 无 `/healthz`/`/readyz` 或版本/指标端点；日志仅 env_logger 文本，缺请求 ID/用户/会话/耗时等结构化字段；无优雅关闭；配置/启动失败已改为非零退出码，但 Server 初始化内部仍有多处 panic。
   - 默认启动强依赖 Redis + MinIO（`StorageBackend::Minio` 硬编码并在启动时 `test_connection` panic），MinIO 不可用/本地开发未配置时无法启动；`[local]` 配置项存在但本地存储仅注释。
-  - 本地开发编排已在 `docker-compose.yml` 补充 PostgreSQL/Redis/MinIO 与 MinIO 桶初始化（开发用途，镜像拉取待网络）；MySQL 与自动迁移尚未编排。
+  - 本地开发编排已在 `docker-compose.yml` 补充 PostgreSQL/Redis 与 S3 兼容存储（因 MinIO 上游 2026 年移除公开镜像，暂用社区兼容分支 `pgsty/silo`；服务端启动自动建 bucket）；镜像拉取受网络影响尚未完成；MySQL 与自动迁移尚未编排。
 - **目标**：
   1. 增加 `/healthz`（进程存活）与 `/readyz`（DB/Redis/可选对象存储状态）端点；结构化/可关联日志（不输出敏感信息）；优雅关闭处理连接与后台任务；启动失败以非零退出码并给出可操作错误。
   2. 明确并实现存储后端可选策略（如本地存储/禁用 MinIO 的 feature 或配置），让开发/测试可按需启动；为 Redis/DB 提供清晰 feature 配置与错误提示。

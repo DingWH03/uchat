@@ -44,7 +44,7 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 - Flutter 3.50.3 / Dart 3.14.3 与 `flutter_rust_bridge` 2.11.1（用于构建客户端）
 - PostgreSQL 或 MySQL
 - Redis（默认 feature 启用）
-- MinIO（当前服务端启动时强制初始化）
+- S3 兼容对象存储（当前服务端启动时强制初始化；本地开发 compose 使用社区兼容分支 `pgsty/silo` 替代已下架的 MinIO 镜像）
 - Python 3.11+（运行数据库初始化脚本）
 
 当前宿主机可直接使用 Docker 镜像进行 Rust/Flutter 构建，例如 `flutter-rust-env:ubuntu24.04-3.50.3`；具体容器命令与已知环境限制（OpenSSL 版本、swagger 下载、SQLx 离线缓存）见 [docs/development.md](docs/development.md)。

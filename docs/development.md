@@ -63,7 +63,9 @@ docker run --rm -v "$PWD":/workspace -v /tmp/opencode/uchat-pub-cache:/home/dev/
 
 ### 1.3 本地基础设施（Docker Compose）
 
-仓库提供 `docker-compose.yml`（开发/测试用途，包含 PostgreSQL、Redis、MinIO 与创建 `uchat` 桶的初始化容器）：
+仓库提供 `docker-compose.yml`（开发/测试用途，包含 PostgreSQL、Redis 与 S3 兼容存储 `pgsty/silo`）：
+
+> 说明：MinIO 上游已于 2026 年移除公开 Docker 镜像（`minio/minio`、`minio/mc` 不可拉取），Compose 中改用社区维护的 API 兼容分支 `pgsty/silo`；服务端启动时会自动创建 bucket 与读取策略，无需单独 init 容器。
 
 ```bash
 docker compose up -d
