@@ -42,7 +42,7 @@ pub async fn handle_get_recent_messages(
         return ManagerResponse::<()>::unauthorized().into_response();
     };
 
-    let manager_lock = state.manager.lock().await;
+    let manager_lock = state.manager.clone();
 
     // 验证权限
     match manager_lock.check_session_role(&session_id).await {
@@ -83,7 +83,7 @@ pub async fn handle_get_user_recent_messages(
         return ManagerResponse::<()>::unauthorized().into_response();
     };
 
-    let manager_lock = state.manager.lock().await;
+    let manager_lock = state.manager.clone();
 
     // 验证权限
     match manager_lock.check_session_role(&session_id).await {
@@ -124,7 +124,7 @@ pub async fn handle_delete_message(
         return ManagerResponse::<()>::unauthorized().into_response();
     };
 
-    let manager_lock = state.manager.lock().await;
+    let manager_lock = state.manager.clone();
 
     // 验证权限
     match manager_lock.check_session_role(&session_id).await {
@@ -165,7 +165,7 @@ pub async fn handle_get_message(
         return ManagerResponse::<()>::unauthorized().into_response();
     };
 
-    let manager_lock = state.manager.lock().await;
+    let manager_lock = state.manager.clone();
 
     // 验证权限
     match manager_lock.check_session_role(&session_id).await {

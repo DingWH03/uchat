@@ -24,7 +24,7 @@ pub async fn handle_passwd(
     Json(payload): Json<PasswordRequest>,
 ) -> impl IntoResponse {
     debug!("处理更改密码请求: user_id={}", payload.user_id);
-    let request_lock = state.request.lock().await;
+    let request_lock = state.request.clone();
     request_lock
         .change_user_password(
             payload.user_id,

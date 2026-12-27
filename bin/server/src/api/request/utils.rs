@@ -5,6 +5,59 @@ use crate::api::error::RequestError;
 
 use super::Request;
 
+pub(crate) const MAX_USERNAME_CHARS: usize = 64;
+pub(crate) const MAX_PASSWORD_BYTES: usize = 128;
+pub(crate) const MIN_PASSWORD_LEN: usize = 8;
+pub(crate) const MAX_GROUP_NAME_CHARS: usize = 100;
+pub(crate) const MAX_GROUP_MEMBERS: usize = 500;
+pub(crate) const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
+
+pub(crate) fn validate_username(username: &str) -> Result<(), &'static str> {
+    if username.trim().is_empty() {
+        return Err("用户名不能为空");
+    }
+    if username.chars().count() > MAX_USERNAME_CHARS {
+        return Err("用户名长度超出限制");
+    }
+    if username.chars().any(|c| c.is_control()) {
+        return Err("用户名包含非法字符");
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_password(password: &str) -> Result<(), &'static str> {
+    if password.len() < MIN_PASSWORD_LEN {
+        return Err("密码长度至少为 8 位");
+    }
+    if password.len() > MAX_PASSWORD_BYTES {
+        return Err("密码长度超出限制");
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_message_content(message: &str) -> Result<(), &'static str> {
+    if message.trim().is_empty() {
+        return Err("消息内容不能为空");
+    }
+    if message.len() > uchat_model::message::MAX_MESSAGE_BYTES {
+        return Err("消息内容超出长度限制");
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_group_name(name: &str) -> Result<(), &'static str> {
+    if name.trim().is_empty() {
+        return Err("群名称不能为空");
+    }
+    if name.chars().count() > MAX_GROUP_NAME_CHARS {
+        return Err("群名称长度超出限制");
+    }
+    if name.chars().any(|c| c.is_control()) {
+        return Err("群名称包含非法字符");
+    }
+    Ok(())
+}
+
 impl Request {
     /// 获取群组成员ID列表
     /// 先查cache，如果未命中则查数据库并写入cache
@@ -51,5 +104,32 @@ impl Request {
             self.send_to_user(friend, message.clone()).await;
         }
         Ok(())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_username_and_password_bounds() {
+        assert!(validate_username("alice").is_ok());
+        assert!(validate_username(" ").is_err());
+        assert!(validate_username(&"a".repeat(MAX_USERNAME_CHARS + 1)).is_err());
+        assert!(validate_password("12345678").is_ok());
+        assert!(validate_password("short").is_err());
+        assert!(validate_password(&"a".repeat(MAX_PASSWORD_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn validates_message_and_group_limits() {
+        assert!(validate_message_content("hello").is_ok());
+        assert!(validate_message_content("   ").is_err());
+        assert!(
+            validate_message_content(&"a".repeat(uchat_model::message::MAX_MESSAGE_BYTES + 1))
+                .is_err()
+        );
+        assert!(validate_group_name("team").is_ok());
+        assert!(validate_group_name(" ").is_err());
+        assert!(validate_group_name(&"g".repeat(MAX_GROUP_NAME_CHARS + 1)).is_err());
     }
 }

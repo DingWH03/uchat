@@ -7,7 +7,13 @@ mod message;
 mod user;
 
 use crate::api::handler;
-use axum::{Router, routing::get};
+use axum::{
+    Router,
+    extract::DefaultBodyLimit,
+    routing::get,
+};
+
+const MAX_REQUEST_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 /// 公网 API：不包含管理后台与管理面板路由。
 pub fn public_router() -> Router {
@@ -19,6 +25,7 @@ pub fn public_router() -> Router {
         .nest("/group", group::router())
         .nest("/message", message::router())
         .nest("/user", user::router())
+        .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES))
 }
 
 /// 内部管理 API：仅由主服务的内部管理监听器挂载，供独立 `uchat-admin` 服务代理访问。
@@ -32,4 +39,5 @@ pub fn admin_router() -> Router {
             "/manager/",
             get(handler::manager::dashboard::handle_admin_dashboard),
         )
+        .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES))
 }

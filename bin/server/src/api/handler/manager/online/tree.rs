@@ -30,7 +30,7 @@ pub async fn handle_tree_online(
         return ManagerResponse::<()>::unauthorized().into_response();
     };
 
-    let manager_lock = state.manager.lock().await;
+    let manager_lock = state.manager.clone();
 
     // 验证 session 是否存在，并且拥有权限（管理员）
     match manager_lock.check_session_role(&session_id).await {

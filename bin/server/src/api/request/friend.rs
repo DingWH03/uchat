@@ -30,7 +30,7 @@ impl Request {
             Ok(list) => RequestResponse::ok("获取成功", list),
             Err(e) => {
                 error!("数据库获取好友列表失败: {}", e);
-                RequestResponse::err(format!("服务器错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -97,13 +97,26 @@ impl Request {
     /// 通过user_id添加好友
     /// 当前版本无需确认直接通过
     pub async fn add_friend(&self, user_id: u32, friend_id: u32) -> RequestResponse<()> {
+        if user_id == friend_id {
+            return RequestResponse::bad_request("不能添加自己为好友");
+        }
+        match self.db.get_userinfo(friend_id).await {
+            Ok(Some(_)) => {}
+            Ok(None) => return RequestResponse::bad_request("该用户不存在"),
+            Err(e) => {
+                error!("查询目标好友失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        }
         match self.db.add_friend(user_id, friend_id).await {
             Ok(_) => {
                 self.cache.invalidate_friends(user_id).await;
-                RequestResponse::ok("添加成功", ())},
+                self.cache.invalidate_friends(friend_id).await;
+                RequestResponse::ok("添加成功", ())
+            }
             Err(e) => {
-                error!("数据库错误：{}", e);
-                RequestResponse::bad_request("该用户不存在")
+                error!("添加好友数据库错误: {}", e);
+                RequestResponse::bad_request("添加好友失败，可能已是好友")
             }
         }
     }

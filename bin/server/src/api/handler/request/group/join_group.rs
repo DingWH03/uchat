@@ -30,8 +30,7 @@ pub async fn handle_join_group(
     debug!("处理加入群聊请求: {:?}", payload);
 
     auth_with_session(&state, &cookies, move | req, user_id | async move {
-        let req = req.lock().await;
-        req.join_group(user_id, payload.id).await
+                req.join_group(user_id, payload.id).await
     }).await
 
 }

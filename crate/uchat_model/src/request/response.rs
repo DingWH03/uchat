@@ -47,6 +47,15 @@ impl<T> RequestResponse<T> {
         }
     }
 
+    pub fn forbidden() -> Self {
+        Self {
+            status: false,
+            code: 403,
+            message: "权限不足".to_string(),
+            data: None,
+        }
+    }
+
     pub fn not_found() -> Self {
         Self {
             status: false,

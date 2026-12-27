@@ -24,8 +24,7 @@ pub async fn handle_list_friend(
     debug!("处理获取好友列表请求");
 
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req.get_friends(uid).await
+                req.get_friends(uid).await
     }).await
 }
 
@@ -47,7 +46,6 @@ pub async fn handle_list_friend_with_status(
     debug!("处理获取好友列表请求");
 
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req.get_friends_with_status(uid).await
+                req.get_friends_with_status(uid).await
     }).await
 }

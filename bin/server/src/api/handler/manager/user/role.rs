@@ -39,7 +39,7 @@ pub async fn handle_change_role(
         return ManagerResponse::<()>::unauthorized().into_response();
     };
 
-    let manager_lock = state.manager.lock().await;
+    let manager_lock = state.manager.clone();
 
     // 验证权限
     match manager_lock.check_session_role(&session_id).await {

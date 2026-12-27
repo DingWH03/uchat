@@ -5,6 +5,7 @@ use futures::{stream::FuturesUnordered, StreamExt};
 use log::{debug, error, warn};
 use uchat_model::{frame::FrameCodec, message::ServerMessage, MessageType};
 
+use super::utils::validate_message_content;
 use super::Request;
 
 
@@ -29,6 +30,28 @@ impl Request {
             );
             return;
         };
+        if let Err(message) = validate_message_content(msg) {
+            warn!("用户 {} 私聊消息校验失败: {}", sender_id, message);
+            return;
+        }
+        if receiver_id == sender_id {
+            warn!("用户 {} 不能给自己发送私聊消息", sender_id);
+            return;
+        }
+        match self.db.get_userinfo(receiver_id).await {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                warn!(
+                    "用户 {} 发送私聊消息失败: 接收用户 {} 不存在",
+                    sender_id, receiver_id
+                );
+                return;
+            }
+            Err(e) => {
+                error!("校验私聊接收用户 {} 失败: {}", receiver_id, e);
+                return;
+            }
+        }
         // 存储到数据库中
         match self
             .db
@@ -115,6 +138,21 @@ impl Request {
             );
             return;
         };
+        if let Err(message) = validate_message_content(msg) {
+            warn!("用户 {} 群聊消息校验失败: {}", sender_id, message);
+            return;
+        }
+        match self.get_group_member_ids(group_id).await {
+            Ok(member_ids) if member_ids.contains(&sender_id) => {}
+            Ok(_) => {
+                warn!("用户 {} 不是群组 {} 的成员，拒绝发送消息", sender_id, group_id);
+                return;
+            }
+            Err(e) => {
+                error!("校验群组 {} 成员关系失败: {}", group_id, e);
+                return;
+            }
+        }
         // 存储到数据库中
         match self.db.add_group_message(group_id, sender_id, msg).await {
             Ok((timestamp, message_id)) => {

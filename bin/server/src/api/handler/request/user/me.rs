@@ -27,8 +27,7 @@ pub async fn handle_get_me(
 ) -> impl IntoResponse {
     debug!("处理获取个人信息请求");
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req.get_userinfo(uid).await
+                req.get_userinfo(uid).await
     }).await
 }
 
@@ -50,8 +49,7 @@ pub async fn handle_put_me(
 ) -> impl IntoResponse {
     debug!("处理完整更新个人信息请求{:?}", payload);
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req.update_user_info_full(uid, payload).await
+                req.update_user_info_full(uid, payload).await
     }).await
 }
 
@@ -73,8 +71,7 @@ pub async fn handle_patch_me(
 ) -> impl IntoResponse {
     debug!("处理部分更新个人信息请求{:?}", payload);
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req.update_user_info_partial(uid, payload).await
+                req.update_user_info_partial(uid, payload).await
     }).await
 }
 
@@ -94,7 +91,6 @@ pub async fn handle_delete_me(
 ) -> impl IntoResponse {
     debug!("处理删除用户账号请求");
     auth_with_session(&state, &cookies, move | request_lock, uid | async move {
-        let request_lock = request_lock.lock().await;
-         request_lock.delete_user(uid).await
+                 request_lock.delete_user(uid).await
     }).await
 }

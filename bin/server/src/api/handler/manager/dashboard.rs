@@ -22,7 +22,7 @@ pub async fn handle_admin_dashboard(
         return uchat_model::ManagerResponse::<()>::unauthorized().into_response();
     };
 
-    let manager = state.manager.lock().await;
+    let manager = state.manager.clone();
     match manager.check_session_role(session_id).await {
         Some(role) if role.is_admin() => {}
         Some(role) => {

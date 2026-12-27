@@ -12,6 +12,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Security / Performance (2026-12-27)
+- 移除服务端全局业务互斥锁，认证哈希迁移到阻塞线程池，提升并发能力。
+- 群聊接口增加成员授权校验；消息/用户名/密码/群名/头像增加输入与大小限制；头像校验文件魔数与安全文件名；内部错误响应脱敏。
+- 事件 `event_id` 改为单调递增，退出登录使用独立 `LoginOut` 事件类型。
+
 ### Added
 
 - 新增独立 Rust 管理服务 `bin/admin`（`uchat-admin`）与 `admin/` Web 面板模块：同源代理 `/auth`、`/manager` 到主服务内部管理监听，支持管理员登录、在线用户/会话、用户/好友/角色与聊天记录管理；增加 Origin/CSRF 校验与安全响应头。

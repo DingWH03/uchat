@@ -40,7 +40,7 @@ pub async fn handle_check_session(
         return ManagerResponse::<()>::unauthorized().into_response();
     };
 
-    let request_lock = state.request.lock().await;
+    let request_lock = state.request.clone();
     // 通过会话id获取用户id
     request_lock
         .check_session_role(&session_id)

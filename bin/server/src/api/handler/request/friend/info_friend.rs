@@ -29,8 +29,7 @@ pub async fn handle_info_friend(
 ) -> impl IntoResponse {
     debug!("处理查看好友信息请求: {:?}", payload);
     auth_with_session(&state, &cookies, move |req, _uid| async move {
-        let req = req.lock().await;
-        req.get_userinfo(payload.id).await
+                req.get_userinfo(payload.id).await
     })
     .await
 }

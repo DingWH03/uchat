@@ -14,7 +14,7 @@ impl Manager {
             Ok(result) => ManagerResponse::ok("获取成功", result),
             Err(e) => {
                 error!("查看所有用户失败，检查数据库错误: {}", e);
-                ManagerResponse::err(format!("数据库错误：{}", e))
+                ManagerResponse::err("服务器内部错误")
             }
         }
     }
@@ -25,7 +25,7 @@ impl Manager {
             Ok(num) => ManagerResponse::ok("获取成功", num),
             Err(e) => {
                 error!("获取总用户人数失败，检查数据库错误: {}", e);
-                ManagerResponse::err(format!("数据库错误：{}", e))
+                ManagerResponse::err("服务器内部错误")
             }
         }
     }
@@ -36,7 +36,7 @@ impl Manager {
             Ok(_) => ManagerResponse::ok("修改成功", ()),
             Err(e) => {
                 error!("修改用户身份失败，检查数据库错误: {}", e);
-                ManagerResponse::err(format!("数据库错误：{}", e))
+                ManagerResponse::err("服务器内部错误")
             }
         }
     }
@@ -50,7 +50,7 @@ impl Manager {
             },
             Err(e) => {
                 error!("获取用户详细信息失败，检查数据库错误: {}", e);
-                ManagerResponse::err(format!("数据库错误：{}", e))
+                ManagerResponse::err("服务器内部错误")
             }
         }
     }
@@ -61,7 +61,7 @@ impl Manager {
             Ok(_) => ManagerResponse::ok("删除成功", ()),
             Err(e) => {
                 error!("删除用户失败，检查数据库错误: {}", e);
-                ManagerResponse::err(format!("数据库错误：{}", e))
+                ManagerResponse::err("服务器内部错误")
             }
         }
     }
@@ -72,7 +72,7 @@ impl Manager {
             Ok(result) => ManagerResponse::ok("获取成功", result),
             Err(e) => {
                 error!("获取好友失败，检查数据库错误: {}", e);
-                ManagerResponse::err(format!("数据库错误：{}", e))
+                ManagerResponse::err("服务器内部错误")
             }
         }
     }
@@ -83,7 +83,7 @@ impl Manager {
             Ok(_) => ManagerResponse::ok("删除成功", ()),
             Err(e) => {
                 error!("删除好友关系失败，检查数据库错误: {}", e);
-                ManagerResponse::err(format!("数据库错误：{}", e))
+                ManagerResponse::err("服务器内部错误")
             }
         }
     }

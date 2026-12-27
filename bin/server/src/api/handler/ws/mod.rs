@@ -20,7 +20,7 @@ pub async fn handle_socket(socket: WebSocket, session_id: String, state: AppStat
     let session_fp_for_task = session_fp.clone();
 
     // 注册发送端到 SessionManager
-    let req_lock = state.request.lock().await; // 获取 Request 的 Mutex 锁 (tokio::sync::Mutex)
+    let req_lock = state.request.clone(); // 获取 Request 的 Mutex 锁 (tokio::sync::Mutex)
     req_lock.register_session(&session_id, tx).await;
     info!("会话 {} 已注册到 SessionManager", session_fp);
     drop(req_lock); // 及时释放 Mutex 锁
@@ -64,7 +64,7 @@ pub async fn handle_socket(socket: WebSocket, session_id: String, state: AppStat
                     session_fp,
                     text.len()
                 );
-                let req_lock = state.request.lock().await;
+                let req_lock = state.request.clone();
                 req_lock
                     .send_to_session(&session_id, Message::Close(None))
                     .await;
@@ -76,7 +76,7 @@ pub async fn handle_socket(socket: WebSocket, session_id: String, state: AppStat
             }
             Ok(Message::Ping(pong)) => {
                 debug!("会话 {} 收到 Ping 消息", session_fp);
-                let request_lock = state.request.lock().await; // 获取 Request 的 Mutex 锁
+                let request_lock = state.request.clone(); // 获取 Request 的 Mutex 锁
                 request_lock
                     .send_to_session(&session_id, Message::Pong(pong))
                     .await;
@@ -97,7 +97,7 @@ pub async fn handle_socket(socket: WebSocket, session_id: String, state: AppStat
 
     // 连接断开后清理 SessionManager
     info!("WebSocket 连接断开。正在清理会话 {}", session_fp);
-    let req_lock = state.request.lock().await; // 获取 Request 的 Mutex 锁
+    let req_lock = state.request.clone(); // 获取 Request 的 Mutex 锁
     req_lock.unregister_session(&session_id).await;
     drop(req_lock);
     info!("WebSocket 处理任务结束，会话指纹: {}", session_fp);
@@ -109,7 +109,7 @@ async fn socket_handle_binary(session_id: &str, data: &[u8], state: AppState) {
         Ok(ClientMessage::SendMessage { receiver, message }) => {
             debug!("私聊：发送给 {}, 内容长度: {}", receiver, message.len());
 
-            let req_lock = state.request.lock().await;
+            let req_lock = state.request.clone();
             req_lock
                 .send_to_user_v2(session_id, receiver, &message)
                 .await;
@@ -117,7 +117,7 @@ async fn socket_handle_binary(session_id: &str, data: &[u8], state: AppState) {
 
         Ok(ClientMessage::SendGroupMessage { group_id, message }) => {
             debug!("群聊：群号 {}, 内容长度: {}", group_id, message.len());
-            let req_lock = state.request.lock().await;
+            let req_lock = state.request.clone();
             req_lock
                 .send_to_group_v2(session_id, group_id, &message)
                 .await;

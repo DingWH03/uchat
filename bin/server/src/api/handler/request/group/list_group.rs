@@ -24,7 +24,6 @@ pub async fn handle_list_group(
     debug!("处理获取群组列表请求");
 
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req.get_groups(uid).await
+                req.get_groups(uid).await
     }).await
 }

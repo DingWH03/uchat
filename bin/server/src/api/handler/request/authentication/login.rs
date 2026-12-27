@@ -34,7 +34,7 @@ pub async fn handle_login(
 ) -> impl IntoResponse {
     debug!("处理登录请求: userid={} 来自 IP: {}", payload.userid, addr.ip());
 
-    let mut request = state.request.lock().await;
+    let request = state.request.clone();
     let resp = request
         .login(payload.userid, &payload.password, addr.ip())
         .await;

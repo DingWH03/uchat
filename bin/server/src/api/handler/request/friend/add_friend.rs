@@ -30,8 +30,7 @@ pub async fn handle_add_friend(
     debug!("处理添加好友请求: {:?}", payload);
 
     auth_with_session(&state, &cookies, move |req, uid| async move {
-        let req = req.lock().await;
-        req.add_friend(uid, payload.id).await
+                req.add_friend(uid, payload.id).await
     })
     .await
 }

@@ -31,8 +31,8 @@ pub async fn handle_info_group(
 ) -> impl IntoResponse {
     debug!("处理查看群组信息请求: {:?}", payload);
 
-    auth_with_session(&state, &cookies, move | req, _uid | async move {
-        let req = req.lock().await;
-        req.get_groupinfo(payload.id).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_groupinfo(uid, payload.id).await
+    })
+    .await
 }

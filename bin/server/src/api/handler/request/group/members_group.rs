@@ -31,9 +31,9 @@ pub async fn handle_members_group(
 ) -> impl IntoResponse {
     debug!("处理查询群聊成员请求: {:?}", payload);
 
-    auth_with_session(&state, &cookies, move | req, _uid | async move {
-        let req = req.lock().await;
-        req.get_group_members(payload.id).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_group_members(uid, payload.id).await
+    })
+    .await
 
 }

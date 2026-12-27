@@ -1,8 +1,12 @@
 // api/request/user
+use super::utils::{
+    validate_password, validate_username, MAX_AVATAR_BYTES, MAX_PASSWORD_BYTES,
+};
 use super::Request;
 use crate::db::error::DBError;
 use crate::security::{
-    generate_session_token, hash_password, password_needs_rehash, verify_password,
+    generate_session_token, hash_password_blocking, password_needs_rehash,
+    verify_password_blocking,
 };
 use log::{error, info, warn};
 use std::net::IpAddr;
@@ -16,13 +20,16 @@ impl Request {
     /// 用户名和密码不可为空
     /// 返回 'Ok(Some(user_id))' 如果注册成功
     pub async fn register(&self, username: &str, password: &str) -> RequestResponse<u32> {
-        // 检查用户名和密码是否为空
-        if username.is_empty() || password.is_empty() {
-            warn!("用户名或密码不能为空");
-            return RequestResponse::bad_request("用户名密码不得为空");
+        if let Err(message) = validate_username(username) {
+            warn!("注册用户名校验失败: {}", message);
+            return RequestResponse::bad_request(message);
         }
-        // Hash the password
-        let hashed_password = match hash_password(password) {
+        if let Err(message) = validate_password(password) {
+            warn!("注册密码校验失败: {}", message);
+            return RequestResponse::bad_request(message);
+        }
+        // Hash the password（bcrypt 放到阻塞线程池，避免占用异步线程）
+        let hashed_password = match hash_password_blocking(password.to_string()).await {
             Ok(hashed) => hashed,
             Err(e) => {
                 error!("加密密码处理失败: {}", e);
@@ -49,10 +56,12 @@ impl Request {
         old_password_hashed: &str,
         new_password: &str,
     ) -> RequestResponse<()> {
-        // 检查用户名和密码是否为空
-        if new_password.is_empty() {
-            warn!("密码不能为空");
-            return RequestResponse::bad_request("密码不得为空");
+        if let Err(message) = validate_password(new_password) {
+            warn!("修改密码校验失败: {}", message);
+            return RequestResponse::bad_request(message);
+        }
+        if old_password_hashed.is_empty() || old_password_hashed.len() > MAX_PASSWORD_BYTES {
+            return RequestResponse::unauthorized();
         }
         let password_hash = match self.db.get_password_hash(user_id).await {
             Ok(password) => password,
@@ -68,15 +77,21 @@ impl Request {
             }
         };
 
-        match verify_password(old_password_hashed, &password_hash) {
+        match verify_password_blocking(
+            old_password_hashed.to_string(),
+            password_hash.clone(),
+        )
+        .await
+        {
             Ok(true) => {
-                let new_hashed_password = match hash_password(new_password) {
-                    Ok(hashed) => hashed,
-                    Err(e) => {
-                        error!("新密码加密失败: {}", e);
-                        return RequestResponse::err("服务器内部错误");
-                    }
-                };
+                let new_hashed_password =
+                    match hash_password_blocking(new_password.to_string()).await {
+                        Ok(hashed) => hashed,
+                        Err(e) => {
+                            error!("新密码加密失败: {}", e);
+                            return RequestResponse::err("服务器内部错误");
+                        }
+                    };
                 match self.db.update_password(user_id, &new_hashed_password).await {
                     Ok(_) => {
                         info!("用户 {} 密码更改成功", user_id);
@@ -102,10 +117,15 @@ impl Request {
     /// 返回 'Ok(Some(session_cookie))' 如果登陆成功
     /// 返回 'Ok(None)' 如果用户不存在或密码错误
     /// 可以重复登陆，会分发不同的cookie
-    pub async fn login(&mut self, id: u32, password: &str, ip: IpAddr) -> RequestResponse<String> {
+    pub async fn login(&self, id: u32, password: &str, ip: IpAddr) -> RequestResponse<String> {
         if self.login_limiter.is_limited(ip) {
             warn!("登录被限速: userid={} ip={}", id, ip);
             return RequestResponse::too_many_requests();
+        }
+        if password.is_empty() || password.len() > MAX_PASSWORD_BYTES {
+            self.login_limiter.record_failure(ip);
+            warn!("登录失败: userid={} ip={} 原因=凭据无效", id, ip);
+            return RequestResponse::unauthorized();
         }
 
         let (password_hash, role) = match self.db.get_user_password_and_role(id).await {
@@ -121,7 +141,7 @@ impl Request {
             }
         };
 
-        let valid = match verify_password(password, &password_hash) {
+        let valid = match verify_password_blocking(password.to_string(), password_hash.clone()).await {
             Ok(valid) => valid,
             Err(e) => {
                 error!("密码校验失败: {}", e);
@@ -137,7 +157,7 @@ impl Request {
 
         // 旧低成本的密码哈希在登录成功后透明升级
         if password_needs_rehash(&password_hash) {
-            match hash_password(password) {
+            match hash_password_blocking(password.to_string()).await {
                 Ok(new_hash) => match self.db.update_password(id, &new_hash).await {
                     Ok(_) => info!("用户 {} 密码哈希已升级", id),
                     Err(e) => warn!("用户 {} 密码哈希升级写入失败: {:?}", id, e),
@@ -156,7 +176,7 @@ impl Request {
         info!("用户 {} 登录成功: ip={}", id, ip);
         // 广播用户上线事件
         let ev = Event {
-            event_id: 0, // 事件ID需要按序生成，当前未完成
+            event_id: Event::next_id(),
             timestamp: chrono::Utc::now().timestamp(),
             actor_kind: ActorKind::User,
             content: Some(uchat_model::event::EventContent::LoginIn(
@@ -185,13 +205,13 @@ impl Request {
             self.sessions.delete_session(session_id).await;
             // 广播用户下线事件
             let ev = Event {
-                event_id: 0, // 事件ID需要按序生成，当前未完成
+                event_id: Event::next_id(),
                 timestamp: chrono::Utc::now().timestamp(),
                 actor_kind: ActorKind::User,
                 content: Some(uchat_model::event::EventContent::LoginOut),
                 actor_user_id: Some(user_id),
                 actor_group_id: None,
-                event_kind: EventKind::LoginIn, // TODO(ISSUE-001/事件模型): EventKind 缺少 LoginOut
+                event_kind: EventKind::LoginOut,
             };
             match self.event_broadcast(user_id, ev.to_public()).await{
                 Ok(_) => (),
@@ -222,7 +242,7 @@ impl Request {
             }
             Err(e) => {
                 error!("获取用户的详细信息失败，检查数据库错误: {}", e);
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -232,7 +252,7 @@ impl Request {
             Ok(()) => RequestResponse::ok("注销成功", ()),
             Err(e) => {
                 error!("注销用户账号失败，检查数据库错误: {}", e);
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -242,7 +262,7 @@ impl Request {
             Ok(timestamps) => RequestResponse::ok("获取成功", timestamps),
             Err(e) => {
                 error!("获取用户更新时间戳失败，检查数据库错误: {}", e);
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -252,11 +272,17 @@ impl Request {
         id: u32,
         update: UpdateUserRequest,
     ) -> RequestResponse<()> {
+        if let Err(message) = validate_username(&update.username) {
+            return RequestResponse::bad_request(message);
+        }
+        let update = UpdateUserRequest {
+            username: update.username.trim().to_string(),
+        };
         match self.db.update_user_info_full(id, update).await {
             Ok(_) => RequestResponse::ok("更新成功", ()),
             Err(e) => {
                 error!("更新信息失败，检查数据库错误: {}", e);
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -266,11 +292,19 @@ impl Request {
         id: u32,
         update: PatchUserRequest,
     ) -> RequestResponse<()> {
+        if let Some(username) = update.username.as_deref() {
+            if let Err(message) = validate_username(username) {
+                return RequestResponse::bad_request(message);
+            }
+        }
+        let update = PatchUserRequest {
+            username: update.username.map(|name| name.trim().to_string()),
+        };
         match self.db.update_user_info_partial(id, update).await {
             Ok(_) => RequestResponse::ok("更新成功", ()),
             Err(e) => {
                 error!("更新信息失败，检查数据库错误: {}", e);
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -283,6 +317,18 @@ impl Request {
         file_name: &str,
         content_type: &str,
     ) -> RequestResponse<String> {
+        if file_bytes.is_empty() || file_bytes.len() > MAX_AVATAR_BYTES {
+            return RequestResponse::bad_request("头像文件大小超出限制");
+        }
+        if file_name.is_empty()
+            || file_name.len() > 64
+            || file_name.contains("..")
+            || !file_name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        {
+            return RequestResponse::bad_request("头像文件名不合法");
+        }
         // 构建路径
         let timestamp = chrono::Utc::now().timestamp();
         let new_file_name = format!("{}_{}", timestamp, file_name);

@@ -18,6 +18,22 @@ pub fn verify_password(password: &str, hash: &str) -> Result<bool, bcrypt::Bcryp
     bcrypt::verify(password, hash)
 }
 
+/// 在阻塞线程池中执行 CPU 密集型 bcrypt 哈希，避免占用异步运行时线程。
+pub async fn hash_password_blocking(password: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || hash_password(&password))
+        .await
+        .map_err(|e| format!("hash task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+/// 在阻塞线程池中执行 bcrypt 校验。
+pub async fn verify_password_blocking(password: String, hash: String) -> Result<bool, String> {
+    tokio::task::spawn_blocking(move || verify_password(&password, &hash))
+        .await
+        .map_err(|e| format!("verify task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
 /// 解析 bcrypt 哈希中的 cost 并判断是否需要重新哈希。
 pub fn password_needs_rehash(hash: &str) -> bool {
     let bytes = hash.as_bytes();

@@ -37,8 +37,7 @@ pub async fn handle_get_session_message(
 ) -> impl IntoResponse {
     debug!("处理获取私聊聊天记录请求: {:?}", payload);
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req.get_messages(uid, payload.id, payload.offset).await
+                req.get_messages(uid, payload.id, payload.offset).await
     }).await
 }
 
@@ -66,8 +65,7 @@ pub async fn handle_get_latest_timestamp_with_user(
         friend_id
     );
     auth_with_session(&state, &cookies, move | req, my_id | async move {
-        let req = req.lock().await;
-        req.get_latest_timestamp_with_user(my_id, friend_id).await
+                req.get_latest_timestamp_with_user(my_id, friend_id).await
     }).await
 }
 
@@ -88,8 +86,7 @@ pub async fn handle_get_latest_timestamps_of_all_private_chats(
 ) -> impl IntoResponse {
     debug!("处理获取所有私聊最新消息时间戳请求");
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req.get_latest_timestamps_of_all_private_chats(uid).await
+                req.get_latest_timestamps_of_all_private_chats(uid).await
     }).await
 }
 
@@ -110,8 +107,7 @@ pub async fn handle_get_latest_timestamp_of_all_private_messages(
 ) -> impl IntoResponse {
     debug!("处理获取所有私聊最新消息时间戳请求");
     auth_with_session(&state, &cookies, move | req, user_id | async move {
-        let req = req.lock().await;
-        req.get_latest_timestamp_of_all_private_messages(user_id).await
+                req.get_latest_timestamp_of_all_private_messages(user_id).await
     }).await
 }
 
@@ -141,8 +137,7 @@ pub async fn handle_get_private_messages_after_timestamp(
         friend_id, timestamp, after_id
     );
     auth_with_session(&state, &cookies, move | req, my_id | async move {
-        let req = req.lock().await;
-        req.get_private_messages_after_timestamp(my_id, friend_id, timestamp, after_id, limit).await
+                req.get_private_messages_after_timestamp(my_id, friend_id, timestamp, after_id, limit).await
     }).await
 }
 
@@ -170,8 +165,7 @@ pub async fn handle_get_all_private_messages_after_timestamp(
         timestamp, after_id
     );
     auth_with_session(&state, &cookies, move | request_lock, user_id | async move {
-        let request_lock = request_lock.lock().await;
-        request_lock
+                request_lock
             .get_all_private_messages_after_timestamp(user_id, timestamp, after_id, limit)
             .await
     }).await

@@ -30,8 +30,7 @@ pub async fn handle_leave_group(
     debug!("处理退出群聊请求: {:?}", payload);
 
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req.leave_group(uid, payload.id).await
+                req.leave_group(uid, payload.id).await
     }).await
 
 }

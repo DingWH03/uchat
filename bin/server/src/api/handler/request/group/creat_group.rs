@@ -29,7 +29,6 @@ pub async fn handle_creat_group(
     debug!("处理创建群聊请求: {:?}", payload);
 
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req.create_group(uid, &payload.group_name, payload.members).await
+                req.create_group(uid, &payload.group_name, payload.members).await
     }).await
 }

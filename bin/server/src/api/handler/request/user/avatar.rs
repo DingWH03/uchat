@@ -3,10 +3,12 @@ use axum::Extension;
 use axum::body::Bytes;
 use axum::extract::multipart::Multipart;
 use axum::response::IntoResponse;
-use axum_extra::TypedHeader;
+use axum_extra::extract::TypedHeader;
 use headers::Cookie;
-use log::debug;
+use log::{debug, warn};
 use uchat_model::{Empty, request::RequestResponse};
+
+const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
 
 /// 上传头像（multipart 文件）
 /// 返回上传后的头像 URL
@@ -32,54 +34,70 @@ pub async fn handle_upload_avatar(
     debug!("处理更新用户头像请求");
 
     auth_with_session(&state, &cookies, move |req, uid| async move {
-        // 提取文件字段
         let mut file_bytes: Option<Bytes> = None;
-        let mut file_name = "avatar.png".to_string();
-        let mut content_type = "application/octet-stream".to_string();
+        let mut claimed_content_type = String::new();
 
-        while let Some(field) = multipart.next_field().await.unwrap_or(None) {
-            if field.name() == Some("file") {
-                file_name = field.file_name().unwrap_or("avatar.png").to_string();
-                content_type = field
-                    .content_type()
-                    .unwrap_or("application/octet-stream")
-                    .to_string();
-                file_bytes = Some(field.bytes().await.unwrap_or_default());
-                break;
-            }
-        }
-
-        debug!("上传文件 content_type: {}", content_type);
-
-        if let Some(bytes) = &file_bytes {
-            // 检查 MIME 类型前缀（更宽松）
-            let allowed_types = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
-            if !allowed_types.iter().any(|t| content_type.starts_with(t)) {
-                return RequestResponse::<String>::err("仅支持上传 PNG/JPEG/WebP 格式图片");
-            }
-
-            // 魔数校验
-            let valid = match detect_image_type(bytes) {
-                Some(kind) => {
-                    debug!("识别的文件类型: {}", kind);
-                    allowed_types.contains(&kind)
+        loop {
+            match multipart.next_field().await {
+                Ok(Some(field)) => {
+                    if field.name() != Some("file") {
+                        continue;
+                    }
+                    claimed_content_type = field
+                        .content_type()
+                        .unwrap_or("application/octet-stream")
+                        .to_string();
+                    match field.bytes().await {
+                        Ok(bytes) => file_bytes = Some(bytes),
+                        Err(e) => {
+                            warn!("读取头像 multipart 失败: {}", e);
+                            return RequestResponse::<String>::bad_request("读取上传文件失败");
+                        }
+                    }
+                    break;
                 }
-                None => false,
-            };
-
-            if !valid {
-                return RequestResponse::<String>::err("文件内容格式不合法");
+                Ok(None) => break,
+                Err(e) => {
+                    warn!("解析头像 multipart 失败: {}", e);
+                    return RequestResponse::<String>::bad_request("上传表单格式错误");
+                }
             }
-
-            let req = req.lock().await;
-            let response = req
-                .update_avatar(uid, bytes, &file_name, &content_type)
-                .await;
-
-            response
-        } else {
-            RequestResponse::<String>::err("未找到有效的文件字段")
         }
+
+        let Some(bytes) = file_bytes else {
+            return RequestResponse::<String>::bad_request("未找到有效的文件字段");
+        };
+        if bytes.is_empty() {
+            return RequestResponse::<String>::bad_request("上传文件为空");
+        }
+        if bytes.len() > MAX_AVATAR_BYTES {
+            return RequestResponse::<String>::bad_request("头像文件不能超过 2 MiB");
+        }
+
+        let allowed_claimed = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
+        if !allowed_claimed
+            .iter()
+            .any(|t| claimed_content_type.starts_with(t))
+        {
+            return RequestResponse::<String>::bad_request("仅支持上传 PNG/JPEG/WebP 格式图片");
+        }
+
+        let Some(detected) = detect_image_type(&bytes) else {
+            return RequestResponse::<String>::bad_request("文件内容格式不合法");
+        };
+        if !allowed_claimed.contains(&detected) {
+            return RequestResponse::<String>::bad_request("文件内容格式不合法");
+        }
+        debug!("识别的文件类型: {}", detected);
+        let ext = match detected {
+            "image/png" => "png",
+            "image/webp" => "webp",
+            _ => "jpg",
+        };
+        let safe_file_name = format!("avatar.{ext}");
+
+        req.update_avatar(uid, &bytes, &safe_file_name, detected)
+            .await
     })
     .await
 }

@@ -31,7 +31,7 @@ pub async fn handle_logout(
 
     let session_id = session_id.unwrap();
 
-    let request_lock = state.request.lock().await;
+    let request_lock = state.request.clone();
     let _user_id = match request_lock.check_session(&session_id).await {
         Some(uid) => uid,
         None => {

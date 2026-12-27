@@ -37,10 +37,10 @@ pub async fn handle_get_group_message(
 ) -> impl IntoResponse {
     debug!("处理获取群聊聊天记录请求: {:?}", payload);
 
-    auth_with_session(&state, &cookies, move | req, _uid | async move {
-        let req = req.lock().await;
-        req.get_group_messages(payload.id, payload.offset).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_group_messages(uid, payload.id, payload.offset).await
+    })
+    .await
 }
 
 /// 获取某个群聊的最后一条消息时间戳
@@ -64,10 +64,10 @@ pub async fn handle_get_latest_timestamp_of_group(
     Path(group_id): Path<u32>,
 ) -> impl IntoResponse {
     debug!("处理获取群聊最后一条消息时间戳请求: {}", group_id);
-    auth_with_session(&state, &cookies, move | req, _uid | async move {
-        let req = req.lock().await;
-        req.get_latest_timestamp_of_group(group_id).await
-    }).await
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_latest_timestamp_of_group(uid, group_id).await
+    })
+    .await
 }
 
 /// 获取当前用户所在所有群的最后一条消息时间戳（Map）
@@ -87,8 +87,7 @@ pub async fn handle_get_latest_timestamps_of_all_groups(
 ) -> impl IntoResponse {
     debug!("处理获取所有群聊最后一条消息时间戳请求");
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req.get_latest_timestamps_of_all_groups(uid).await
+                req.get_latest_timestamps_of_all_groups(uid).await
     }).await
 }
 
@@ -109,8 +108,7 @@ pub async fn handle_get_latest_timestamp_of_all_group_messages(
 ) -> impl IntoResponse {
     debug!("处理获取所有群聊最新消息时间戳请求");
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req
+                req
             .get_latest_timestamp_of_all_group_messages(uid)
             .await
     }).await
@@ -142,12 +140,11 @@ pub async fn handle_get_group_messages_after_timestamp(
         "处理获取群聊 {} 某时间之后消息请求: ts={} after_id={:?}",
         group_id, timestamp, after_id
     );
-    auth_with_session(&state, &cookies, move | req, _uid | async move {
-        let req = req.lock().await;
-        req
-            .get_group_messages_after_timestamp(group_id, timestamp, after_id, limit)
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_group_messages_after_timestamp(uid, group_id, timestamp, after_id, limit)
             .await
-    }).await
+    })
+    .await
 }
 
 /// 获取当前用户所有群中某时间之后的消息（带群 ID）
@@ -174,8 +171,7 @@ pub async fn handle_get_all_group_messages_after_timestamp(
         timestamp, after_id
     );
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req
+                req
             .get_all_group_messages_after_timestamp(uid, timestamp, after_id, limit)
             .await
     }).await

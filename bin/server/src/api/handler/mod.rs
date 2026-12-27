@@ -34,6 +34,6 @@ pub async fn ping(Extension(state): Extension<AppState>) -> impl IntoResponse {
     // 接受http发出的ping请求
     // 测试request接口与客户端之间通信
     debug!("响应ping请求");
-    let request = state.request.lock().await;
+    let request = state.request.clone();
     request.ping().await.into_response()
 }

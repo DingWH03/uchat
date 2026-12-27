@@ -22,8 +22,7 @@ pub async fn handle_get_contact_timestamps(
 ) -> impl IntoResponse {
     debug!("处理查询用户的好友和群组更新时间戳请求");
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req.get_update_timestamps(uid).await
+                req.get_update_timestamps(uid).await
     }).await
 
 }
@@ -44,7 +43,6 @@ pub async fn handle_get_contact_list(
 ) -> impl IntoResponse {
     debug!("处理查询用户的好友和群组列表");
     auth_with_session(&state, &cookies, move | req, uid | async move {
-        let req = req.lock().await;
-        req.get_contact_list(uid).await
+                req.get_contact_list(uid).await
     }).await
 }

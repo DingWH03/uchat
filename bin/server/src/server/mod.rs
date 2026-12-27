@@ -24,12 +24,11 @@ use log::{error, info};
 use route::{admin_router, public_router};
 use std::net::SocketAddr;
 use std::sync::Arc;
-use tokio::sync::Mutex;
 
 #[derive(Clone)]
 pub struct AppState {
-    pub request: Arc<Mutex<Request>>,
-    pub manager: Arc<Mutex<Manager>>,
+    pub request: Arc<Request>,
+    pub manager: Arc<Manager>,
 }
 
 pub struct Server {
@@ -143,13 +142,13 @@ impl Server {
         let storage = init_storage(storage_backend, &storage_config).await;
         let sessions = create_session_manager(session_config).await;
         let cache = create_cache_manager(cache_config).await;
-        let request = Arc::new(Mutex::new(Request::new(
+        let request = Arc::new(Request::new(
             db.clone(),
             sessions.clone(),
             storage.clone(),
-            cache
-        )));
-        let manager = Arc::new(Mutex::new(Manager::new(db, sessions, storage)));
+            cache,
+        ));
+        let manager = Arc::new(Manager::new(db, sessions, storage));
         let state = AppState { request, manager };
 
         let admin_addr = if config.admin.enabled {

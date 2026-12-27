@@ -23,7 +23,7 @@ pub async fn handle_register(
     Json(payload): Json<RegisterRequest>,
 ) -> impl IntoResponse {
     debug!("处理注册请求: username_len={}", payload.username.len());
-    let request = state.request.lock().await;
+    let request = state.request.clone();
     request
         .register(&payload.username, &payload.password)
         .await

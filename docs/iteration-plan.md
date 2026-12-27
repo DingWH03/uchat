@@ -61,8 +61,8 @@
 | [ISSUE-003](#issue-003) | P0 | 待验收 | 安全/配置 | 配置 Debug 脱敏、示例配置/文档对齐、`.env` 移出跟踪；待完整日志审计验证 |
 | [ISSUE-004](#issue-004) | P0 | 待验收 | 认证/会话 | bcrypt cost 12 透明升级、256-bit 令牌、Cookie 属性/清除、登录限速；待完整集成测试 |
 | [ISSUE-005](#issue-005) | P0 | 待验收 | 同步/数据一致性 | 毫秒统一、keyset 游标、limit 裁剪、事务游标、SQLite 复合主键迁移；待 DB/Flutter 验证 |
-| [ISSUE-006](#issue-006) | P1 | 待办 | 服务端并发 | `AppState` 全局 `Mutex<Request/Manager>` 覆盖异步 I/O，串行化所有请求 |
-| [ISSUE-007](#issue-007) | P1 | 待办 | 服务端校验/授权 | 群接口缺成员校验；消息/用户名/头像缺限制；错误响应泄漏内部细节 |
+| [ISSUE-006](#issue-006) | P1 | 待验收 | 服务端并发 | 移除全局业务互斥锁并迁移 bcrypt 到阻塞线程池；待并发基准记录 |
+| [ISSUE-007](#issue-007) | P1 | 待验收 | 服务端校验/授权 | 群成员授权、输入校验、头像魔数/大小与错误脱敏已完成；待补大规模自动化测试 |
 | [ISSUE-008](#issue-008) | P1 | 待办 | 客户端存储 | SQLite 无版本迁移；Mutex 阻塞；JSON 迁移重复；头像下载无上限/校验 |
 | [ISSUE-009](#issue-009) | P1 | 待办 | 客户端生命周期 | WS 无自动重连/状态反馈；旧连接/监听未清理；session 未恢复；事件落后丢弃 |
 | [ISSUE-010](#issue-010) | P1 | 待办 | 数据层 | 双数据库 SQL 重复；SQLx 缓存仅 PostgreSQL；无版本化迁移；索引不足 |
@@ -239,7 +239,7 @@
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-005`、`ISSUE-007`、`ISSUE-011`
-
+- **进展（2026-12-27）**：`AppState` 改为 `Arc<Request>`/`Arc<Manager>`，移除覆盖异步 I/O 的全局 `tokio::sync::Mutex`；handler 不再持有跨 await 业务锁。注册/登录/改密/透明重哈希的 bcrypt 计算迁移到 `security::*_blocking`（`spawn_blocking`），避免阻塞异步运行时线程；登录限速器保持内部并发安全。已验证 10 个服务端单测通过，并本地实测认证/授权/限速回归正常。
 - **现状**：
   - `bin/server/src/server/mod.rs` 的 `AppState` 持有 `Arc<Mutex<Request>>` 与 `Arc<Mutex<Manager>>`（tokio Mutex）。
   - `auth_with_session` 先锁 Request 做 session 检查再释放，但业务闭包内 handler 再次 `req.lock().await` 并持有到整个异步业务（DB/Redis/MinIO 网络请求）结束；`Request` 内部字段本身已是 `Arc<dyn Trait>`/克隆句柄，外层锁没有保护共享可变状态的实际必要。
@@ -260,7 +260,7 @@
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-002`、`ISSUE-004`、`ISSUE-010`
-
+- **进展（2026-12-27）**：群聊消息读取（历史/增量/最新时间戳）、群信息/成员查询及群消息发送均校验调用者为群成员，非成员返回 403；创建群校验名称/成员数量并去重；群消息/私聊消息校验非空与长度上限，私聊校验接收者存在及禁止给自己发消息；注册/改密/登录校验用户名与密码长度（≥8、≤128），登录限速同时覆盖超长密码；新增好友校验不能添加自己/目标用户存在并失效双方缓存；头像上传改为流式字段解析，限制 2 MiB，声明类型与文件魔数双重校验（PNG/JPEG/WebP），仅使用服务端生成的安全文件名；请求体统一 4 MiB 上限；用户/好友/群/消息路径内部错误统一脱敏为“服务器内部错误”，细节仅写日志。新增校验边界单测并通过；本地实测非成员读取群消息/群信息 403、短密码注册 400、超大/路径穿越头像 400。
 - **现状**：
   - 群聊接口授权缺失：`handle_get_group_message`、`handle_get_group_messages_after_timestamp` 等用 `_uid` 丢弃调用者，未校验其是否群成员；`get_groupinfo`/`get_group_members` 同样仅凭 group_id；`send_to_group_v2` 未校验发送者在群内即写入/广播。私聊发送未校验接收者存在/关系（按产品规则需明确）；`add_friend` 未校验目标用户/自身。
   - 输入限制缺失：`AfterTimestampQuery.limit` 无最大值；消息内容无长度/空内容校验；用户名/密码无长度与字符策略；头像上传用 `field.bytes()` 无大小限制、`file_name` 直接拼入 MinIO object path（未清理路径穿越/特殊字符）；群名/成员列表校验不足。

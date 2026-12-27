@@ -7,17 +7,21 @@ use log::error;
 use uchat_model::{IdMessagePair, SessionMessage, request::RequestResponse};
 
 impl Request {
-    /// 获取群聊聊天记录
+    /// 获取群聊聊天记录（仅群成员可见）
     pub async fn get_group_messages(
         &self,
+        user_id: u32,
         group_id: u32,
         offset: u32,
     ) -> RequestResponse<Vec<SessionMessage>> {
+        if !self.is_group_member(group_id, user_id).await {
+            return RequestResponse::forbidden();
+        }
         match self.db.get_group_messages(group_id, offset).await {
             Ok(list) => RequestResponse::ok("获取成功", list),
             Err(e) => {
                 error!("获取群聊聊天记录失败，检查数据库错误: {}", e);
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -32,20 +36,24 @@ impl Request {
             Ok(list) => RequestResponse::ok("获取成功", list),
             Err(e) => {
                 error!("获取群聊聊天记录失败，检查数据库错误: {}", e);
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
-    /// 获取某群聊最新一条消息时间戳
+    /// 获取某群聊最新一条消息时间戳（仅群成员可见）
     pub async fn get_latest_timestamp_of_group(
         &self,
+        user_id: u32,
         group_id: u32,
     ) -> RequestResponse<Option<i64>> {
+        if !self.is_group_member(group_id, user_id).await {
+            return RequestResponse::forbidden();
+        }
         match self.db.get_latest_timestamp_of_group(group_id).await {
             Ok(timestamp) => RequestResponse::ok("获取成功", timestamp),
             Err(e) => {
                 error!("获取群聊最新消息时间戳失败，检查数据库错误: {}", e);
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -58,7 +66,7 @@ impl Request {
             Ok(timestamps) => RequestResponse::ok("获取成功", timestamps),
             Err(e) => {
                 error!("获取用户所有群聊最新消息时间戳失败，检查数据库错误: {}", e);
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -78,18 +86,22 @@ impl Request {
                     "获取当前用户所有群聊最新消息时间戳失败，检查数据库错误: {}",
                     e
                 );
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
-    /// 某个群某时间之后的消息
+    /// 某个群某时间之后的消息（仅群成员可见）
     pub async fn get_group_messages_after_timestamp(
         &self,
+        user_id: u32,
         group_id: u32,
         after: i64,
         after_id: Option<u64>,
         limit: u32,
     ) -> RequestResponse<Vec<SessionMessage>> {
+        if !self.is_group_member(group_id, user_id).await {
+            return RequestResponse::forbidden();
+        }
         match self
             .db
             .get_group_messages_after_timestamp(
@@ -152,7 +164,7 @@ impl Request {
                     "获取与用户 {} 的最后一条私聊消息时间戳失败，检查数据库错误: {}",
                     friend_id, e
                 );
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -172,7 +184,7 @@ impl Request {
                     "获取当前用户所有私聊会话的最后时间戳失败，检查数据库错误: {}",
                     e
                 );
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -192,7 +204,7 @@ impl Request {
                     "获取当前用户所有私聊中最新消息时间戳失败，检查数据库错误: {}",
                     e
                 );
-                RequestResponse::err(format!("数据库错误：{}", e))
+                RequestResponse::err("服务器内部错误")
             }
         }
     }

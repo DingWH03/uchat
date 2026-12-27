@@ -50,14 +50,14 @@ impl Request {
             Ok(friends) => friends,
             Err(e) => {
                 error!("获取好友列表失败: {}", e);
-                return RequestResponse::err(format!("服务器错误：{}", e));
+                return RequestResponse::err("服务器内部错误");
             }
         };
         let groups = match self.db.get_groups(user_id).await {
             Ok(groups) => groups,
             Err(e) => {
                 error!("获取群组列表失败: {}", e);
-                return RequestResponse::err(format!("服务器错误：{}", e));
+                return RequestResponse::err("服务器内部错误");
             }
         };
         RequestResponse::ok("获取成功", ContactList { friends, groups })
