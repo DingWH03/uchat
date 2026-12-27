@@ -144,14 +144,16 @@ fn server_message_roundtrip_and_limits() {
         event_id: 7,
         timestamp: 99,
         actor: ActorKind::User,
+        actor_user_id: Some(42),
         event_name: PublicEventContent::LoginOut,
     };
     let frame = ServerMessage::Event(event).to_frame().unwrap();
     match ServerMessage::from_frame(&frame).unwrap() {
-        ServerMessage::Event(PublicEvent { event_id, timestamp, actor, event_name }) => {
+        ServerMessage::Event(PublicEvent { event_id, timestamp, actor, actor_user_id, event_name }) => {
             assert_eq!(event_id, 7);
             assert_eq!(timestamp, 99);
             assert_eq!(actor, ActorKind::User);
+            assert_eq!(actor_user_id, Some(42));
             assert_eq!(event_name, PublicEventContent::LoginOut);
         }
         other => panic!("unexpected message: {other:?}"),
@@ -178,6 +180,7 @@ fn public_event_roundtrip_and_bounds() {
             event_id: 1,
             timestamp: 10,
             actor: ActorKind::User,
+            actor_user_id: Some(1),
             event_name: PublicEventContent::LoginIn {
                 status: PublicLoginStatus::Success,
                 ip_prefix: "203.0.113.0/24".to_string(),
@@ -187,12 +190,14 @@ fn public_event_roundtrip_and_bounds() {
             event_id: 2,
             timestamp: 11,
             actor: ActorKind::User,
+            actor_user_id: Some(1),
             event_name: PublicEventContent::LoginOut,
         },
         PublicEvent {
             event_id: 3,
             timestamp: 12,
             actor: ActorKind::User,
+            actor_user_id: Some(1),
             event_name: PublicEventContent::UpdateProfile {
                 profile_info: ProfileInfo {
                     user_id: Some(3),
@@ -204,6 +209,7 @@ fn public_event_roundtrip_and_bounds() {
             event_id: 4,
             timestamp: 13,
             actor: ActorKind::Group,
+            actor_user_id: Some(1),
             event_name: PublicEventContent::NoContent,
         },
     ];
@@ -213,6 +219,7 @@ fn public_event_roundtrip_and_bounds() {
         assert_eq!(decoded.event_id, ev.event_id);
         assert_eq!(decoded.timestamp, ev.timestamp);
         assert_eq!(decoded.actor, ev.actor);
+        assert_eq!(decoded.actor_user_id, ev.actor_user_id);
         assert_eq!(decoded.event_name, ev.event_name);
     }
 
@@ -220,6 +227,7 @@ fn public_event_roundtrip_and_bounds() {
         event_id: 1,
         timestamp: 10,
         actor: ActorKind::User,
+            actor_user_id: Some(1),
         event_name: PublicEventContent::LoginIn {
             status: PublicLoginStatus::Success,
             ip_prefix: "203.0.113.0/24".to_string(),
@@ -235,17 +243,17 @@ fn public_event_roundtrip_and_bounds() {
         Err(FrameError::TrailingBytes(1))
     ));
 
-    // 声明超长字符串长度：content 偏移 21，tag(1)+status(1) 后是 string_len。
+    // 声明超长字符串长度：actor_user_id 存在时 content 起始偏移 26，tag(1)+status(1) 后是 string_len。
     let mut huge_string = base.clone();
-    huge_string[23..27].copy_from_slice(&10_000u32.to_be_bytes());
+    huge_string[28..32].copy_from_slice(&10_000u32.to_be_bytes());
     assert!(matches!(
         PublicEvent::from_bytes(&huge_string),
         Err(FrameError::PayloadTooLarge(_))
     ));
 
-    // 声明超长 content_len：event_id(8)+timestamp(8)+actor(1) 后为 clen。
+    // 声明超长 content_len：event_id(8)+timestamp(8)+actor(1)+opt_u32(5) 后为 clen。
     let mut huge_content = base.clone();
-    huge_content[17..21].copy_from_slice(&10_000u32.to_be_bytes());
+    huge_content[22..26].copy_from_slice(&10_000u32.to_be_bytes());
     assert!(matches!(
         PublicEvent::from_bytes(&huge_content),
         Err(FrameError::PayloadTooLarge(_))

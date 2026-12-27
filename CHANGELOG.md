@@ -12,6 +12,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Events / Realtime (2026-12-27)
+- 事件协议增加 `actor_user_id`，客户端可消费好友上下线并发出 `OnlineStatusChanged`。
+- 服务端事件广播扩展到好友与同群成员，并通过 `redis.events` Pub/Sub 支持跨实例投递（消息广播同样走总线）。
+- 事件 ID 单调递增、区分登录/登出事件，事件时间戳统一为毫秒。
+
 ### Client Reliability / Storage (2026-12-27)
 - 客户端支持启动自动恢复会话、登录失效清理与网络错误保留。
 - WebSocket 支持 wss/TLS、指数退避自动重连、连接状态事件与恢复后增量同步；退出/重置彻底清理连接任务。

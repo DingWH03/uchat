@@ -1,7 +1,4 @@
-use std::sync::Arc;
-
 use axum::extract::ws::Message;
-use futures::{stream::FuturesUnordered, StreamExt};
 use log::{debug, error, warn};
 use uchat_model::{frame::FrameCodec, message::ServerMessage, MessageType};
 
@@ -78,11 +75,10 @@ impl Request {
                         return;
                     }
                 };
-                let ws_message = Message::Binary(frame.into());
-                // 发送给接收用户所有的在线会话
-                self.send_to_user(receiver_id, ws_message.clone()).await;
-                // 发送给发送用户所有的在线会话，也便于多会话登陆消息同步
-                self.send_to_user(sender_id, ws_message).await;
+                // 投递给接收者与发送者的所有在线会话（含跨实例广播）
+                self.event_bus
+                    .broadcast_frame(&self.sessions, &[receiver_id, sender_id], frame)
+                    .await;
             }
             Err(e) => {
                 error!(
@@ -107,24 +103,17 @@ impl Request {
             }
         };
 
-        let sessions = self.sessions.clone();
-        let msg = Arc::new(msg); // 共享消息，避免多次 clone
-        let mut tasks = FuturesUnordered::new();
-
-        for member_id in member_ids {
-            let msg = Arc::clone(&msg); // 引用共享消息
-            let sessions = Arc::clone(&sessions);
-            tasks.push(tokio::spawn(async move {
-                sessions.send_to_user(member_id as u32, (*msg).clone()).await;
-            }));
-        }
-
-        // 等待所有发送任务完成
-        while let Some(res) = tasks.next().await {
-            if let Err(e) = res {
-                error!("发送群聊消息部分或全部任务失败: {:?}", e);
+        let recipients: Vec<u32> = member_ids.into_iter().collect();
+        let frame = match msg {
+            Message::Binary(bytes) => bytes.to_vec(),
+            other => {
+                warn!("send_to_group 只支持二进制协议帧，忽略消息: {:?}", other);
+                return;
             }
-        }
+        };
+        self.event_bus
+            .broadcast_frame(&self.sessions, &recipients, frame)
+            .await;
     }
 
     /// 根据群号发送群消息

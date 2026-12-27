@@ -7,6 +7,7 @@ mod group;
 mod friend;
 
 use crate::cache::CacheConfig;
+use crate::event_bus::EventBus;
 use crate::cache::CacheManagerTrait;
 use crate::db::DB;
 use crate::session::SessionConfig;
@@ -24,6 +25,7 @@ pub struct Request {
     storage: Arc<dyn ObjectStorage + Send + Sync>,
     cache: Arc<dyn CacheManagerTrait<Config = CacheConfig>>, // 添加缓存管理器
     login_limiter: crate::security::LoginRateLimiter,
+    pub(crate) event_bus: EventBus,
 }
 
 impl Request {
@@ -32,6 +34,7 @@ impl Request {
         sessions: Arc<dyn SessionManagerTrait<Config = SessionConfig>>,
         storage: Arc<dyn ObjectStorage + Send + Sync>,
         cache: Arc<dyn CacheManagerTrait<Config = CacheConfig>>,
+        event_bus: EventBus,
     ) -> Self {
         Self {
             db,
@@ -39,6 +42,7 @@ impl Request {
             storage,
             cache,
             login_limiter: crate::security::LoginRateLimiter::default(),
+            event_bus,
         }
     }
 

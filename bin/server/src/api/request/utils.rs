@@ -1,4 +1,3 @@
-use axum::extract::ws::Message;
 use log::debug;
 use uchat_model::{event::content::public::PublicEvent, frame::FrameCodec, message::ServerMessage};
 use crate::api::error::RequestError;
@@ -95,14 +94,23 @@ impl Request {
         }
     }
 
-    /// 向该用户好友广播事件（统一使用二进制协议帧）
+    /// 向该用户好友及其所在群成员广播事件（统一使用二进制协议帧，支持跨实例）。
     pub async fn event_broadcast(&self, user_id: u32, event: PublicEvent) -> Result<(), RequestError> {
         let frame = ServerMessage::Event(event).to_frame()?;
-        let message = Message::Binary(frame.into());
-        let friends = self.get_friends_ids(user_id).await?;
-        for friend in friends {
-            self.send_to_user(friend, message.clone()).await;
+        let mut recipients: std::collections::HashSet<u32> =
+            self.get_friends_ids(user_id).await?.into_iter().collect();
+        if let Ok(groups) = self.db.get_groups(user_id).await {
+            for group in groups {
+                if let Ok(ids) = self.get_group_member_ids(group.group_id).await {
+                    recipients.extend(ids);
+                }
+            }
         }
+        recipients.remove(&user_id);
+        let recipients: Vec<u32> = recipients.into_iter().collect();
+        self.event_bus
+            .broadcast_frame(&self.sessions, &recipients, frame)
+            .await;
         Ok(())
     }
 }

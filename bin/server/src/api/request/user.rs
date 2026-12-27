@@ -177,7 +177,7 @@ impl Request {
         // 广播用户上线事件
         let ev = Event {
             event_id: Event::next_id(),
-            timestamp: chrono::Utc::now().timestamp(),
+            timestamp: chrono::Utc::now().timestamp_millis(),
             actor_kind: ActorKind::User,
             content: Some(uchat_model::event::EventContent::LoginIn(
                 uchat_model::event::content::private::LoginInfo {
@@ -206,7 +206,7 @@ impl Request {
             // 广播用户下线事件
             let ev = Event {
                 event_id: Event::next_id(),
-                timestamp: chrono::Utc::now().timestamp(),
+                timestamp: chrono::Utc::now().timestamp_millis(),
                 actor_kind: ActorKind::User,
                 content: Some(uchat_model::event::EventContent::LoginOut),
                 actor_user_id: Some(user_id),

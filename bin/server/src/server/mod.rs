@@ -12,6 +12,7 @@ use crate::session::SessionConfig;
 use crate::session::create_session_manager;
 
 use crate::cache::{create_cache_manager, CacheConfig};
+use crate::event_bus::EventBus;
 use crate::storage::{StorageBackend, StorageConfig, init_storage};
 use crate::utils::build_info::{PKG_NAME, PKG_AUTHORS, VERSION, BUILD_TIME, VERSION_CODE};
 use axum::{
@@ -142,11 +143,24 @@ impl Server {
         let storage = init_storage(storage_backend, &storage_config).await;
         let sessions = create_session_manager(session_config).await;
         let cache = create_cache_manager(cache_config).await;
+        let event_bus = if config.redis.events.url.is_empty() {
+            EventBus::local()
+        } else {
+            match EventBus::from_url(&config.redis.events.url).await {
+                Ok(bus) => bus,
+                Err(e) => {
+                    error!("事件广播总线连接失败: {}", e);
+                    panic!("事件广播总线连接失败");
+                }
+            }
+        };
+        event_bus.spawn_subscriber(sessions.clone());
         let request = Arc::new(Request::new(
             db.clone(),
             sessions.clone(),
             storage.clone(),
             cache,
+            event_bus,
         ));
         let manager = Arc::new(Manager::new(db, sessions, storage));
         let state = AppState { request, manager };

@@ -129,6 +129,18 @@ impl RedisClient {
         let mut conn = self.get_conn().await?;
         conn.expire(key, seconds).await
     }
+
+    /// 向 Pub/Sub 频道发布消息。
+    pub async fn publish(&self, channel: &str, payload: &str) -> RedisResult<()> {
+        let mut conn = self.get_conn().await?;
+        conn.publish(channel, payload).await
+    }
+
+    /// 健康检查 ping。
+    pub async fn ping(&self) -> RedisResult<String> {
+        let mut conn = self.get_conn().await?;
+        redis::cmd("PING").query_async(&mut *conn).await
+    }
 }
 
 /// 共享的 Redis 客户端类型，便于多线程环境下使用

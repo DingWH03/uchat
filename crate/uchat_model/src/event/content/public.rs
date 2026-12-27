@@ -38,6 +38,8 @@ pub struct PublicEvent {
     pub event_id: EventId,
     pub timestamp: Timestamp,
     pub actor: ActorKind,
+    /// 事件触发用户 ID（系统/无归属事件为 None），用于客户端刷新在线状态等。
+    pub actor_user_id: Option<UserId>,
     pub event_name: PublicEventContent,
 }
 
@@ -46,7 +48,7 @@ pub struct PublicEvent {
 编码布局（BigEndian）：
 
 PublicEvent:
-  [ event_id(u64) | timestamp(i64) | actor(u8) | content_len(u32) | content_bytes... ]
+  [ event_id(u64) | timestamp(i64) | actor(u8) | actor_user_id(opt_u32) | content_len(u32) | content_bytes... ]
 
 PublicEventContent（content_bytes）：
   tag(u8) + fields...
@@ -64,6 +66,7 @@ impl PublicEvent {
         out.write_u64::<BigEndian>(self.event_id as u64).unwrap();
         out.write_i64::<BigEndian>(self.timestamp as i64).unwrap();
         out.write_u8(actor_kind_to_u8(&self.actor)).unwrap();
+        write_opt_u32(&mut out, self.actor_user_id);
 
         let mut content_buf = Vec::with_capacity(32);
         encode_public_event_content(&mut content_buf, &self.event_name);
@@ -79,6 +82,7 @@ impl PublicEvent {
         let event_id = c.read_u64::<BigEndian>()? as EventId;
         let timestamp = c.read_i64::<BigEndian>()? as Timestamp;
         let actor = actor_kind_from_u8(c.read_u8()?)?;
+        let actor_user_id = read_opt_u32(&mut c)?;
         let clen = c.read_u32::<BigEndian>()? as usize;
 
         if clen > MAX_EVENT_CONTENT_BYTES {
@@ -92,7 +96,13 @@ impl PublicEvent {
         }
         let content = decode_public_event_content(Cursor::new(&payload[start..end]))?;
 
-        Ok(PublicEvent { event_id, timestamp, actor, event_name: content })
+        Ok(PublicEvent {
+            event_id,
+            timestamp,
+            actor,
+            actor_user_id,
+            event_name: content,
+        })
     }
 }
 
@@ -124,6 +134,7 @@ impl From<&Event> for PublicEvent {
             event_id: e.event_id,
             timestamp: e.timestamp,
             actor: e.actor_kind.clone(),
+            actor_user_id: e.actor_user_id,
             event_name,
         }
     }

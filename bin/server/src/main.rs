@@ -2,6 +2,7 @@ mod api;
 mod cache;
 mod config;
 mod db;
+mod event_bus;
 mod error;
 #[cfg(feature = "redis-support")]
 mod redis;

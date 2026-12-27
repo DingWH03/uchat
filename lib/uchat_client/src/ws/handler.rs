@@ -1,6 +1,4 @@
-use std::sync::Arc;
-
-use tokio::sync::{broadcast, Mutex};
+use tokio::sync::broadcast;
 use uchat_model::{
     event::content::public::{PublicEvent, PublicEventContent, PublicLoginStatus},
     message::ServerMessage,
@@ -9,11 +7,9 @@ use uchat_model::{
 use uchat_model::frame::FrameCodec;
 
 use crate::event::ClientEvent;
-use crate::state::AppState;
 use crate::storage::Storage;
 
 pub struct WsContext {
-    pub state: Arc<Mutex<AppState>>,
     pub storage: Storage,
     pub events: broadcast::Sender<ClientEvent>,
     pub my_user_id: u32,
@@ -100,11 +96,27 @@ async fn handle_public_event(event: &PublicEvent, ctx: &WsContext) {
     match &event.event_name {
         PublicEventContent::LoginIn { status, .. } => {
             if *status == PublicLoginStatus::Success && event.actor == ActorKind::User {
+                if let Some(user_id) = event.actor_user_id {
+                    if user_id != ctx.my_user_id {
+                        let _ = ctx.events.send(ClientEvent::OnlineStatusChanged {
+                            user_id,
+                            online: true,
+                        });
+                    }
+                }
                 let _ = ctx.events.send(ClientEvent::ContactsUpdated);
             }
         }
         PublicEventContent::LoginOut => {
             if event.actor == ActorKind::User {
+                if let Some(user_id) = event.actor_user_id {
+                    if user_id != ctx.my_user_id {
+                        let _ = ctx.events.send(ClientEvent::OnlineStatusChanged {
+                            user_id,
+                            online: false,
+                        });
+                    }
+                }
                 let _ = ctx.events.send(ClientEvent::ContactsUpdated);
             }
         }

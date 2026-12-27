@@ -68,7 +68,7 @@
 | [ISSUE-010](#issue-010) | P1 | 待办 | 数据层 | 双数据库 SQL 重复；SQLx 缓存仅 PostgreSQL；无版本化迁移；索引不足 |
 | [ISSUE-011](#issue-011) | P1 | 进行中 | 测试/CI/构建 | 已新增 19 个 Rust 单测；仍无 CI、工具链未固定、Flutter 覆盖少、swagger 依赖外网、fmt/clippy 未过 |
 | [ISSUE-012](#issue-012) | P1 | 进行中 | 仓库/文档/依赖 | 已移除 `bin/client`、重复 FFI/未用依赖与空模块；版本号多源、OpenAPI 预生成文档同步仍待完成 |
-| [ISSUE-013](#issue-013) | P2 | 待办 | 运维/可观测性 | 无 health/ready、无优雅关闭、启动强依赖 MinIO/Redis、无本地 compose |
+| [ISSUE-013](#issue-013) | P2 | 进行中 | 运维/可观测性 | 已补 compose；health/ready、优雅关闭、本地存储待做 |
 | [ISSUE-014](#issue-014) | P2 | 待办 | Flutter 体验 | 中文硬编码、默认端口不一致、资料/密码错误处理、缺少头像上传/群成员选择等 |
 
 ## 3. 执行批次与实施记录
@@ -109,7 +109,7 @@
 - **优先级**：P0
 - **来源**：第一轮整体检视（2026-12-27，基线 `7181e41`）
 - **关联**：`docs/adr/0002-websocket-protocol.md`、`ISSUE-006`、`ISSUE-009`
-- **进展**：采用方案 A（统一二进制帧，ADR-0002 Accepted）。已完成协议对齐：客户端/服务端统一 Binary 帧、Text 拒绝并关闭/告警；服务端消息/事件均改为 `to_frame()` 广播；`frame/message/PublicEvent` 增加帧/消息/事件长度上限、尾随字节/截断/方向/UTF-8 边界校验与单元测试（`cargo test` 已通过）；架构文档与 CHANGELOG 已同步。**本地 compose 基础设施上真实端到端 `live_e2e` 已通过**：双客户端登录登录态、私聊/群聊二进制收发、接收方本地 SQLite 入库与事件、毫秒时间戳、退出登录好友事件。剩余：WS handler 级不依赖数据库测试、显式版本/能力协商与 ACK/错误反馈细节。
+- **进展**：采用方案 A（统一二进制帧，ADR-0002 Accepted）。已完成协议对齐：客户端/服务端统一 Binary 帧、Text 拒绝并关闭/告警；服务端消息/事件均改为 `to_frame()` 广播；`frame/message/PublicEvent` 增加帧/消息/事件长度上限、尾随字节/截断/方向/UTF-8 边界校验与单元测试（`cargo test` 已通过）；架构文档与 CHANGELOG 已同步。**本地 compose 基础设施上真实端到端 `live_e2e` 已通过**：双客户端登录登录态、私聊/群聊二进制收发、接收方本地 SQLite 入库与事件、毫秒时间戳、退出登录好友事件。剩余：WS handler 级不依赖数据库测试、显式版本/能力协商与 ACK/错误反馈细节。事件系统已补齐单进程单调 event_id、独立 LoginOut、`PublicEvent.actor_user_id`、好友+群成员广播、Redis Pub/Sub 跨实例广播（`redis.events`）以及客户端在线状态事件消费；事件时间戳统一毫秒。
 
 - **现状（事实）**：
   - 客户端 `lib/uchat_client/src/ws/mod.rs` 写循环发送 `Message::Binary(msg.to_frame())`；读循环只处理 `Message::Binary` 并调用 `ServerMessage::from_frame`，`Message::Text` 仅 debug 日志。

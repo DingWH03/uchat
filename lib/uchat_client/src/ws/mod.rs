@@ -22,7 +22,6 @@ use handler::WsContext;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
 
-#[derive(Clone)]
 pub struct WsClient {
     tx: mpsc::Sender<ClientMessage>,
     shutdown_tx: watch::Sender<bool>,
@@ -57,7 +56,6 @@ impl WsClient {
         let my_user_id = state.lock().await.user_id.unwrap_or(0);
 
         let ctx = Arc::new(WsContext {
-            state,
             storage,
             events,
             my_user_id,
