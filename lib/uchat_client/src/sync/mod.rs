@@ -1,11 +1,16 @@
-use tokio::sync::broadcast;
+use std::path::Path;
+use std::sync::Arc;
+
+use futures_util::stream::{self, StreamExt};
+use tokio::sync::{broadcast, Mutex};
 
 use crate::api::ApiClient;
+use crate::avatar;
 use crate::event::ClientEvent;
 use crate::state::AppState;
 use crate::storage::Storage;
 use uchat_model::request::DEFAULT_AFTER_LIMIT;
-use uchat_model::{IdMessagePair, SessionMessage};
+use uchat_model::{ContactList, IdMessagePair, SessionMessage, UserDetailedInfo};
 
 pub struct SyncService;
 
@@ -13,38 +18,44 @@ impl SyncService {
     pub async fn sync_all(
         api: &ApiClient,
         storage: &Storage,
-        state: &mut AppState,
+        state: &Arc<Mutex<AppState>>,
         events: &broadcast::Sender<ClientEvent>,
     ) -> anyhow::Result<()> {
-        Self::sync_contacts(api, storage, state, events).await?;
+        if let Some(contacts) = Self::sync_contacts(api, storage, events).await? {
+            state.lock().await.update_contacts(contacts);
+        }
         Self::sync_messages(api, storage, events).await?;
-        Self::cache_avatars(api, storage).await;
+        let self_info = state.lock().await.user_info.clone();
+        Self::cache_avatars(api, storage, self_info.as_ref(), events).await;
         let _ = events.send(ClientEvent::SyncCompleted);
         Ok(())
     }
 
+    /// 返回 Some(contacts) 仅当服务端更新时间戳变化并重新拉取成功。
     pub async fn sync_contacts(
         api: &ApiClient,
         storage: &Storage,
-        state: &mut AppState,
         events: &broadcast::Sender<ClientEvent>,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<Option<ContactList>> {
         let remote_ts = api.get_contact_timestamps().await?;
-        let local_friends_ts = storage.get_sync_meta_i64("friends_updated_at")?;
-        let local_groups_ts = storage.get_sync_meta_i64("groups_updated_at")?;
+        let local_friends_ts = storage.get_sync_meta_i64("friends_updated_at").await?;
+        let local_groups_ts = storage.get_sync_meta_i64("groups_updated_at").await?;
 
         if remote_ts.friends_updated_at != local_friends_ts
             || remote_ts.groups_updated_at != local_groups_ts
-            || state.contacts.is_none()
         {
             let contacts = api.get_contact_list().await?;
-            storage.upsert_contacts(&contacts)?;
-            storage.set_sync_meta_i64("friends_updated_at", remote_ts.friends_updated_at)?;
-            storage.set_sync_meta_i64("groups_updated_at", remote_ts.groups_updated_at)?;
-            state.update_contacts(contacts);
+            storage.upsert_contacts(&contacts).await?;
+            storage
+                .set_sync_meta_i64("friends_updated_at", remote_ts.friends_updated_at)
+                .await?;
+            storage
+                .set_sync_meta_i64("groups_updated_at", remote_ts.groups_updated_at)
+                .await?;
             let _ = events.send(ClientEvent::ContactsUpdated);
+            return Ok(Some(contacts));
         }
-        Ok(())
+        Ok(None)
     }
 
     pub async fn sync_messages(
@@ -67,8 +78,8 @@ impl SyncService {
         } else {
             ("last_message_ts", "last_message_id")
         };
-        let mut cursor_ts = storage.get_sync_meta_i64(ts_key)?;
-        let mut cursor_id = storage.get_sync_meta_i64(id_key)?.max(0) as u64;
+        let mut cursor_ts = storage.get_sync_meta_i64(ts_key).await?;
+        let mut cursor_id = storage.get_sync_meta_i64(id_key).await?.max(0) as u64;
 
         loop {
             let batch = if is_group {
@@ -92,7 +103,9 @@ impl SyncService {
                 );
                 break;
             }
-            storage.apply_sync_batch(is_group, &batch, ts_key, id_key, next_cursor)?;
+            storage
+                .apply_sync_batch(is_group, &batch, ts_key, id_key, next_cursor)
+                .await?;
             for pair in &batch {
                 let _ = events.send(ClientEvent::NewMessage {
                     peer_id: pair.id,
@@ -116,7 +129,7 @@ impl SyncService {
         is_group: bool,
         events: &broadcast::Sender<ClientEvent>,
     ) -> anyhow::Result<Vec<SessionMessage>> {
-        let (mut cursor_ts, mut cursor_id) = storage.get_latest_message_cursor(peer_id, is_group)?;
+        let (mut cursor_ts, mut cursor_id) = storage.get_latest_message_cursor(peer_id, is_group).await?;
         loop {
             let batch = if is_group {
                 api.get_group_messages_after(
@@ -146,7 +159,9 @@ impl SyncService {
             if next_cursor <= (cursor_ts, cursor_id) {
                 break;
             }
-            storage.upsert_messages(peer_id, is_group, &batch)?;
+            storage
+                .upsert_messages(peer_id, is_group, &batch)
+                .await?;
             for msg in &batch {
                 let _ = events.send(ClientEvent::NewMessage {
                     peer_id,
@@ -161,37 +176,72 @@ impl SyncService {
             }
         }
 
-        storage.mark_conversation_read(peer_id, is_group)?;
+        storage.mark_conversation_read(peer_id, is_group).await?;
         let _ = events.send(ClientEvent::ConversationRead { peer_id, is_group });
 
-        Ok(storage.query_messages(peer_id, is_group, None, None, 50)?)
+        storage
+            .query_messages(peer_id, is_group, None, None, 50)
+            .await
     }
 
-    async fn cache_avatars(api: &ApiClient, storage: &Storage) {
-        let contacts = match storage.load_contacts() {
+    async fn cache_avatars(
+        api: &ApiClient,
+        storage: &Storage,
+        self_info: Option<&UserDetailedInfo>,
+        events: &broadcast::Sender<ClientEvent>,
+    ) {
+        let contacts = match storage.load_contacts().await {
             Ok(c) => c,
             Err(_) => return,
         };
-        for friend in contacts.friends {
-            if friend.avatar_url.is_empty() {
-                continue;
+        let mut targets: Vec<(u32, String)> = contacts
+            .friends
+            .into_iter()
+            .filter(|f| !f.avatar_url.is_empty())
+            .map(|f| (f.user_id, f.avatar_url))
+            .collect();
+        if let Some(info) = self_info {
+            if let Some(url) = info.avatar_url.as_ref().filter(|u| !u.is_empty()) {
+                targets.push((info.user_id, url.clone()));
             }
-            if storage
-                .get_avatar_local_path(friend.user_id)
-                .ok()
-                .flatten()
-                .is_some()
-            {
-                continue;
-            }
-            if let Ok(resp) = api.client().get(&friend.avatar_url).send().await {
-                if resp.status().is_success() {
-                    if let Ok(bytes) = resp.bytes().await {
-                        let ext = avatar_ext(&friend.avatar_url);
-                        let _ = storage.save_avatar(friend.user_id, &bytes, ext);
+        }
+        if targets.is_empty() {
+            return;
+        }
+
+        let client = api.client().clone();
+        let base = api.base_url().to_string();
+        let any_downloaded = stream::iter(targets)
+            .map(|(user_id, url)| {
+                let client = client.clone();
+                let base = base.clone();
+                let storage = storage.clone_handle();
+                async move {
+                    if let Ok(Some(path)) = storage.get_avatar_local_path(user_id).await {
+                        if Path::new(&path).exists() {
+                            return false;
+                        }
+                    }
+                    match avatar::fetch_avatar(&client, &url, &base).await {
+                        Ok((bytes, ext)) => match storage.save_avatar(user_id, &bytes, ext).await {
+                            Ok(_) => true,
+                            Err(e) => {
+                                log::warn!("save avatar for user {} failed: {}", user_id, e);
+                                false
+                            }
+                        },
+                        Err(e) => {
+                            log::debug!("skip avatar for user {}: {}", user_id, e);
+                            false
+                        }
                     }
                 }
-            }
+            })
+            .buffer_unordered(4)
+            .fold(false, |acc, ok| async move { acc || ok })
+            .await;
+        if any_downloaded {
+            let _ = events.send(ClientEvent::ContactsUpdated);
         }
     }
 }
@@ -202,18 +252,6 @@ fn latest_pair_cursor(pairs: &[IdMessagePair], fallback: (i64, u64)) -> (i64, u6
         .map(|p| (p.message.timestamp, p.message.message_id))
         .max()
         .unwrap_or(fallback)
-}
-
-fn avatar_ext(url: &str) -> &str {
-    if url.ends_with(".png") {
-        "png"
-    } else if url.ends_with(".gif") {
-        "gif"
-    } else if url.ends_with(".webp") {
-        "webp"
-    } else {
-        "jpg"
-    }
 }
 
 #[cfg(test)]

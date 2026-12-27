@@ -30,9 +30,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     try {
       final url = await ref.read(settingsServiceProvider).getServerUrl();
       await ref.read(chatRepositoryProvider).initClient(url);
-      if (mounted) setState(() => _initialized = true);
+      if (!mounted) return;
+      setState(() => _initialized = true);
+      final state = await ref.read(chatRepositoryProvider).getStateSnapshot();
+      if (state.loggedIn && mounted) {
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(builder: (_) => const MainShell()),
+        );
+      }
     } catch (e) {
       if (mounted) {
+        setState(() => _initialized = true);
         AppToast.error(
           context,
           '初始化客户端失败',

@@ -51,6 +51,22 @@ class MainShell extends ConsumerStatefulWidget {
 
 class _MainShellState extends ConsumerState<MainShell> {
   int _index = 0;
+  String? _connectionState;
+
+  String? _connectionBannerText() {
+    switch (_connectionState) {
+      case 'connecting':
+        return '正在连接服务器…';
+      case 'reconnecting':
+        return '连接已断开，正在自动重连…';
+      case 'auth_failed':
+        return '登录状态已失效，请重新登录';
+      case 'disconnected':
+        return '与服务器的连接已断开';
+      default:
+        return null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +78,14 @@ class _MainShellState extends ConsumerState<MainShell> {
           case 'conversation_read':
             ref.invalidate(conversationsProvider);
           case 'contacts_updated':
+          case 'online':
+          case 'offline':
             ref.invalidate(contactsProvider);
+          case 'connection_state':
+            setState(() {
+              _connectionState =
+                  _connectionState == 'online' ? null : event.messageJson;
+            });
         }
       });
     });
@@ -72,6 +95,32 @@ class _MainShellState extends ConsumerState<MainShell> {
       const ContactsTab(),
       const ProfileTab(),
     ];
+    final bannerText = _connectionBannerText();
+    final banner = bannerText == null
+        ? null
+        : Material(
+            color: _connectionState == 'auth_failed'
+                ? Theme.of(context).colorScheme.errorContainer
+                : Theme.of(context).colorScheme.secondaryContainer,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Row(
+                  children: [
+                    Icon(
+                      _connectionState == 'reconnecting'
+                          ? Icons.sync_problem
+                          : Icons.wifi_off,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(bannerText)),
+                  ],
+                ),
+              ),
+            ),
+          );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -79,9 +128,16 @@ class _MainShellState extends ConsumerState<MainShell> {
 
         if (!wide) {
           return Scaffold(
-            body: IndexedStack(
-              index: _index,
-              children: tabs,
+            body: Column(
+              children: [
+                if (banner != null) banner,
+                Expanded(
+                  child: IndexedStack(
+                    index: _index,
+                    children: tabs,
+                  ),
+                ),
+              ],
             ),
             bottomNavigationBar: NavigationBar(
               selectedIndex: _index,
@@ -99,35 +155,42 @@ class _MainShellState extends ConsumerState<MainShell> {
         }
 
         return Scaffold(
-          body: Row(
+          body: Column(
             children: [
-              NavigationRail(
-                selectedIndex: _index,
-                extended: false,
-                minWidth: _kRailMinWidth,
-                labelType: NavigationRailLabelType.none,
-                onDestinationSelected: (index) =>
-                    setState(() => _index = index),
-                destinations: [
-                  for (final d in _destinations)
-                    NavigationRailDestination(
-                      icon: Tooltip(
-                        message: d.label,
-                        child: Icon(d.icon),
-                      ),
-                      selectedIcon: Tooltip(
-                        message: d.label,
-                        child: Icon(d.selectedIcon),
-                      ),
-                      label: Text(d.label),
-                    ),
-                ],
-              ),
-              const VerticalDivider(thickness: 1, width: 1),
+              if (banner != null) banner,
               Expanded(
-                child: IndexedStack(
-                  index: _index,
-                  children: tabs,
+                child: Row(
+                  children: [
+                    NavigationRail(
+                      selectedIndex: _index,
+                      extended: false,
+                      minWidth: _kRailMinWidth,
+                      labelType: NavigationRailLabelType.none,
+                      onDestinationSelected: (index) =>
+                          setState(() => _index = index),
+                      destinations: [
+                        for (final d in _destinations)
+                          NavigationRailDestination(
+                            icon: Tooltip(
+                              message: d.label,
+                              child: Icon(d.icon),
+                            ),
+                            selectedIcon: Tooltip(
+                              message: d.label,
+                              child: Icon(d.selectedIcon),
+                            ),
+                            label: Text(d.label),
+                          ),
+                      ],
+                    ),
+                    const VerticalDivider(thickness: 1, width: 1),
+                    Expanded(
+                      child: IndexedStack(
+                        index: _index,
+                        children: tabs,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

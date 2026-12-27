@@ -42,11 +42,11 @@ pub async fn handle_binary_message(data: &[u8], ctx: &WsContext) {
                     message,
                     timestamp,
                 };
-                if let Err(e) = ctx.storage.upsert_messages(peer_id, false, &[session.clone()]) {
+                if let Err(e) = ctx.storage.upsert_messages(peer_id, false, &[session.clone()]).await {
                     log::error!("ws save private message failed: {}", e);
                 }
                 if increment_unread {
-                    let _ = ctx.storage.increment_unread(peer_id, false);
+                    let _ = ctx.storage.increment_unread(peer_id, false).await;
                 }
                 let _ = ctx.events.send(ClientEvent::NewMessage {
                     peer_id,
@@ -72,11 +72,12 @@ pub async fn handle_binary_message(data: &[u8], ctx: &WsContext) {
                 if let Err(e) = ctx
                     .storage
                     .upsert_messages(group_id, true, &[session.clone()])
+                    .await
                 {
                     log::error!("ws save group message failed: {}", e);
                 }
                 if increment_unread {
-                    let _ = ctx.storage.increment_unread(group_id, true);
+                    let _ = ctx.storage.increment_unread(group_id, true).await;
                 }
                 let _ = ctx.events.send(ClientEvent::NewMessage {
                     peer_id: group_id,

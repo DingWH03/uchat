@@ -62,4 +62,22 @@ impl ApiClient {
             .await?;
         self.handle_empty_response(resp).await
     }
+
+    /// 校验当前 Cookie 中的会话是否有效。
+    /// 返回 Ok(None) 表示会话已失效（401/403）；网络/服务端错误返回 Err。
+    pub async fn validate_session(&self) -> anyhow::Result<Option<RoleType>> {
+        let resp = self
+            .client
+            .get(self.url("/auth/check_session"))
+            .send()
+            .await?;
+        if matches!(
+            resp.status(),
+            reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN
+        ) {
+            return Ok(None);
+        }
+        let role: RoleType = self.handle_response(resp).await?;
+        Ok(Some(role))
+    }
 }

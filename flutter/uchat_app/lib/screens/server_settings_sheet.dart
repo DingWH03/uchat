@@ -68,7 +68,7 @@ class _ServerSettingsSheetState extends ConsumerState<ServerSettingsSheet> {
             controller: _controller,
             decoration: const InputDecoration(
               labelText: '服务器地址',
-              hintText: 'http://127.0.0.1:8080',
+              hintText: 'http://127.0.0.1:25597',
               border: OutlineInputBorder(),
               prefixIcon: Icon(Icons.dns),
             ),

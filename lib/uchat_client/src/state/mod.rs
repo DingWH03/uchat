@@ -26,10 +26,10 @@ impl AppState {
         }
     }
 
-    pub fn from_storage(storage: &Storage) -> Self {
+    pub async fn from_storage(storage: &Storage) -> Self {
         let mut state = Self::new();
-        if let Ok(contacts) = storage.load_contacts() {
-            state.contacts = Some(contacts);
+        if let Ok(contacts) = storage.load_contacts().await {
+            state.update_contacts(contacts);
         }
         state
     }

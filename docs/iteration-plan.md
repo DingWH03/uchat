@@ -63,8 +63,8 @@
 | [ISSUE-005](#issue-005) | P0 | 待验收 | 同步/数据一致性 | 毫秒统一、keyset 游标、limit 裁剪、事务游标、SQLite 复合主键迁移；待 DB/Flutter 验证 |
 | [ISSUE-006](#issue-006) | P1 | 待验收 | 服务端并发 | 移除全局业务互斥锁并迁移 bcrypt 到阻塞线程池；待并发基准记录 |
 | [ISSUE-007](#issue-007) | P1 | 待验收 | 服务端校验/授权 | 群成员授权、输入校验、头像魔数/大小与错误脱敏已完成；待补大规模自动化测试 |
-| [ISSUE-008](#issue-008) | P1 | 待办 | 客户端存储 | SQLite 无版本迁移；Mutex 阻塞；JSON 迁移重复；头像下载无上限/校验 |
-| [ISSUE-009](#issue-009) | P1 | 待办 | 客户端生命周期 | WS 无自动重连/状态反馈；旧连接/监听未清理；session 未恢复；事件落后丢弃 |
+| [ISSUE-008](#issue-008) | P1 | 待验收 | 客户端存储 | SQLite user_version 迁移/一次性 JSON 导入/异步阻塞隔离；头像限时限流/魔数/缓存清理已完成 |
+| [ISSUE-009](#issue-009) | P1 | 待验收 | 客户端生命周期 | 自动登录、WS rustls/自动退避重连/状态事件/彻底清理、Lagged 补偿已落地 |
 | [ISSUE-010](#issue-010) | P1 | 待办 | 数据层 | 双数据库 SQL 重复；SQLx 缓存仅 PostgreSQL；无版本化迁移；索引不足 |
 | [ISSUE-011](#issue-011) | P1 | 进行中 | 测试/CI/构建 | 已新增 19 个 Rust 单测；仍无 CI、工具链未固定、Flutter 覆盖少、swagger 依赖外网、fmt/clippy 未过 |
 | [ISSUE-012](#issue-012) | P1 | 进行中 | 仓库/文档/依赖 | 已移除 `bin/client`、重复 FFI/未用依赖与空模块；版本号多源、OpenAPI 预生成文档同步仍待完成 |
@@ -284,7 +284,7 @@
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-004`、`ISSUE-005`、`ISSUE-009`
-
+- **进展（2026-12-27）**：引入 `PRAGMA user_version` schema 迁移（v1 基线并兼容旧单列主键 messages 表）；旧 JSON 导入在单事务内一次性执行并写入 `legacy_json_migrated` 标记，解析失败回滚、保留原文件并可在下次启动重试。所有 SQLite 公共读写改为 `spawn_blocking` 访问，Mutex 中毒改为恢复 guard，去掉 `unwrap` 崩溃路径。头像下载限制 10s 超时、2 MiB 上限、Content-Type 与魔数双重校验（PNG/JPEG/WebP）、拒绝公网 API 下访问内网/回环 URL，写入改为临时文件+rename 原子替换，限制扩展名白名单并按 64 MiB 上限淘汰最旧缓存；同步缓存头像改为最多 4 并发，并包含当前用户头像；任一缓存更新后发送 `ContactsUpdated`。新增 7 个客户端单测覆盖版本号、JSON 只迁移一次、失败重试、头像缓存/非法类型等并通过。
 - **现状**：
   - `lib/uchat_client/src/storage/mod.rs` 使用 `Arc<std::sync::Mutex<Connection>>`，在 async/FFI 调用路径中同步锁与同步 SQLite 操作可能阻塞运行时线程；错误处理中还有 `lock().unwrap()` 潜在中毒 panic。
   - SQLite 建表仅 `CREATE TABLE IF NOT EXISTS`，无 schema 版本表/迁移流程；旧 JSON 迁移（`contacts.json`、`msg_u_*.json`、`msg_g_*.json`）每次启动都会重新扫描导入，无完成标记/清理策略。
@@ -308,7 +308,7 @@
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-001`、`ISSUE-004`、`ISSUE-008`
-
+- **进展（2026-12-27）**：`UchatClient::restore_session` 结合本地会话、`validate_session` 校验（区分 401/403 与网络错误，失效才清理本地会话）实现启动自动登录，并由 `init_client` 自动执行；API/WS 日志不输出原始 session。WebSocket 改用 `tokio-tungstenite` 的 `connect_async` + rustls native roots，支持 `ws://`/`wss://`；新增监督任务：连接超时 10 秒、断线指数退避+抖动自动重连（约 0.75s~30s）、401/403 识别为认证失败、重连成功后按游标补偿同步；连接状态通过 `ClientEvent::ConnectionStateChanged` 透传并在主界面展示重连横幅。`WsClient` 用 watch 取消信号关闭读写任务，`logout`/`shutdown`/`reset_client` 中止监督任务并清理连接；FFI 不再用外层全局锁包裹整个客户端网络操作；`register_event_listener` 在广播 Lagged 时触发补偿同步。同步状态更新改为短锁，不跨网络持锁。
 - **现状**：
   - `WsClient` 写循环有 30 秒 Ping，但读循环对关闭/错误仅退出，不通知上层更新连接状态、不自动重连/退避；`UchatClient::connect_ws` 仅在登录页调用一次，断线后无恢复。
   - `UchatClient` 外层 `Arc<Mutex<UchatClient>>` 在登录/同步/连接期间被整体锁住；`login` 与 `connect_ws` 重复调用 `sync_all` 并同步下载头像；`refresh_friends/groups` 只更新内存不落库。

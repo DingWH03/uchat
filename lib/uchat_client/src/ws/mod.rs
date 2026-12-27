@@ -1,14 +1,15 @@
 mod handler;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
-use tokio::sync::{broadcast, mpsc, Mutex};
-use tokio_tungstenite::client_async;
-use tokio_tungstenite::tungstenite::Message;
-use url::Url;
-use std::net::ToSocketAddrs;
+use tokio::sync::{broadcast, mpsc, watch, Mutex};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
+use tokio_tungstenite::tungstenite::{Error as WsError, Message};
+use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 
 use uchat_model::frame::FrameCodec;
 use uchat_model::message::{ClientMessage, MAX_MESSAGE_BYTES};
@@ -18,9 +19,21 @@ use crate::state::AppState;
 use crate::storage::Storage;
 use handler::WsContext;
 
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(30);
+
+#[derive(Clone)]
 pub struct WsClient {
     tx: mpsc::Sender<ClientMessage>,
-    shutdown_tx: mpsc::Sender<()>,
+    shutdown_tx: watch::Sender<bool>,
+    closed: watch::Receiver<bool>,
+}
+
+async fn wait_shutdown(rx: &mut watch::Receiver<bool>) {
+    if *rx.borrow() {
+        return;
+    }
+    let _ = rx.wait_for(|v| *v).await;
 }
 
 impl WsClient {
@@ -31,28 +44,15 @@ impl WsClient {
         storage: Storage,
         events: broadcast::Sender<ClientEvent>,
     ) -> anyhow::Result<Self> {
-        let url = Url::parse(ws_url)?;
-        let host = url
-            .host_str()
-            .ok_or_else(|| anyhow::anyhow!("no host in url"))?;
-        let port = url.port_or_known_default().unwrap_or(80);
-        let addr = format!("{}:{}", host, port)
-            .to_socket_addrs()?
-            .next()
-            .ok_or_else(|| anyhow::anyhow!("no address resolved"))?;
-
-        let stream = TcpStream::connect(&addr).await?;
-
-        let mut req =
-            tokio_tungstenite::tungstenite::client::IntoClientRequest::into_client_request(
-                ws_url,
-            )?;
+        let mut req = IntoClientRequest::into_client_request(ws_url)?;
         req.headers_mut().insert(
             "Cookie",
-            format!("session_id={}", session_id).parse()?,
+            HeaderValue::from_str(&format!("session_id={}", session_id))?,
         );
 
-        let (ws_stream, _) = client_async(req, stream).await?;
+        let (ws_stream, _) = tokio::time::timeout(CONNECT_TIMEOUT, connect_async(req))
+            .await
+            .map_err(|_| anyhow::anyhow!("websocket connect timeout"))??;
 
         let my_user_id = state.lock().await.user_id.unwrap_or(0);
 
@@ -65,33 +65,43 @@ impl WsClient {
 
         let (write, read) = ws_stream.split();
         let (tx, rx) = mpsc::channel::<ClientMessage>(128);
-        let (shutdown_tx, shutdown_rx) = mpsc::channel::<()>(1);
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        let (closed_tx, closed_rx) = watch::channel(false);
 
-        let write = Arc::new(Mutex::new(write));
-        let write_clone = write.clone();
+        tokio::spawn(Self::write_loop(write, rx, shutdown_rx.clone(), closed_tx.clone()));
+        tokio::spawn(Self::read_loop(read, ctx, shutdown_rx, closed_tx));
 
-        tokio::spawn(Self::write_loop(write_clone, rx, shutdown_rx));
-        tokio::spawn(Self::read_loop(read, ctx));
-
-        Ok(Self { tx, shutdown_tx })
+        Ok(Self {
+            tx,
+            shutdown_tx,
+            closed: closed_rx,
+        })
     }
 
     async fn write_loop(
-        write: Arc<
-            Mutex<
-                futures_util::stream::SplitSink<
-                    tokio_tungstenite::WebSocketStream<TcpStream>,
-                    Message,
-                >,
-            >,
+        mut write: futures_util::stream::SplitSink<
+            WebSocketStream<MaybeTlsStream<TcpStream>>,
+            Message,
         >,
         mut rx: mpsc::Receiver<ClientMessage>,
-        mut shutdown_rx: mpsc::Receiver<()>,
+        mut shutdown_rx: watch::Receiver<bool>,
+        closed_tx: watch::Sender<bool>,
     ) {
-        let mut heartbeat_interval = tokio::time::interval(tokio::time::Duration::from_secs(30));
+        let mut heartbeat =
+            tokio::time::interval_at(tokio::time::Instant::now() + HEARTBEAT_INTERVAL, HEARTBEAT_INTERVAL);
         loop {
+            if *shutdown_rx.borrow() {
+                let _ = write.send(Message::Close(None)).await;
+                break;
+            }
             tokio::select! {
-                Some(msg) = rx.recv() => {
+                biased;
+                _ = wait_shutdown(&mut shutdown_rx) => {
+                    let _ = write.send(Message::Close(None)).await;
+                    break;
+                }
+                msg = rx.recv() => {
+                    let Some(msg) = msg else { break; };
                     let bytes = match msg.to_frame() {
                         Ok(bytes) => bytes,
                         Err(e) => {
@@ -99,55 +109,82 @@ impl WsClient {
                             continue;
                         }
                     };
-                    let mut w = write.lock().await;
-                    if let Err(e) = w.send(Message::Binary(bytes.into())).await {
-                        log::error!("ws send error: {}", e);
+                    let send_res = tokio::select! {
+                        _ = wait_shutdown(&mut shutdown_rx) => break,
+                        res = write.send(Message::Binary(bytes.into())) => res,
+                    };
+                    if let Err(e) = send_res {
+                        log::warn!("ws send error: {}", e);
                         break;
                     }
                 }
-                _ = heartbeat_interval.tick() => {
-                    let mut w = write.lock().await;
-                    if let Err(e) = w.send(Message::Ping("ping".into())).await {
-                        log::error!("ws heartbeat error: {}", e);
+                _ = heartbeat.tick() => {
+                    let send_res = tokio::select! {
+                        _ = wait_shutdown(&mut shutdown_rx) => break,
+                        res = write.send(Message::Ping("ping".into())) => res,
+                    };
+                    if let Err(e) = send_res {
+                        log::warn!("ws heartbeat error: {}", e);
                         break;
                     }
-                }
-                _ = shutdown_rx.recv() => {
-                    break;
                 }
             }
         }
+        closed_tx.send_replace(true);
     }
 
     async fn read_loop(
-        read: futures_util::stream::SplitStream<
-            tokio_tungstenite::WebSocketStream<TcpStream>,
-        >,
+        mut read: futures_util::stream::SplitStream<WebSocketStream<MaybeTlsStream<TcpStream>>>,
         ctx: Arc<WsContext>,
+        mut shutdown_rx: watch::Receiver<bool>,
+        closed_tx: watch::Sender<bool>,
     ) {
-        let mut read = read;
-        while let Some(msg) = read.next().await {
-            match msg {
-                Ok(Message::Binary(data)) => {
+        loop {
+            if *shutdown_rx.borrow() {
+                break;
+            }
+            let next = tokio::select! {
+                biased;
+                _ = wait_shutdown(&mut shutdown_rx) => break,
+                msg = read.next() => msg,
+            };
+            match next {
+                Some(Ok(Message::Binary(data))) => {
                     handler::handle_binary_message(&data, &ctx).await;
                 }
-                Ok(Message::Text(text)) => {
+                Some(Ok(Message::Text(text))) => {
                     log::warn!(
                         "ws 收到不支持的文本消息 ({} 字节)，仅支持二进制协议帧",
                         text.len()
                     );
                 }
-                Ok(Message::Close(_)) => {
-                    log::info!("ws closed by server");
+                Some(Ok(Message::Close(frame))) => {
+                    log::info!("ws closed by server: {:?}", frame);
                     break;
                 }
-                Ok(_) => {}
-                Err(e) => {
-                    log::error!("ws read error: {}", e);
+                Some(Ok(_)) => {}
+                Some(Err(e)) => {
+                    log::warn!("ws read error: {}", e);
                     break;
                 }
+                None => break,
             }
         }
+        closed_tx.send_replace(true);
+    }
+
+    pub async fn wait_closed(&self) {
+        let mut closed = self.closed.clone();
+        let _ = closed.wait_for(|v| *v).await;
+    }
+
+    pub fn is_auth_failure(err: &anyhow::Error) -> bool {
+        for cause in err.chain() {
+            if let Some(WsError::Http(resp)) = cause.downcast_ref::<WsError>() {
+                return matches!(resp.status().as_u16(), 401 | 403);
+            }
+        }
+        false
     }
 
     pub async fn send_private_message(&self, receiver: u32, message: &str) -> anyhow::Result<()> {
@@ -175,6 +212,12 @@ impl WsClient {
     }
 
     pub async fn close(&self) {
-        let _ = self.shutdown_tx.send(()).await;
+        self.shutdown_tx.send_replace(true);
+    }
+}
+
+impl Drop for WsClient {
+    fn drop(&mut self) {
+        self.shutdown_tx.send_replace(true);
     }
 }

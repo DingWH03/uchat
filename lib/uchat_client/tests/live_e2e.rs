@@ -65,8 +65,8 @@ async fn live_private_group_ws_events_and_cursor() {
 
     let dir1 = temp_dir("client1");
     let dir2 = temp_dir("client2");
-    let c1 = UchatClient::new(&base_url, &dir1.to_string_lossy()).unwrap();
-    let c2 = UchatClient::new(&base_url, &dir2.to_string_lossy()).unwrap();
+    let c1 = UchatClient::new(&base_url, &dir1.to_string_lossy()).await.unwrap();
+    let c2 = UchatClient::new(&base_url, &dir2.to_string_lossy()).await.unwrap();
 
     let id1 = c1
         .api
@@ -119,7 +119,7 @@ async fn live_private_group_ws_events_and_cursor() {
         "消息时间戳应为毫秒级: {}",
         message.timestamp
     );
-    let local_private = c2.query_local_messages(id1, false, None, None, 10).unwrap();
+    let local_private = c2.query_local_messages(id1, false, None, None, 10).await.unwrap();
     assert!(local_private
         .iter()
         .any(|m| m.message == "hello private" && m.timestamp == message.timestamp));
@@ -137,7 +137,7 @@ async fn live_private_group_ws_events_and_cursor() {
         )
     })
     .await;
-    let local_group = c2.query_local_messages(group_id, true, None, None, 10).unwrap();
+    let local_group = c2.query_local_messages(group_id, true, None, None, 10).await.unwrap();
     assert!(local_group.iter().any(|m| m.message == "hello group"));
 
     // HTTP 增量接口 keyset：同一时间戳下 after_id 可区分已读边界

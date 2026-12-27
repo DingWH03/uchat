@@ -21,6 +21,10 @@ pub struct Storage {
     conn: Arc<Mutex<Connection>>,
 }
 
+const SCHEMA_VERSION: i32 = 1;
+const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
+const MAX_AVATAR_CACHE_BYTES: u64 = 64 * 1024 * 1024;
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS sync_meta (
     key TEXT PRIMARY KEY,
@@ -70,16 +74,34 @@ impl Storage {
         std::fs::create_dir_all(dir.join("avatars"))?;
 
         let db_path = dir.join("uchat.db");
-        let conn = Connection::open(&db_path)?;
-        Self::migrate_legacy_messages_schema(&conn)?;
-        conn.execute_batch(SCHEMA)?;
+        let mut conn = Connection::open(&db_path)?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        Self::migrate_schema(&mut conn)?;
+        Self::migrate_json_once(&conn, &dir)?;
 
-        let storage = Self {
+        Ok(Self {
             data_dir: dir,
             conn: Arc::new(Mutex::new(conn)),
-        };
-        storage.migrate_from_json()?;
-        Ok(storage)
+        })
+    }
+
+    /// 按 PRAGMA user_version 顺序执行 schema 迁移。
+    fn migrate_schema(conn: &mut Connection) -> anyhow::Result<()> {
+        let version: i32 =
+            conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version > SCHEMA_VERSION {
+            anyhow::bail!(
+                "数据库版本 {} 高于客户端支持的版本 {}",
+                version,
+                SCHEMA_VERSION
+            );
+        }
+        if version < 1 {
+            Self::migrate_legacy_messages_schema(conn)?;
+            conn.execute_batch(SCHEMA)?;
+            conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
+        Ok(())
     }
 
     /// 旧版本 messages 表仅以 message_id 为主键，会与分组消息主键冲突；
@@ -156,194 +178,279 @@ impl Storage {
         }
     }
 
-    // --- sync_meta ---
-
-    pub fn get_sync_meta(&self, key: &str) -> anyhow::Result<Option<String>> {
-        let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare("SELECT value FROM sync_meta WHERE key = ?1")?;
-        let mut rows = stmt.query(params![key])?;
-        if let Some(row) = rows.next()? {
-            Ok(Some(row.get(0)?))
-        } else {
-            Ok(None)
-        }
+    /// 在阻塞线程池中执行 SQLite 操作，避免阻塞 Tokio 异步线程。
+    async fn run_blocking<T, F>(&self, f: F) -> anyhow::Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection) -> anyhow::Result<T> + Send + 'static,
+    {
+        let conn = self.conn.clone();
+        tokio::task::spawn_blocking(move || {
+            let guard = conn.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            f(&guard)
+        })
+        .await
+        .map_err(|e| anyhow::anyhow!("storage task join failed: {e}"))?
     }
 
-    pub fn get_sync_meta_i64(&self, key: &str) -> anyhow::Result<i64> {
-        match self.get_sync_meta(key)? {
+    // --- sync_meta ---
+
+    pub async fn get_sync_meta(&self, key: &str) -> anyhow::Result<Option<String>> {
+        let key = key.to_string();
+        self.run_blocking(move |conn| {
+            let mut stmt = conn.prepare("SELECT value FROM sync_meta WHERE key = ?1")?;
+            let mut rows = stmt.query(params![key])?;
+            if let Some(row) = rows.next()? {
+                Ok(Some(row.get(0)?))
+            } else {
+                Ok(None)
+            }
+        })
+        .await
+    }
+
+    pub async fn get_sync_meta_i64(&self, key: &str) -> anyhow::Result<i64> {
+        match self.get_sync_meta(key).await? {
             Some(v) => Ok(v.parse().unwrap_or(0)),
             None => Ok(0),
         }
     }
 
-    pub fn set_sync_meta(&self, key: &str, value: &str) -> anyhow::Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO sync_meta (key, value) VALUES (?1, ?2)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![key, value],
-        )?;
-        Ok(())
+    pub async fn set_sync_meta(&self, key: &str, value: &str) -> anyhow::Result<()> {
+        let key = key.to_string();
+        let value = value.to_string();
+        self.run_blocking(move |conn| {
+            conn.execute(
+                "INSERT INTO sync_meta (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )?;
+            Ok(())
+        })
+        .await
     }
 
-    pub fn set_sync_meta_i64(&self, key: &str, value: i64) -> anyhow::Result<()> {
-        self.set_sync_meta(key, &value.to_string())
+    pub async fn set_sync_meta_i64(&self, key: &str, value: i64) -> anyhow::Result<()> {
+        self.set_sync_meta(key, &value.to_string()).await
     }
 
     // --- sessions ---
 
-    pub fn save_session(&self, user_id: u32, session_id: &str) -> anyhow::Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO sessions (user_id, session_id) VALUES (?1, ?2)
-             ON CONFLICT(user_id) DO UPDATE SET session_id = excluded.session_id",
-            params![user_id, session_id],
-        )?;
-        Ok(())
+    /// 保存登录会话（仅保留当前活跃账号的会话；敏感值不写入日志）。
+    pub async fn save_session(&self, user_id: u32, session_id: &str) -> anyhow::Result<()> {
+        let session_id = session_id.to_string();
+        self.run_blocking(move |conn| {
+            let tx = conn.unchecked_transaction()?;
+            tx.execute("DELETE FROM sessions WHERE user_id != ?1", params![user_id])?;
+            tx.execute(
+                "INSERT INTO sessions (user_id, session_id) VALUES (?1, ?2)
+                 ON CONFLICT(user_id) DO UPDATE SET session_id = excluded.session_id",
+                params![user_id, session_id],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await
     }
 
-    pub fn load_session(&self, user_id: u32) -> anyhow::Result<Option<String>> {
-        let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare("SELECT session_id FROM sessions WHERE user_id = ?1")?;
-        let mut rows = stmt.query(params![user_id])?;
-        if let Some(row) = rows.next()? {
-            Ok(Some(row.get(0)?))
-        } else {
-            Ok(None)
-        }
+    pub async fn load_session(&self, user_id: u32) -> anyhow::Result<Option<String>> {
+        self.run_blocking(move |conn| {
+            let mut stmt = conn.prepare("SELECT session_id FROM sessions WHERE user_id = ?1")?;
+            let mut rows = stmt.query(params![user_id])?;
+            if let Some(row) = rows.next()? {
+                Ok(Some(row.get(0)?))
+            } else {
+                Ok(None)
+            }
+        })
+        .await
     }
 
-    pub fn clear_session(&self, user_id: u32) -> anyhow::Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute("DELETE FROM sessions WHERE user_id = ?1", params![user_id])?;
-        Ok(())
+    /// 获取本地保存的会话，用于启动时自动登录校验。
+    pub async fn load_saved_session(&self) -> anyhow::Result<Option<(u32, String)>> {
+        self.run_blocking(move |conn| {
+            let mut stmt =
+                conn.prepare("SELECT user_id, session_id FROM sessions ORDER BY rowid DESC LIMIT 1")?;
+            let mut rows = stmt.query([])?;
+            if let Some(row) = rows.next()? {
+                Ok(Some((row.get(0)?, row.get(1)?)))
+            } else {
+                Ok(None)
+            }
+        })
+        .await
+    }
+
+    pub async fn clear_session(&self, user_id: u32) -> anyhow::Result<()> {
+        self.run_blocking(move |conn| {
+            conn.execute("DELETE FROM sessions WHERE user_id = ?1", params![user_id])?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn clear_all_sessions(&self) -> anyhow::Result<()> {
+        self.run_blocking(move |conn| {
+            conn.execute("DELETE FROM sessions", [])?;
+            Ok(())
+        })
+        .await
     }
 
     // --- contacts ---
 
-    pub fn upsert_contacts(&self, contacts: &ContactList) -> anyhow::Result<()> {
-        let conn = self.conn.lock().unwrap();
-        let tx = conn.unchecked_transaction()?;
-        for friend in &contacts.friends {
-            tx.execute(
-                "INSERT INTO users (user_id, username, avatar_url) VALUES (?1, ?2, ?3)
-                 ON CONFLICT(user_id) DO UPDATE SET
-                   username = excluded.username,
-                   avatar_url = excluded.avatar_url",
-                params![friend.user_id, friend.username, friend.avatar_url],
-            )?;
-        }
-        for group in &contacts.groups {
-            tx.execute(
-                "INSERT INTO groups (group_id, title) VALUES (?1, ?2)
-                 ON CONFLICT(group_id) DO UPDATE SET title = excluded.title",
-                params![group.group_id, group.title],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
+    pub async fn upsert_contacts(&self, contacts: &ContactList) -> anyhow::Result<()> {
+        let contacts = contacts.clone();
+        self.run_blocking(move |conn| {
+            let tx = conn.unchecked_transaction()?;
+            upsert_contacts_exec(&tx, &contacts)?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await
     }
 
-    pub fn load_contacts(&self) -> anyhow::Result<ContactList> {
-        let conn = self.conn.lock().unwrap();
-        let mut friends = Vec::new();
-        {
-            let mut stmt = conn.prepare(
-                "SELECT user_id, username, avatar_url FROM users ORDER BY username",
-            )?;
-            let rows = stmt.query_map([], |row| {
-                Ok(UserSimpleInfo {
+    pub async fn load_contacts(&self) -> anyhow::Result<ContactList> {
+        self.run_blocking(|conn| {
+            let mut friends = Vec::new();
+            {
+                let mut stmt = conn.prepare(
+                    "SELECT user_id, username, avatar_url FROM users ORDER BY username",
+                )?;
+                let rows = stmt.query_map([], |row| {
+                    Ok(UserSimpleInfo {
+                        user_id: row.get(0)?,
+                        username: row.get(1)?,
+                        avatar_url: row.get(2)?,
+                    })
+                })?;
+                for row in rows {
+                    friends.push(row?);
+                }
+            }
+            let mut groups = Vec::new();
+            {
+                let mut stmt = conn.prepare("SELECT group_id, title FROM groups ORDER BY title")?;
+                let rows = stmt.query_map([], |row| {
+                    Ok(GroupSimpleInfo {
+                        group_id: row.get(0)?,
+                        title: row.get(1)?,
+                    })
+                })?;
+                for row in rows {
+                    groups.push(row?);
+                }
+            }
+            Ok(ContactList { friends, groups })
+        })
+        .await
+    }
+
+    pub async fn get_user(&self, user_id: u32) -> anyhow::Result<Option<UserSimpleInfo>> {
+        self.run_blocking(move |conn| {
+            let mut stmt = conn
+                .prepare("SELECT user_id, username, avatar_url FROM users WHERE user_id = ?1")?;
+            let mut rows = stmt.query(params![user_id])?;
+            if let Some(row) = rows.next()? {
+                Ok(Some(UserSimpleInfo {
                     user_id: row.get(0)?,
                     username: row.get(1)?,
                     avatar_url: row.get(2)?,
-                })
-            })?;
-            for row in rows {
-                friends.push(row?);
+                }))
+            } else {
+                Ok(None)
             }
-        }
-        let mut groups = Vec::new();
-        {
-            let mut stmt = conn.prepare("SELECT group_id, title FROM groups ORDER BY title")?;
-            let rows = stmt.query_map([], |row| {
-                Ok(GroupSimpleInfo {
-                    group_id: row.get(0)?,
-                    title: row.get(1)?,
-                })
-            })?;
-            for row in rows {
-                groups.push(row?);
+        })
+        .await
+    }
+
+    pub async fn set_user_online(&self, user_id: u32, online: bool) -> anyhow::Result<()> {
+        self.run_blocking(move |conn| {
+            conn.execute(
+                "UPDATE users SET online = ?1 WHERE user_id = ?2",
+                params![online as i32, user_id],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn get_avatar_local_path(&self, user_id: u32) -> anyhow::Result<Option<String>> {
+        self.run_blocking(move |conn| {
+            let mut stmt =
+                conn.prepare("SELECT avatar_local_path FROM users WHERE user_id = ?1")?;
+            let mut rows = stmt.query(params![user_id])?;
+            if let Some(row) = rows.next()? {
+                Ok(row.get(0)?)
+            } else {
+                Ok(None)
             }
+        })
+        .await
+    }
+
+    /// 原子写入头像文件并更新本地记录；扩展名仅允许受支持的图片类型。
+    pub async fn save_avatar(&self, user_id: u32, data: &[u8], ext: &str) -> anyhow::Result<String> {
+        if data.is_empty() || data.len() > MAX_AVATAR_BYTES {
+            anyhow::bail!("avatar size out of range");
         }
-        Ok(ContactList { friends, groups })
-    }
-
-    pub fn get_user(&self, user_id: u32) -> anyhow::Result<Option<UserSimpleInfo>> {
-        let conn = self.conn.lock().unwrap();
-        let mut stmt = conn
-            .prepare("SELECT user_id, username, avatar_url FROM users WHERE user_id = ?1")?;
-        let mut rows = stmt.query(params![user_id])?;
-        if let Some(row) = rows.next()? {
-            Ok(Some(UserSimpleInfo {
-                user_id: row.get(0)?,
-                username: row.get(1)?,
-                avatar_url: row.get(2)?,
-            }))
-        } else {
-            Ok(None)
+        if !matches!(ext, "png" | "jpg" | "webp") {
+            anyhow::bail!("unsupported avatar extension: {ext}");
         }
-    }
-
-    pub fn set_user_online(&self, user_id: u32, online: bool) -> anyhow::Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "UPDATE users SET online = ?1 WHERE user_id = ?2",
-            params![online as i32, user_id],
-        )?;
-        Ok(())
-    }
-
-    pub fn get_avatar_local_path(&self, user_id: u32) -> anyhow::Result<Option<String>> {
-        let conn = self.conn.lock().unwrap();
-        let mut stmt =
-            conn.prepare("SELECT avatar_local_path FROM users WHERE user_id = ?1")?;
-        let mut rows = stmt.query(params![user_id])?;
-        if let Some(row) = rows.next()? {
-            Ok(row.get(0)?)
-        } else {
-            Ok(None)
-        }
-    }
-
-    pub fn save_avatar(&self, user_id: u32, data: &[u8], ext: &str) -> anyhow::Result<String> {
+        let data = data.to_vec();
+        let ext = ext.to_string();
         let path = self
             .data_dir
             .join("avatars")
             .join(format!("{}.{}", user_id, ext));
-        std::fs::write(&path, data)?;
+        let write_path = path.clone();
+        let temp_path = self.data_dir.join("avatars").join(format!(
+            ".{}.{}.{}.tmp",
+            user_id,
+            ext,
+            std::process::id()
+        ));
+        let temp_clone = temp_path.clone();
+        tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
+            std::fs::write(&temp_clone, &data)?;
+            std::fs::rename(&temp_clone, &write_path)?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| anyhow::anyhow!("avatar write task failed: {e}"))??;
+
         let path_str = path.to_string_lossy().to_string();
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO users (user_id, username, avatar_url, avatar_local_path)
-             VALUES (?1, '', '', ?2)
-             ON CONFLICT(user_id) DO UPDATE SET avatar_local_path = excluded.avatar_local_path",
-            params![user_id, path_str],
-        )?;
+        let path_for_db = path_str.clone();
+        let db_path_str = self.data_dir.join("avatars").to_string_lossy().to_string();
+        self.run_blocking(move |conn| {
+            conn.execute(
+                "INSERT INTO users (user_id, username, avatar_url, avatar_local_path)
+                 VALUES (?1, '', '', ?2)
+                 ON CONFLICT(user_id) DO UPDATE SET avatar_local_path = excluded.avatar_local_path",
+                params![user_id, path_for_db],
+            )?;
+            prune_avatar_cache(Path::new(&db_path_str), MAX_AVATAR_CACHE_BYTES)?;
+            Ok(())
+        })
+        .await?;
         Ok(path_str)
     }
 
-    pub fn set_avatar_local_path(&self, user_id: u32, path: &str) -> anyhow::Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "UPDATE users SET avatar_local_path = ?1 WHERE user_id = ?2",
-            params![path, user_id],
-        )?;
-        Ok(())
+    pub async fn set_avatar_local_path(&self, user_id: u32, path: &str) -> anyhow::Result<()> {
+        let path = path.to_string();
+        self.run_blocking(move |conn| {
+            conn.execute(
+                "UPDATE users SET avatar_local_path = ?1 WHERE user_id = ?2",
+                params![path, user_id],
+            )?;
+            Ok(())
+        })
+        .await
     }
 
     // --- messages ---
 
-    pub fn upsert_messages(
+    pub async fn upsert_messages(
         &self,
         peer_id: u32,
         is_group: bool,
@@ -352,15 +459,18 @@ impl Storage {
         if messages.is_empty() {
             return Ok(());
         }
-        let conn = self.conn.lock().unwrap();
-        let tx = conn.unchecked_transaction()?;
-        Self::upsert_messages_tx(&tx, peer_id, is_group, messages)?;
-        tx.commit()?;
-        Ok(())
+        let messages = messages.to_vec();
+        self.run_blocking(move |conn| {
+            let tx = conn.unchecked_transaction()?;
+            Self::upsert_messages_tx(&tx, peer_id, is_group, &messages)?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await
     }
 
     /// 在同步批次事务内写入消息并更新同步游标，保证“消息落库”和“游标推进”原子一致。
-    pub fn apply_sync_batch(
+    pub async fn apply_sync_batch(
         &self,
         is_group: bool,
         pairs: &[uchat_model::IdMessagePair],
@@ -371,15 +481,20 @@ impl Storage {
         if pairs.is_empty() {
             return Ok(());
         }
-        let conn = self.conn.lock().unwrap();
-        let tx = conn.unchecked_transaction()?;
-        for pair in pairs {
-            Self::upsert_messages_tx(&tx, pair.id, is_group, std::slice::from_ref(&pair.message))?;
-        }
-        Self::set_sync_meta_tx(&tx, timestamp_meta_key, &cursor.0.to_string())?;
-        Self::set_sync_meta_tx(&tx, id_meta_key, &cursor.1.to_string())?;
-        tx.commit()?;
-        Ok(())
+        let pairs = pairs.to_vec();
+        let ts_key = timestamp_meta_key.to_string();
+        let id_key = id_meta_key.to_string();
+        self.run_blocking(move |conn| {
+            let tx = conn.unchecked_transaction()?;
+            for pair in &pairs {
+                Self::upsert_messages_tx(&tx, pair.id, is_group, std::slice::from_ref(&pair.message))?;
+            }
+            Self::set_sync_meta_tx(&tx, &ts_key, &cursor.0.to_string())?;
+            Self::set_sync_meta_tx(&tx, &id_key, &cursor.1.to_string())?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await
     }
 
     fn set_sync_meta_tx(tx: &rusqlite::Transaction, key: &str, value: &str) -> anyhow::Result<()> {
@@ -434,7 +549,7 @@ impl Storage {
         Ok(())
     }
 
-    pub fn query_messages(
+    pub async fn query_messages(
         &self,
         peer_id: u32,
         is_group: bool,
@@ -442,196 +557,321 @@ impl Storage {
         before_id: Option<u64>,
         limit: u32,
     ) -> anyhow::Result<Vec<SessionMessage>> {
-        let conn = self.conn.lock().unwrap();
-        let limit = limit.max(1) as i64;
-        let messages = match (before_ts, before_id) {
-            (Some(ts), Some(id)) => {
-                let mut stmt = conn.prepare(
-                    "SELECT message_id, sender_id, content, timestamp, message_type
-                     FROM messages
-                     WHERE peer_id = ?1 AND is_group = ?2
-                       AND (timestamp < ?3 OR (timestamp = ?3 AND message_id < ?4))
-                     ORDER BY timestamp DESC, message_id DESC LIMIT ?5",
-                )?;
-                let rows = stmt.query_map(
-                    params![peer_id, is_group as i32, ts, id as i64, limit],
-                    map_message_row,
-                )?;
-                collect_messages(rows)?
-            }
-            (Some(ts), None) => {
-                let mut stmt = conn.prepare(
-                    "SELECT message_id, sender_id, content, timestamp, message_type
-                     FROM messages
-                     WHERE peer_id = ?1 AND is_group = ?2 AND timestamp < ?3
-                     ORDER BY timestamp DESC, message_id DESC LIMIT ?4",
-                )?;
-                let rows = stmt.query_map(
-                    params![peer_id, is_group as i32, ts, limit],
-                    map_message_row,
-                )?;
-                collect_messages(rows)?
-            }
-            (None, _) => {
-                let mut stmt = conn.prepare(
-                    "SELECT message_id, sender_id, content, timestamp, message_type
-                     FROM messages
-                     WHERE peer_id = ?1 AND is_group = ?2
-                     ORDER BY timestamp DESC, message_id DESC LIMIT ?3",
-                )?;
-                let rows = stmt.query_map(
-                    params![peer_id, is_group as i32, limit],
-                    map_message_row,
-                )?;
-                collect_messages(rows)?
-            }
-        };
-        Ok(messages)
+        self.run_blocking(move |conn| {
+            let limit = limit.max(1) as i64;
+            let messages = match (before_ts, before_id) {
+                (Some(ts), Some(id)) => {
+                    let mut stmt = conn.prepare(
+                        "SELECT message_id, sender_id, content, timestamp, message_type
+                         FROM messages
+                         WHERE peer_id = ?1 AND is_group = ?2
+                           AND (timestamp < ?3 OR (timestamp = ?3 AND message_id < ?4))
+                         ORDER BY timestamp DESC, message_id DESC LIMIT ?5",
+                    )?;
+                    let rows = stmt.query_map(
+                        params![peer_id, is_group as i32, ts, id as i64, limit],
+                        map_message_row,
+                    )?;
+                    collect_messages(rows)?
+                }
+                (Some(ts), None) => {
+                    let mut stmt = conn.prepare(
+                        "SELECT message_id, sender_id, content, timestamp, message_type
+                         FROM messages
+                         WHERE peer_id = ?1 AND is_group = ?2 AND timestamp < ?3
+                         ORDER BY timestamp DESC, message_id DESC LIMIT ?4",
+                    )?;
+                    let rows = stmt.query_map(
+                        params![peer_id, is_group as i32, ts, limit],
+                        map_message_row,
+                    )?;
+                    collect_messages(rows)?
+                }
+                (None, _) => {
+                    let mut stmt = conn.prepare(
+                        "SELECT message_id, sender_id, content, timestamp, message_type
+                         FROM messages
+                         WHERE peer_id = ?1 AND is_group = ?2
+                         ORDER BY timestamp DESC, message_id DESC LIMIT ?3",
+                    )?;
+                    let rows = stmt.query_map(
+                        params![peer_id, is_group as i32, limit],
+                        map_message_row,
+                    )?;
+                    collect_messages(rows)?
+                }
+            };
+            Ok(messages)
+        })
+        .await
     }
 
     /// Backward-compatible API used by legacy FFI.
-    pub fn load_messages(
+    pub async fn load_messages(
         &self,
         peer_id: u32,
         is_group: bool,
         limit: u32,
         offset: u32,
     ) -> anyhow::Result<Vec<SessionMessage>> {
-        let conn = self.conn.lock().unwrap();
-        let start = (offset * limit) as i64;
-        let mut stmt = conn.prepare(
-            "SELECT message_id, sender_id, content, timestamp, message_type
-             FROM messages
-             WHERE peer_id = ?1 AND is_group = ?2
-             ORDER BY timestamp ASC, message_id ASC LIMIT ?3 OFFSET ?4",
-        )?;
-        let rows = stmt.query_map(
-            params![peer_id, is_group as i32, limit, start],
-            map_message_row,
-        )?;
-        collect_messages(rows)
+        self.run_blocking(move |conn| {
+            let start = (offset * limit) as i64;
+            let mut stmt = conn.prepare(
+                "SELECT message_id, sender_id, content, timestamp, message_type
+                 FROM messages
+                 WHERE peer_id = ?1 AND is_group = ?2
+                 ORDER BY timestamp ASC, message_id ASC LIMIT ?3 OFFSET ?4",
+            )?;
+            let rows = stmt.query_map(
+                params![peer_id, is_group as i32, limit, start],
+                map_message_row,
+            )?;
+            collect_messages(rows)
+        })
+        .await
     }
 
-    pub fn get_latest_message_cursor(
+    pub async fn get_latest_message_cursor(
         &self,
         peer_id: u32,
         is_group: bool,
     ) -> anyhow::Result<(i64, u64)> {
-        let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT timestamp, message_id FROM messages
-             WHERE peer_id = ?1 AND is_group = ?2
-             ORDER BY timestamp DESC, message_id DESC LIMIT 1",
-        )?;
-        let mut rows = stmt.query(params![peer_id, is_group as i32])?;
-        if let Some(row) = rows.next()? {
-            let ts: i64 = row.get(0)?;
-            let id: i64 = row.get(1)?;
-            Ok((ts, id.max(0) as u64))
-        } else {
-            Ok((0, 0))
-        }
-    }
-
-    pub fn load_conversations(&self) -> anyhow::Result<Vec<Conversation>> {
-        let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT c.peer_id, c.is_group, c.last_message, c.last_ts, c.unread_count,
-                    COALESCE(g.title, u.username, ''),
-                    u.avatar_local_path
-             FROM conversations c
-             LEFT JOIN groups g ON c.is_group = 1 AND g.group_id = c.peer_id
-             LEFT JOIN users u ON c.is_group = 0 AND u.user_id = c.peer_id
-             ORDER BY c.last_ts DESC",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            let is_group: i32 = row.get(1)?;
-            Ok(Conversation {
-                peer_id: row.get(0)?,
-                is_group: is_group != 0,
-                last_message: row.get(2)?,
-                last_ts: row.get(3)?,
-                unread_count: row.get::<_, i32>(4)? as u32,
-                title: row.get(5)?,
-                avatar_path: if is_group != 0 {
-                    None
-                } else {
-                    row.get(6)?
-                },
-            })
-        })?;
-        let mut convs = Vec::new();
-        for row in rows {
-            convs.push(row?);
-        }
-        Ok(convs)
-    }
-
-    pub fn mark_conversation_read(&self, peer_id: u32, is_group: bool) -> anyhow::Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "UPDATE conversations SET unread_count = 0 WHERE peer_id = ?1 AND is_group = ?2",
-            params![peer_id, is_group as i32],
-        )?;
-        Ok(())
-    }
-
-    pub fn increment_unread(&self, peer_id: u32, is_group: bool) -> anyhow::Result<()> {
-        let conn = self.conn.lock().unwrap();
-        conn.execute(
-            "INSERT INTO conversations (peer_id, is_group, unread_count)
-             VALUES (?1, ?2, 1)
-             ON CONFLICT(peer_id, is_group) DO UPDATE SET
-               unread_count = conversations.unread_count + 1",
-            params![peer_id, is_group as i32],
-        )?;
-        Ok(())
-    }
-
-    pub fn save_contacts(&self, contacts: &ContactList) -> anyhow::Result<()> {
-        self.upsert_contacts(contacts)
-    }
-
-    // --- JSON migration ---
-
-    fn migrate_from_json(&self) -> anyhow::Result<()> {
-        let contacts_path = self.data_dir.join("contacts.json");
-        if contacts_path.exists() {
-            if let Ok(data) = std::fs::read_to_string(&contacts_path) {
-                if let Ok(contacts) = serde_json::from_str::<ContactList>(&data) {
-                    let _ = self.upsert_contacts(&contacts);
-                }
+        self.run_blocking(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT timestamp, message_id FROM messages
+                 WHERE peer_id = ?1 AND is_group = ?2
+                 ORDER BY timestamp DESC, message_id DESC LIMIT 1",
+            )?;
+            let mut rows = stmt.query(params![peer_id, is_group as i32])?;
+            if let Some(row) = rows.next()? {
+                let ts: i64 = row.get(0)?;
+                let id: i64 = row.get(1)?;
+                Ok((ts, id.max(0) as u64))
+            } else {
+                Ok((0, 0))
             }
-        }
-
-        for entry in std::fs::read_dir(&self.data_dir)? {
-            let entry = entry?;
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with("msg_u_") && name.ends_with(".json") {
-                if let Ok(peer_id) = name.trim_start_matches("msg_u_").trim_end_matches(".json").parse::<u32>() {
-                    self.migrate_message_file(&entry.path(), peer_id, false)?;
-                }
-            } else if name.starts_with("msg_g_") && name.ends_with(".json") {
-                if let Ok(peer_id) = name.trim_start_matches("msg_g_").trim_end_matches(".json").parse::<u32>() {
-                    self.migrate_message_file(&entry.path(), peer_id, true)?;
-                }
-            }
-        }
-        Ok(())
+        })
+        .await
     }
 
-    fn migrate_message_file(&self, path: &Path, peer_id: u32, is_group: bool) -> anyhow::Result<()> {
+    pub async fn load_conversations(&self) -> anyhow::Result<Vec<Conversation>> {
+        self.run_blocking(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT c.peer_id, c.is_group, c.last_message, c.last_ts, c.unread_count,
+                        COALESCE(g.title, u.username, ''),
+                        u.avatar_local_path
+                 FROM conversations c
+                 LEFT JOIN groups g ON c.is_group = 1 AND g.group_id = c.peer_id
+                 LEFT JOIN users u ON c.is_group = 0 AND u.user_id = c.peer_id
+                 ORDER BY c.last_ts DESC",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                let is_group: i32 = row.get(1)?;
+                Ok(Conversation {
+                    peer_id: row.get(0)?,
+                    is_group: is_group != 0,
+                    last_message: row.get(2)?,
+                    last_ts: row.get(3)?,
+                    unread_count: row.get::<_, i32>(4)? as u32,
+                    title: row.get(5)?,
+                    avatar_path: if is_group != 0 {
+                        None
+                    } else {
+                        row.get(6)?
+                    },
+                })
+            })?;
+            let mut convs = Vec::new();
+            for row in rows {
+                convs.push(row?);
+            }
+            Ok(convs)
+        })
+        .await
+    }
+
+    pub async fn mark_conversation_read(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+    ) -> anyhow::Result<()> {
+        self.run_blocking(move |conn| {
+            conn.execute(
+                "UPDATE conversations SET unread_count = 0 WHERE peer_id = ?1 AND is_group = ?2",
+                params![peer_id, is_group as i32],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn increment_unread(&self, peer_id: u32, is_group: bool) -> anyhow::Result<()> {
+        self.run_blocking(move |conn| {
+            conn.execute(
+                "INSERT INTO conversations (peer_id, is_group, unread_count)
+                 VALUES (?1, ?2, 1)
+                 ON CONFLICT(peer_id, is_group) DO UPDATE SET
+                   unread_count = conversations.unread_count + 1",
+                params![peer_id, is_group as i32],
+            )?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn save_contacts(&self, contacts: &ContactList) -> anyhow::Result<()> {
+        self.upsert_contacts(contacts).await
+    }
+
+    // --- legacy JSON migration (runs once) ---
+
+    fn migrate_json_once(conn: &Connection, data_dir: &Path) -> anyhow::Result<()> {
+        let done: Option<String> = conn
+            .query_row(
+                "SELECT value FROM sync_meta WHERE key = 'legacy_json_migrated'",
+                [],
+                |row| row.get(0),
+            )
+            .ok();
+        if done.as_deref() == Some("1") {
+            return Ok(());
+        }
+
         #[derive(serde::Deserialize, Default)]
         struct MessageStore {
             messages: Vec<SessionMessage>,
         }
-        if let Ok(data) = std::fs::read_to_string(path) {
-            if let Ok(store) = serde_json::from_str::<MessageStore>(&data) {
-                let _ = self.upsert_messages(peer_id, is_group, &store.messages);
+
+        let tx = conn.unchecked_transaction()?;
+
+        let contacts_path = data_dir.join("contacts.json");
+        if contacts_path.exists() {
+            let data = std::fs::read_to_string(&contacts_path)?;
+            let contacts: ContactList = serde_json::from_str(&data)?;
+            upsert_contacts_exec(&tx, &contacts)?;
+        }
+
+        let mut files: Vec<PathBuf> = std::fs::read_dir(data_dir)?
+            .filter_map(|entry| entry.ok().map(|e| e.path()))
+            .collect();
+        files.sort();
+        for path in files {
+            let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            let parsed = if let Some(raw) = name
+                .strip_prefix("msg_u_")
+                .and_then(|s| s.strip_suffix(".json"))
+            {
+                raw.parse::<u32>().ok().map(|id| (id, false))
+            } else if let Some(raw) = name
+                .strip_prefix("msg_g_")
+                .and_then(|s| s.strip_suffix(".json"))
+            {
+                raw.parse::<u32>().ok().map(|id| (id, true))
+            } else {
+                None
+            };
+            let Some((peer_id, is_group)) = parsed else {
+                continue;
+            };
+            let data = std::fs::read_to_string(&path)?;
+            let store: MessageStore = serde_json::from_str(&data)?;
+            // 直接复用当前外层事务写入。
+            for msg in &store.messages {
+                tx.execute(
+                    "INSERT INTO messages (message_id, peer_id, is_group, sender_id, content, timestamp, message_type)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                     ON CONFLICT(is_group, message_id) DO NOTHING",
+                    params![
+                        msg.message_id as i64,
+                        peer_id,
+                        is_group as i32,
+                        msg.sender_id,
+                        msg.message,
+                        msg.timestamp,
+                        msg.message_type.to_string(),
+                    ],
+                )?;
+            }
+            if let Some(last) = store
+                .messages
+                .iter()
+                .max_by_key(|m| (m.timestamp, m.message_id))
+            {
+                tx.execute(
+                    "INSERT INTO conversations (peer_id, is_group, last_message, last_ts)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(peer_id, is_group) DO UPDATE SET
+                       last_message = CASE WHEN excluded.last_ts >= conversations.last_ts
+                                           THEN excluded.last_message ELSE conversations.last_message END,
+                       last_ts = MAX(conversations.last_ts, excluded.last_ts)",
+                    params![peer_id, is_group as i32, last.message, last.timestamp],
+                )?;
             }
         }
+
+        tx.execute(
+            "INSERT INTO sync_meta (key, value) VALUES ('legacy_json_migrated', '1')
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            [],
+        )?;
+        tx.commit()?;
         Ok(())
     }
+}
+
+fn upsert_contacts_exec(conn: &Connection, contacts: &ContactList) -> anyhow::Result<()> {
+    for friend in &contacts.friends {
+        conn.execute(
+            "INSERT INTO users (user_id, username, avatar_url) VALUES (?1, ?2, ?3)
+             ON CONFLICT(user_id) DO UPDATE SET
+               username = excluded.username,
+               avatar_url = excluded.avatar_url",
+            params![friend.user_id, friend.username, friend.avatar_url],
+        )?;
+    }
+    for group in &contacts.groups {
+        conn.execute(
+            "INSERT INTO groups (group_id, title) VALUES (?1, ?2)
+             ON CONFLICT(group_id) DO UPDATE SET title = excluded.title",
+            params![group.group_id, group.title],
+        )?;
+    }
+    Ok(())
+}
+
+fn prune_avatar_cache(dir: &Path, max_bytes: u64) -> anyhow::Result<()> {
+    let mut files: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+    let mut total = 0u64;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        let path = entry.path();
+        let meta = match entry.metadata() {
+            Ok(m) if m.is_file() => m,
+            _ => continue,
+        };
+        total += meta.len();
+        files.push((
+            meta.modified().unwrap_or(std::time::UNIX_EPOCH),
+            meta.len(),
+            path,
+        ));
+    }
+    if total <= max_bytes {
+        return Ok(());
+    }
+    files.sort_by_key(|(modified, _, _)| *modified);
+    for (_, len, path) in files {
+        if total <= max_bytes {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(len);
+        }
+    }
+    Ok(())
 }
 
 fn map_message_row(row: &rusqlite::Row) -> rusqlite::Result<SessionMessage> {
@@ -663,16 +903,21 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
     use uchat_model::{IdMessagePair, MessageType};
 
-    fn temp_storage() -> (Storage, PathBuf) {
+    fn temp_dir(prefix: &str) -> PathBuf {
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!(
-            "uchat-client-test-{}-{}",
+        std::env::temp_dir().join(format!(
+            "uchat-client-{}-{}-{}",
+            prefix,
             std::process::id(),
             nanos
-        ));
+        ))
+    }
+
+    async fn temp_storage() -> (Storage, PathBuf) {
+        let dir = temp_dir("test");
         let storage = Storage::new(dir.to_string_lossy().as_ref()).unwrap();
         (storage, dir)
     }
@@ -687,24 +932,36 @@ mod tests {
         }
     }
 
-    #[test]
-    fn upsert_messages_does_not_advance_sync_cursor() {
-        let (storage, dir) = temp_storage();
-        storage.set_sync_meta_i64("last_message_ts", 42).unwrap();
+    #[tokio::test]
+    async fn new_sets_schema_user_version() {
+        let (storage, dir) = temp_storage().await;
+        let version = storage
+            .run_blocking(|conn| Ok(conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))?))
+            .await
+            .unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn upsert_messages_does_not_advance_sync_cursor() {
+        let (storage, dir) = temp_storage().await;
+        storage.set_sync_meta_i64("last_message_ts", 42).await.unwrap();
         storage
             .upsert_messages(7, false, &[msg(1, 1_700_000_000_000, "hi")])
+            .await
             .unwrap();
-        assert_eq!(storage.get_sync_meta_i64("last_message_ts").unwrap(), 42);
+        assert_eq!(storage.get_sync_meta_i64("last_message_ts").await.unwrap(), 42);
         assert_eq!(
-            storage.query_messages(7, false, None, None, 10).unwrap().len(),
+            storage.query_messages(7, false, None, None, 10).await.unwrap().len(),
             1
         );
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[test]
-    fn same_timestamp_pagination_uses_message_id_tiebreaker() {
-        let (storage, dir) = temp_storage();
+    #[tokio::test]
+    async fn same_timestamp_pagination_uses_message_id_tiebreaker() {
+        let (storage, dir) = temp_storage().await;
         let ts = 1_700_000_000_000;
         storage
             .upsert_messages(
@@ -712,46 +969,40 @@ mod tests {
                 false,
                 &[msg(1, ts, "a"), msg(2, ts, "b"), msg(3, ts, "c")],
             )
+            .await
             .unwrap();
 
-        let latest = storage.query_messages(1, false, None, None, 2).unwrap();
+        let latest = storage.query_messages(1, false, None, None, 2).await.unwrap();
         assert_eq!(
             latest.iter().map(|m| m.message_id).collect::<Vec<_>>(),
             vec![2, 3]
         );
         let older = storage
             .query_messages(1, false, Some(ts), Some(2), 10)
+            .await
             .unwrap();
         assert_eq!(older.iter().map(|m| m.message_id).collect::<Vec<_>>(), vec![1]);
-        assert_eq!(storage.get_latest_message_cursor(1, false).unwrap(), (ts, 3));
+        assert_eq!(storage.get_latest_message_cursor(1, false).await.unwrap(), (ts, 3));
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[test]
-    fn private_and_group_message_ids_do_not_collide() {
-        let (storage, dir) = temp_storage();
+    #[tokio::test]
+    async fn private_and_group_message_ids_do_not_collide() {
+        let (storage, dir) = temp_storage().await;
         let ts = 1_700_000_000_000;
-        storage.upsert_messages(1, false, &[msg(5, ts, "private")]).unwrap();
-        storage.upsert_messages(2, true, &[msg(5, ts, "group")]).unwrap();
+        storage.upsert_messages(1, false, &[msg(5, ts, "private")]).await.unwrap();
+        storage.upsert_messages(2, true, &[msg(5, ts, "group")]).await.unwrap();
 
-        let private = storage.query_messages(1, false, None, None, 10).unwrap();
-        let group = storage.query_messages(2, true, None, None, 10).unwrap();
+        let private = storage.query_messages(1, false, None, None, 10).await.unwrap();
+        let group = storage.query_messages(2, true, None, None, 10).await.unwrap();
         assert_eq!(private[0].message, "private");
         assert_eq!(group[0].message, "group");
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[test]
-    fn legacy_single_column_primary_key_is_migrated() {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir = std::env::temp_dir().join(format!(
-            "uchat-client-legacy-test-{}-{}",
-            std::process::id(),
-            nanos
-        ));
+    #[tokio::test]
+    async fn legacy_single_column_primary_key_is_migrated() {
+        let dir = temp_dir("legacy");
         std::fs::create_dir_all(&dir).unwrap();
         {
             let conn = Connection::open(dir.join("uchat.db")).unwrap();
@@ -771,23 +1022,23 @@ mod tests {
         }
 
         let storage = Storage::new(dir.to_string_lossy().as_ref()).unwrap();
-        let messages = storage.query_messages(1, false, None, None, 10).unwrap();
+        let messages = storage.query_messages(1, false, None, None, 10).await.unwrap();
         assert_eq!(messages.len(), 1);
         assert_eq!(messages[0].message, "legacy");
-        // 迁移后私聊与群聊可使用相同 message_id。
         storage
             .upsert_messages(2, true, &[msg(9, 1000, "group")])
+            .await
             .unwrap();
         assert_eq!(
-            storage.query_messages(2, true, None, None, 10).unwrap()[0].message,
+            storage.query_messages(2, true, None, None, 10).await.unwrap()[0].message,
             "group"
         );
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[test]
-    fn apply_sync_batch_commits_messages_and_cursor_together() {
-        let (storage, dir) = temp_storage();
+    #[tokio::test]
+    async fn apply_sync_batch_commits_messages_and_cursor_together() {
+        let (storage, dir) = temp_storage().await;
         let ts = 1_700_000_000_000;
         let pairs = vec![
             IdMessagePair {
@@ -807,16 +1058,104 @@ mod tests {
                 "last_message_id",
                 (ts + 1, 22),
             )
+            .await
             .unwrap();
 
-        assert_eq!(storage.get_sync_meta_i64("last_message_ts").unwrap(), ts + 1);
-        assert_eq!(storage.get_sync_meta("last_message_id").unwrap().as_deref(), Some("22"));
-        assert_eq!(storage.query_messages(10, false, None, None, 10).unwrap().len(), 1);
-        assert_eq!(storage.query_messages(11, false, None, None, 10).unwrap().len(), 1);
+        assert_eq!(storage.get_sync_meta_i64("last_message_ts").await.unwrap(), ts + 1);
         assert_eq!(
-            storage.get_latest_message_cursor(11, false).unwrap(),
+            storage.get_sync_meta("last_message_id").await.unwrap().as_deref(),
+            Some("22")
+        );
+        assert_eq!(storage.query_messages(10, false, None, None, 10).await.unwrap().len(), 1);
+        assert_eq!(storage.query_messages(11, false, None, None, 10).await.unwrap().len(), 1);
+        assert_eq!(
+            storage.get_latest_message_cursor(11, false).await.unwrap(),
             (ts + 1, 22)
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn json_migration_runs_once_and_preserves_files() {
+        let dir = temp_dir("json");
+        std::fs::create_dir_all(&dir).unwrap();
+        let contacts = ContactList {
+            friends: vec![UserSimpleInfo {
+                user_id: 7,
+                username: "alice".to_string(),
+                avatar_url: "http://127.0.0.1/a.png".to_string(),
+            }],
+            groups: vec![],
+        };
+        std::fs::write(
+            dir.join("contacts.json"),
+            serde_json::to_string(&contacts).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("msg_u_7.json"),
+            serde_json::to_string(&serde_json::json!({
+                "messages": [msg(1, 1000, "first")]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        {
+            let storage = Storage::new(dir.to_string_lossy().as_ref()).unwrap();
+            assert_eq!(storage.load_contacts().await.unwrap().friends.len(), 1);
+            assert_eq!(storage.query_messages(7, false, None, None, 10).await.unwrap().len(), 1);
+        }
+        // 第二次启动不应再次导入新增的 JSON 内容。
+        std::fs::write(
+            dir.join("msg_u_7.json"),
+            serde_json::to_string(&serde_json::json!({
+                "messages": [msg(1, 1000, "first"), msg(2, 2000, "late")]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        {
+            let storage = Storage::new(dir.to_string_lossy().as_ref()).unwrap();
+            let messages = storage.query_messages(7, false, None, None, 10).await.unwrap();
+            assert_eq!(messages.len(), 1);
+            assert!(dir.join("contacts.json").exists());
+            assert!(dir.join("msg_u_7.json").exists());
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn invalid_json_migration_keeps_file_and_can_retry() {
+        let dir = temp_dir("json-retry");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("msg_u_7.json");
+        std::fs::write(&path, "{ not-json").unwrap();
+        assert!(Storage::new(dir.to_string_lossy().as_ref()).is_err());
+        assert!(path.exists());
+        // 修正文件后再次启动能够完成迁移。
+        std::fs::write(
+            &path,
+            serde_json::to_string(&serde_json::json!({
+                "messages": [msg(1, 1000, "retry")]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let storage = Storage::new(dir.to_string_lossy().as_ref()).unwrap();
+        assert_eq!(
+            storage.query_messages(7, false, None, None, 10).await.unwrap()[0].message,
+            "retry"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn avatar_save_rejects_bad_ext_and_caps_cache() {
+        let (storage, dir) = temp_storage().await;
+        assert!(storage.save_avatar(1, b"data", "exe").await.is_err());
+        let path = storage.save_avatar(1, b"png-data", "png").await.unwrap();
+        assert!(Path::new(&path).exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

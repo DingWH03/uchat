@@ -10,6 +10,7 @@ use reqwest::{Client, cookie::Jar};
 use uchat_model::request::RequestResponse;
 use url::Url;
 
+#[derive(Clone)]
 pub struct ApiClient {
     client: Client,
     base_url: String,
@@ -31,11 +32,24 @@ impl ApiClient {
     }
 
     pub fn ws_url(&self) -> String {
-        let http_url = &self.base_url;
-        let ws_url = http_url
-            .replace("http://", "ws://")
-            .replace("https://", "wss://");
-        format!("{}/auth/ws", ws_url)
+        match Url::parse(&self.base_url) {
+            Ok(mut url) => {
+                let scheme = match url.scheme() {
+                    "https" => "wss",
+                    _ => "ws",
+                };
+                let _ = url.set_scheme(scheme);
+                let base = url.as_str().trim_end_matches('/').to_string();
+                format!("{base}/auth/ws")
+            }
+            Err(_) => {
+                let ws_url = self
+                    .base_url
+                    .replace("https://", "wss://")
+                    .replace("http://", "ws://");
+                format!("{ws_url}/auth/ws")
+            }
+        }
     }
 
     pub fn client(&self) -> &Client {

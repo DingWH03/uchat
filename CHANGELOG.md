@@ -12,6 +12,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Client Reliability / Storage (2026-12-27)
+- 客户端支持启动自动恢复会话、登录失效清理与网络错误保留。
+- WebSocket 支持 wss/TLS、指数退避自动重连、连接状态事件与恢复后增量同步；退出/重置彻底清理连接任务。
+- SQLite 使用 user_version 顺序迁移，旧 JSON 一次性导入；存储操作迁移到阻塞线程池。
+- 头像下载增加超时、大小、类型/魔数、URL 安全校验与缓存清理；同步改为并发受限下载。
+- 修复客户端默认服务器端口为 25597，并在主界面展示重连/断开状态。
+
 ### Security / Performance (2026-12-27)
 - 移除服务端全局业务互斥锁，认证哈希迁移到阻塞线程池，提升并发能力。
 - 群聊接口增加成员授权校验；消息/用户名/密码/群名/头像增加输入与大小限制；头像校验文件魔数与安全文件名；内部错误响应脱敏。

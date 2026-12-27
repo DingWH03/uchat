@@ -1,16 +1,19 @@
 pub mod api;
+pub mod avatar;
 pub mod event;
-pub mod sync;
-pub mod ws;
 pub mod state;
 pub mod storage;
+pub mod sync;
+pub mod ws;
 
 use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use tokio::sync::{broadcast, Mutex};
+use tokio::sync::{broadcast, watch, Mutex};
+use tokio::task::JoinHandle;
 
 use api::ApiClient;
-use event::ClientEvent;
+use event::{ClientEvent, ConnectionState};
 use state::AppState;
 pub use storage::Conversation;
 use storage::Storage;
@@ -18,23 +21,32 @@ use sync::SyncService;
 use uchat_model::SessionMessage;
 use ws::WsClient;
 
+struct SupervisorHandle {
+    cancel: watch::Sender<bool>,
+    task: JoinHandle<()>,
+}
+
 pub struct UchatClient {
     pub api: ApiClient,
-    pub ws: Arc<Mutex<Option<WsClient>>>,
+    ws: Arc<Mutex<Option<Arc<WsClient>>>>,
+    supervisor: Arc<Mutex<Option<SupervisorHandle>>>,
+    sync_lock: Arc<Mutex<()>>,
     pub state: Arc<Mutex<AppState>>,
     pub storage: Storage,
     events: broadcast::Sender<ClientEvent>,
 }
 
 impl UchatClient {
-    pub fn new(server_url: &str, data_dir: &str) -> anyhow::Result<Self> {
+    pub async fn new(server_url: &str, data_dir: &str) -> anyhow::Result<Self> {
         let api = ApiClient::new(server_url)?;
         let storage = Storage::new(data_dir)?;
-        let state = AppState::from_storage(&storage);
+        let state = AppState::from_storage(&storage).await;
         let (events, _) = broadcast::channel(256);
         Ok(Self {
             api,
             ws: Arc::new(Mutex::new(None)),
+            supervisor: Arc::new(Mutex::new(None)),
+            sync_lock: Arc::new(Mutex::new(())),
             state: Arc::new(Mutex::new(state)),
             storage,
             events,
@@ -45,89 +57,150 @@ impl UchatClient {
         self.events.subscribe()
     }
 
+    /// 使用本地保存的会话尝试自动登录；过期会话会被清理，网络错误则保留会话待重试。
+    pub async fn restore_session(&self) -> anyhow::Result<bool> {
+        let Some((saved_user_id, session_id)) = self.storage.load_saved_session().await? else {
+            return Ok(false);
+        };
+        self.api.set_session_cookie(&session_id)?;
+        match self.api.validate_session().await? {
+            Some(_) => {
+                let user_info = self.api.get_me().await?;
+                if user_info.user_id != saved_user_id {
+                    self.api.clear_session_cookie();
+                    self.storage.clear_all_sessions().await?;
+                    return Ok(false);
+                }
+                {
+                    let mut state = self.state.lock().await;
+                    state.set_logged_in(user_info.user_id, &session_id, user_info);
+                }
+                self.sync_all().await?;
+                self.connect_ws().await?;
+                Ok(true)
+            }
+            None => {
+                self.api.clear_session_cookie();
+                self.storage.clear_all_sessions().await?;
+                Ok(false)
+            }
+        }
+    }
+
     pub async fn login(&self, userid: u32, password: &str) -> anyhow::Result<String> {
         let session_id = self.api.login(userid, password).await?;
         let user_info = self.api.get_me().await?;
-        let mut state = self.state.lock().await;
-        state.set_logged_in(userid, &session_id, user_info);
-        self.storage.save_session(userid, &session_id)?;
-        drop(state);
+        if user_info.user_id != userid {
+            anyhow::bail!("登录用户与会话用户不一致");
+        }
+        self.storage.save_session(userid, &session_id).await?;
         {
             let mut state = self.state.lock().await;
-            SyncService::sync_all(
-                &self.api,
-                &self.storage,
-                &mut state,
-                &self.events,
-            )
-            .await?;
+            state.set_logged_in(userid, &session_id, user_info);
         }
+        self.sync_all().await?;
         Ok(session_id)
     }
 
     pub async fn logout(&self) -> anyhow::Result<()> {
-        self.api.logout().await?;
-        let mut state = self.state.lock().await;
-        let user_id = state.user_id;
-        state.set_logged_out();
+        let api_result = self.api.logout().await;
+        self.stop_ws().await;
+        let user_id = {
+            let mut state = self.state.lock().await;
+            let user_id = state.user_id;
+            state.set_logged_out();
+            user_id
+        };
         if let Some(uid) = user_id {
-            self.storage.clear_session(uid)?;
+            self.storage.clear_session(uid).await?;
         }
-        let mut ws = self.ws.lock().await;
-        if let Some(ref mut w) = *ws {
-            w.close().await;
+        self.storage.clear_all_sessions().await?;
+        self.api.clear_session_cookie();
+        api_result
+    }
+
+    /// 停止 WebSocket 监督任务并关闭当前连接（供退出/切换服务器/重置客户端使用）。
+    pub async fn shutdown(&self) {
+        self.stop_ws().await;
+    }
+
+    async fn stop_ws(&self) {
+        let handle = self.supervisor.lock().await.take();
+        if let Some(handle) = handle {
+            let _ = handle.cancel.send(true);
+            handle.task.abort();
+            let _ = handle.task.await;
         }
-        *ws = None;
-        Ok(())
+        let ws = self.ws.lock().await.take();
+        if let Some(ws) = ws {
+            ws.close().await;
+        }
     }
 
     pub async fn connect_ws(&self) -> anyhow::Result<()> {
-        let state = self.state.lock().await;
-        let session_id = state
-            .session_id
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
-        drop(state);
+        let (session_id, user_id) = {
+            let state = self.state.lock().await;
+            let session_id = state
+                .session_id
+                .clone()
+                .ok_or_else(|| anyhow::anyhow!("not logged in"))?;
+            (session_id, state.user_id.unwrap_or(0))
+        };
+        if user_id == 0 {
+            anyhow::bail!("not logged in");
+        }
+
+        self.stop_ws().await;
 
         let ws_url = self.api.ws_url();
-        let ws_client = WsClient::connect(
-            &ws_url,
-            &session_id,
-            self.state.clone(),
-            self.storage.clone_handle(),
-            self.events.clone(),
-        )
-        .await?;
+        let (cancel_tx, cancel_rx) = watch::channel(false);
+        let (init_tx, init_rx) = tokio::sync::oneshot::channel();
+        let api = self.api.clone();
+        let state = self.state.clone();
+        let storage = self.storage.clone_handle();
+        let events = self.events.clone();
+        let ws_slot = self.ws.clone();
+        let sync_lock = self.sync_lock.clone();
 
-        let mut ws = self.ws.lock().await;
-        if let Some(ref mut old) = *ws {
-            old.close().await;
-        }
-        *ws = Some(ws_client);
-
-        {
-            let mut state = self.state.lock().await;
-            SyncService::sync_all(
-                &self.api,
-                &self.storage,
-                &mut state,
-                &self.events,
+        let task = tokio::spawn(async move {
+            run_ws_supervisor(
+                api,
+                ws_url,
+                session_id,
+                state,
+                storage,
+                events,
+                ws_slot,
+                sync_lock,
+                cancel_rx,
+                init_tx,
             )
-            .await?;
-        }
+            .await;
+        });
+        *self.supervisor.lock().await = Some(SupervisorHandle {
+            cancel: cancel_tx,
+            task,
+        });
 
-        Ok(())
+        match init_rx.await {
+            Ok(Ok(())) => {
+                self.sync_all().await?;
+                Ok(())
+            }
+            Ok(Err(e)) => {
+                self.stop_ws().await;
+                Err(e)
+            }
+            Err(_) => {
+                self.stop_ws().await;
+                anyhow::bail!("websocket supervisor stopped unexpectedly")
+            }
+        }
     }
 
     pub async fn sync_all(&self) -> anyhow::Result<()> {
-        let mut state = self.state.lock().await;
-        SyncService::sync_all(
-            &self.api,
-            &self.storage,
-            &mut state,
-            &self.events,
-        )
-        .await
+        let _guard = self.sync_lock.lock().await;
+        SyncService::sync_all(&self.api, &self.storage, &self.state, &self.events).await
     }
 
     pub async fn open_conversation(
@@ -145,52 +218,59 @@ impl UchatClient {
         .await
     }
 
-    pub fn get_conversations(&self) -> anyhow::Result<Vec<Conversation>> {
-        self.storage.load_conversations()
+    pub async fn get_conversations(&self) -> anyhow::Result<Vec<Conversation>> {
+        self.storage.load_conversations().await
     }
 
-    pub fn get_local_avatar_path(&self, user_id: u32) -> anyhow::Result<Option<String>> {
-        self.storage.get_avatar_local_path(user_id)
+    pub async fn get_local_avatar_path(&self, user_id: u32) -> anyhow::Result<Option<String>> {
+        self.storage.get_avatar_local_path(user_id).await
     }
 
     pub async fn send_message(&self, receiver: u32, message: &str) -> anyhow::Result<()> {
-        let ws = self.ws.lock().await;
-        let ws = ws
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("websocket not connected"))?;
+        let ws = self.ws.lock().await.clone();
+        let ws = ws.ok_or_else(|| anyhow::anyhow!("websocket not connected"))?;
         ws.send_private_message(receiver, message).await
     }
 
     pub async fn send_group_message(&self, group_id: u32, message: &str) -> anyhow::Result<()> {
-        let ws = self.ws.lock().await;
-        let ws = ws
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("websocket not connected"))?;
+        let ws = self.ws.lock().await.clone();
+        let ws = ws.ok_or_else(|| anyhow::anyhow!("websocket not connected"))?;
         ws.send_group_message(group_id, message).await
     }
 
     pub async fn refresh_contacts(&self) -> anyhow::Result<()> {
-        let mut state = self.state.lock().await;
-        SyncService::sync_contacts(
-            &self.api,
-            &self.storage,
-            &mut state,
-            &self.events,
-        )
-        .await
+        let _guard = self.sync_lock.lock().await;
+        if let Some(contacts) =
+            SyncService::sync_contacts(&self.api, &self.storage, &self.events).await?
+        {
+            self.state.lock().await.update_contacts(contacts);
+        }
+        Ok(())
     }
 
     pub async fn refresh_friends(&self) -> anyhow::Result<()> {
         let friends = self.api.list_friends().await?;
-        let mut state = self.state.lock().await;
-        state.friends = friends;
+        let groups = {
+            let mut state = self.state.lock().await;
+            state.friends = friends.clone();
+            state.groups.clone()
+        };
+        self.storage
+            .upsert_contacts(&uchat_model::ContactList { friends, groups })
+            .await?;
         Ok(())
     }
 
     pub async fn refresh_groups(&self) -> anyhow::Result<()> {
         let groups = self.api.list_groups().await?;
-        let mut state = self.state.lock().await;
-        state.groups = groups;
+        let friends = {
+            let mut state = self.state.lock().await;
+            state.groups = groups.clone();
+            state.friends.clone()
+        };
+        self.storage
+            .upsert_contacts(&uchat_model::ContactList { friends, groups })
+            .await?;
         Ok(())
     }
 
@@ -199,11 +279,11 @@ impl UchatClient {
         state.snapshot()
     }
 
-    pub fn get_contacts_local(&self) -> anyhow::Result<uchat_model::ContactList> {
-        self.storage.load_contacts()
+    pub async fn get_contacts_local(&self) -> anyhow::Result<uchat_model::ContactList> {
+        self.storage.load_contacts().await
     }
 
-    pub fn query_local_messages(
+    pub async fn query_local_messages(
         &self,
         peer_id: u32,
         is_group: bool,
@@ -213,5 +293,157 @@ impl UchatClient {
     ) -> anyhow::Result<Vec<SessionMessage>> {
         self.storage
             .query_messages(peer_id, is_group, before_ts, before_id, limit)
+            .await
+    }
+}
+
+async fn wait_cancel(rx: &mut watch::Receiver<bool>) {
+    if *rx.borrow() {
+        return;
+    }
+    let _ = rx.wait_for(|v| *v).await;
+}
+
+fn emit_state(events: &broadcast::Sender<ClientEvent>, state: ConnectionState) {
+    let _ = events.send(ClientEvent::ConnectionStateChanged { state });
+}
+
+/// 指数退避（0..5 对应约 0.75s~30s），加入时间戳抖动避免多客户端同时重连。
+fn backoff_delay(attempt: u32) -> Duration {
+    let exp = attempt.min(5);
+    let base_ms = (1000u64 << exp).min(30_000);
+    let seed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.subsec_nanos() as u64)
+        .unwrap_or(0);
+    let jitter_span = base_ms / 4 + 1;
+    let jitter = seed % jitter_span;
+    Duration::from_millis(base_ms.saturating_sub(base_ms / 4) + jitter)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_ws_supervisor(
+    api: ApiClient,
+    ws_url: String,
+    session_id: String,
+    state: Arc<Mutex<AppState>>,
+    storage: Storage,
+    events: broadcast::Sender<ClientEvent>,
+    ws_slot: Arc<Mutex<Option<Arc<WsClient>>>>,
+    sync_lock: Arc<Mutex<()>>,
+    mut cancel_rx: watch::Receiver<bool>,
+    init_tx: tokio::sync::oneshot::Sender<anyhow::Result<()>>,
+) {
+    let mut initial = Some(init_tx);
+    let mut attempt = 0u32;
+
+    loop {
+        if *cancel_rx.borrow() {
+            break;
+        }
+        emit_state(
+            &events,
+            if initial.is_some() {
+                ConnectionState::Connecting
+            } else {
+                ConnectionState::Reconnecting
+            },
+        );
+
+        match WsClient::connect(
+            &ws_url,
+            &session_id,
+            state.clone(),
+            storage.clone_handle(),
+            events.clone(),
+        )
+        .await
+        {
+            Ok(client) => {
+                let client = Arc::new(client);
+                *ws_slot.lock().await = Some(client.clone());
+                emit_state(&events, ConnectionState::Online);
+                attempt = 0;
+                if let Some(tx) = initial.take() {
+                    let _ = tx.send(Ok(()));
+                } else {
+                    // 断线重连成功后按游标补偿同步。
+                    let _guard = sync_lock.lock().await;
+                    if let Err(e) = SyncService::sync_all(&api, &storage, &state, &events).await {
+                        log::warn!("ws reconnect sync failed: {}", e);
+                    }
+                }
+
+                tokio::select! {
+                    _ = client.wait_closed() => {}
+                    _ = wait_cancel(&mut cancel_rx) => {
+                        client.close().await;
+                    }
+                }
+
+                {
+                    let mut slot = ws_slot.lock().await;
+                    if slot
+                        .as_ref()
+                        .is_some_and(|current| Arc::ptr_eq(current, &client))
+                    {
+                        *slot = None;
+                    }
+                }
+                if *cancel_rx.borrow() {
+                    break;
+                }
+
+                emit_state(&events, ConnectionState::Reconnecting);
+                let delay = backoff_delay(attempt);
+                attempt = attempt.saturating_add(1);
+                tokio::select! {
+                    _ = wait_cancel(&mut cancel_rx) => break,
+                    _ = tokio::time::sleep(delay) => {}
+                }
+            }
+            Err(e) => {
+                if WsClient::is_auth_failure(&e) {
+                    if let Some(tx) = initial.take() {
+                        let _ = tx.send(Err(e));
+                    } else {
+                        log::warn!("ws reconnect auth failed");
+                        emit_state(&events, ConnectionState::AuthFailed);
+                    }
+                    break;
+                }
+                if let Some(tx) = initial.take() {
+                    let _ = tx.send(Err(e));
+                    break;
+                }
+                log::warn!("ws reconnect failed: {}", e);
+                emit_state(&events, ConnectionState::Reconnecting);
+                let delay = backoff_delay(attempt);
+                attempt = attempt.saturating_add(1);
+                tokio::select! {
+                    _ = wait_cancel(&mut cancel_rx) => break,
+                    _ = tokio::time::sleep(delay) => {}
+                }
+            }
+        }
+    }
+
+    *ws_slot.lock().await = None;
+    emit_state(&events, ConnectionState::Disconnected);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::backoff_delay;
+
+    #[test]
+    fn reconnect_backoff_is_bounded_and_grows() {
+        for attempt in 0..10 {
+            let d = backoff_delay(attempt).as_millis();
+            assert!(d >= 750, "attempt {attempt}: {d}");
+            assert!(d <= 30_000, "attempt {attempt}: {d}");
+        }
+        let min_late = backoff_delay(5).as_millis();
+        assert!(min_late >= 22_500);
     }
 }

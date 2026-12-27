@@ -1,14 +1,14 @@
 use std::sync::Arc;
 
-use tokio::sync::Mutex;
 use once_cell::sync::Lazy;
-use uchat_client::{event::ClientEvent, UchatClient};
+use tokio::sync::Mutex;
+use uchat_client::event::{ClientEvent, ConnectionState};
+use uchat_client::UchatClient;
 use uchat_model::{ContactList, SessionMessage, UserDetailedInfo};
 
-static CLIENT: Lazy<Mutex<Option<Arc<Mutex<UchatClient>>>>> =
-    Lazy::new(|| Mutex::new(None));
+static CLIENT: Lazy<Mutex<Option<Arc<UchatClient>>>> = Lazy::new(|| Mutex::new(None));
 
-async fn get_client() -> anyhow::Result<Arc<Mutex<UchatClient>>> {
+async fn get_client() -> anyhow::Result<Arc<UchatClient>> {
     let guard = CLIENT.lock().await;
     guard
         .as_ref()
@@ -21,97 +21,98 @@ pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
 }
 
-pub async fn init_client(server_url: String, data_dir: String) -> anyhow::Result<()> {
-    let client = Arc::new(Mutex::new(UchatClient::new(&server_url, &data_dir)?));
-    *CLIENT.lock().await = Some(client);
+async fn replace_client(server_url: String, data_dir: String) -> anyhow::Result<()> {
+    let client = Arc::new(UchatClient::new(&server_url, &data_dir).await?);
+    let old = {
+        let mut guard = CLIENT.lock().await;
+        guard.replace(client.clone())
+    };
+    if let Some(old) = old {
+        old.shutdown().await;
+    }
+    match client.restore_session().await {
+        Ok(restored) => log::debug!("auto login restored={restored}"),
+        Err(e) => log::warn!("auto login skipped: {}", e),
+    }
     Ok(())
 }
 
+pub async fn init_client(server_url: String, data_dir: String) -> anyhow::Result<()> {
+    replace_client(server_url, data_dir).await
+}
+
 pub async fn reset_client(server_url: String, data_dir: String) -> anyhow::Result<()> {
-    init_client(server_url, data_dir).await
+    replace_client(server_url, data_dir).await
 }
 
 pub async fn login(userid: u32, password: String) -> anyhow::Result<String> {
     let client = get_client().await?;
-    client.lock().await.login(userid, &password).await
+    client.login(userid, &password).await
 }
 
 pub async fn register(username: String, password: String) -> anyhow::Result<u32> {
     let client = get_client().await?;
-    client.lock().await.api.register(&username, &password).await
+    client.api.register(&username, &password).await
 }
 
 pub async fn logout() -> anyhow::Result<()> {
     let client = get_client().await?;
-    client.lock().await.logout().await
+    client.logout().await
 }
 
 pub async fn connect_ws() -> anyhow::Result<()> {
     let client = get_client().await?;
-    client.lock().await.connect_ws().await
+    client.connect_ws().await
 }
 
 pub async fn sync_all() -> anyhow::Result<()> {
     let client = get_client().await?;
-    client.lock().await.sync_all().await
+    client.sync_all().await
 }
 
 pub async fn send_message(receiver: u32, message: String) -> anyhow::Result<()> {
     let client = get_client().await?;
-    client.lock().await.send_message(receiver, &message).await
+    client.send_message(receiver, &message).await
 }
 
 pub async fn send_group_message(group_id: u32, message: String) -> anyhow::Result<()> {
     let client = get_client().await?;
-    client
-        .lock()
-        .await
-        .send_group_message(group_id, &message)
-        .await
+    client.send_group_message(group_id, &message).await
 }
 
 pub async fn get_contacts_local() -> anyhow::Result<ContactListDto> {
     let client = get_client().await?;
-    let contacts = client.lock().await.get_contacts_local()?;
+    let contacts = client.get_contacts_local().await?;
     Ok(ContactListDto::from(contacts))
 }
 
 pub async fn refresh_contacts() -> anyhow::Result<()> {
     let client = get_client().await?;
-    client.lock().await.refresh_contacts().await
+    client.refresh_contacts().await
 }
 
 pub async fn add_friend(user_id: u32) -> anyhow::Result<()> {
     let client = get_client().await?;
-    client.lock().await.api.add_friend(user_id).await?;
-    client.lock().await.refresh_contacts().await
+    client.api.add_friend(user_id).await?;
+    client.refresh_contacts().await
 }
 
 pub async fn create_group(name: String, members: Vec<u32>) -> anyhow::Result<u32> {
     let client = get_client().await?;
-    let group_id = client
-        .lock()
-        .await
-        .api
-        .create_group(&name, members)
-        .await?;
-    client.lock().await.refresh_contacts().await?;
+    let group_id = client.api.create_group(&name, members).await?;
+    client.refresh_contacts().await?;
     Ok(group_id)
 }
 
 pub async fn get_conversations() -> anyhow::Result<Vec<ConversationDto>> {
     let client = get_client().await?;
-    let convs = client.lock().await.get_conversations()?;
+    let convs = client.get_conversations().await?;
     Ok(convs.into_iter().map(ConversationDto::from).collect())
 }
 
 pub async fn open_conversation(peer_id: u32, is_group: bool) -> anyhow::Result<Vec<ChatMessageDto>> {
     let client = get_client().await?;
-    let messages = client
-        .lock()
-        .await
-        .open_conversation(peer_id, is_group)
-        .await?;
+    let messages = client.open_conversation(peer_id, is_group).await?;
     Ok(messages.into_iter().map(ChatMessageDto::from).collect())
 }
 
@@ -124,15 +125,14 @@ pub async fn query_local_messages(
 ) -> anyhow::Result<Vec<ChatMessageDto>> {
     let client = get_client().await?;
     let messages = client
-        .lock()
-        .await
-        .query_local_messages(peer_id, is_group, before_ts, before_id, limit)?;
+        .query_local_messages(peer_id, is_group, before_ts, before_id, limit)
+        .await?;
     Ok(messages.into_iter().map(ChatMessageDto::from).collect())
 }
 
 pub async fn get_state_snapshot() -> anyhow::Result<ClientStateDto> {
     let client = get_client().await?;
-    let snapshot = client.lock().await.get_state_snapshot().await;
+    let snapshot = client.get_state_snapshot().await;
     Ok(ClientStateDto {
         logged_in: snapshot.logged_in,
         user_id: snapshot.user_id,
@@ -146,13 +146,13 @@ pub async fn get_state_snapshot() -> anyhow::Result<ClientStateDto> {
 
 pub async fn get_me() -> anyhow::Result<UserInfoDto> {
     let client = get_client().await?;
-    let info = client.lock().await.api.get_me().await?;
+    let info = client.api.get_me().await?;
     Ok(UserInfoDto::from(info))
 }
 
 pub async fn update_profile(username: String) -> anyhow::Result<()> {
     let client = get_client().await?;
-    client.lock().await.api.update_me(&username).await
+    client.api.update_me(&username).await
 }
 
 pub async fn change_password(
@@ -162,8 +162,6 @@ pub async fn change_password(
 ) -> anyhow::Result<()> {
     let client = get_client().await?;
     client
-        .lock()
-        .await
         .api
         .change_password(user_id, &old_password, &new_password)
         .await
@@ -171,7 +169,7 @@ pub async fn change_password(
 
 pub async fn get_local_avatar_path(user_id: u32) -> anyhow::Result<Option<String>> {
     let client = get_client().await?;
-    client.lock().await.get_local_avatar_path(user_id)
+    client.get_local_avatar_path(user_id).await
 }
 
 #[derive(Clone, Debug)]
@@ -240,8 +238,7 @@ pub async fn register_event_listener(
     sink: crate::frb_generated::StreamSink<ClientEventDto>,
 ) -> anyhow::Result<()> {
     let client = get_client().await?;
-    let rx = client.lock().await.subscribe_events();
-    drop(client);
+    let rx = client.subscribe_events();
 
     tokio::spawn(async move {
         let mut rx = rx;
@@ -253,7 +250,12 @@ pub async fn register_event_listener(
                         break;
                     }
                 }
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                    log::warn!("event stream lagged {}, triggering resync", skipped);
+                    if let Err(e) = client.sync_all().await {
+                        log::warn!("resync after lag failed: {}", e);
+                    }
+                }
                 Err(_) => break,
             }
         }
@@ -322,6 +324,16 @@ impl From<UserDetailedInfo> for UserInfoDto {
     }
 }
 
+fn connection_state_name(state: ConnectionState) -> &'static str {
+    match state {
+        ConnectionState::Connecting => "connecting",
+        ConnectionState::Online => "online",
+        ConnectionState::Reconnecting => "reconnecting",
+        ConnectionState::AuthFailed => "auth_failed",
+        ConnectionState::Disconnected => "disconnected",
+    }
+}
+
 fn event_to_dto(event: ClientEvent) -> ClientEventDto {
     match event {
         ClientEvent::NewMessage {
@@ -349,6 +361,12 @@ fn event_to_dto(event: ClientEvent) -> ClientEventDto {
             peer_id: Some(user_id),
             is_group: Some(false),
             message_json: None,
+        },
+        ClientEvent::ConnectionStateChanged { state } => ClientEventDto {
+            kind: "connection_state".to_string(),
+            peer_id: None,
+            is_group: None,
+            message_json: Some(connection_state_name(state).to_string()),
         },
         ClientEvent::SyncCompleted => ClientEventDto {
             kind: "sync_completed".to_string(),
