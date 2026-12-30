@@ -14,7 +14,7 @@
 
 - `crate/uchat_model`：共享数据模型、REST DTO、WebSocket 帧/消息与事件模型、管理端模型；可作为纯模型 crate 被服务端与客户端共同依赖。
 - `lib/uchat_client`：Rust 客户端业务核心，负责 HTTP API/Cookie、WebSocket、同步、本地状态与 SQLite 持久化；业务状态与重活在 Rust，不复制到 Dart。
-- `flutter/uchat_app/rust`：独立 FRB 桥接 crate，通过 `flutter_rust_bridge` 2.11.1 向 Dart 暴露客户端操作、DTO 与事件流；生成文件由工具管理。
+- `flutter/uchat_app/rust`：独立 FRB 桥接 crate，通过 `flutter_rust_bridge` 2.13.0 向 Dart 暴露客户端操作、DTO 与事件流；生成文件由工具管理。
 - `flutter/uchat_app/lib`：Flutter UI 与交互层，通过 Riverpod 管理界面状态，通过 repository 调用 FRB。
 - `bin/server`：axum 服务端，按 route → handler → request/manager → db/session/cache/storage 分层；支持 PostgreSQL/MySQL（feature 选择）与 Redis/内存 session/cache。
 - `docs/` 作为工程文档唯一入口（API 生成文档迁入 `docs/api/`），`docs/adr/` 记录难以回退的架构决策。
@@ -29,7 +29,7 @@
 
 ### 代价/风险
 
-- 服务端与 FRB 桥接各自有独立 Cargo workspace 与 `Cargo.lock`，依赖更新需分别验证。
+- 服务端与 FRB 桥接最初各自有独立 Cargo workspace 与 `Cargo.lock`，依赖更新需分别验证；2026-12-30 起按 ADR-0004 `flutter/uchat_app/rust` 已并入根 workspace，统一使用根 `Cargo.lock`（历史验证记录保留）。
 - 生成文件（FRB）与手写代码的边界需要严格纪律，任何 API 变更都要重新生成并提交两侧绑定。
 - 当前 `lib/uchat_client/src/ffi/` 与 Flutter bridge 存在重复 FFI 封装的历史遗留，需要后续清理（`ISSUE-012`）。
 

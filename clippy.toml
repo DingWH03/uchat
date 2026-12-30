@@ -1,0 +1,3 @@
+# Clippy knobs shared by the Uchat workspace.
+# Keep a slightly higher threshold for request/handler helpers with explicit context.
+too-many-arguments-threshold = 15

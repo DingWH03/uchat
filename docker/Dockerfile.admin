@@ -5,13 +5,16 @@ COPY crate ./crate
 COPY lib ./lib
 COPY bin ./bin
 COPY admin ./admin
+COPY flutter/uchat_app/rust ./flutter/uchat_app/rust
 RUN cargo build --release -p uchat-admin
 
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /var/log/uchat
 COPY --from=builder /app/target/release/uchat-admin /usr/local/bin/uchat-admin
 ENV UCHAT_ADMIN_LISTEN=127.0.0.1:25600 \
     UCHAT_ADMIN_UPSTREAM=http://127.0.0.1:25598 \
+    UCHAT_LOG_DIR=/var/log/uchat \
     RUST_LOG=info
 EXPOSE 25600
 ENTRYPOINT ["uchat-admin"]

@@ -1,0 +1,4 @@
+# cargo-audit configuration. Prefer upgrading dependencies; keep empty unless
+# an advisory has no fixed version and has been reviewed.
+[advisories]
+ignore = []

@@ -20,7 +20,7 @@
 1. 主服务 `uchat-server` 拆分两个监听路由：
    - 公网监听（`[server].address`，默认 25597）：仅挂载 `/auth`、`/user`、`/friend`、`/group`、`/message` 与健康/入口接口，不再挂载 `/manager/**` 与 `/admin/**`；
    - 内部管理监听（`[admin].address`，默认 `127.0.0.1:25598`，可 `enabled = false` 关闭）：挂载管理 API `/manager/**` 与管理所需 `/auth/*`，并信任内部代理写入的 `X-Forwarded-For` 以还原客户端 IP。
-2. 新增独立 workspace 成员 `bin/admin`（二进制 `uchat-admin`）：
+2. 新增 workspace 成员 `bin/admin`（二进制 `uchat-admin`）：
    - 负责提供 `admin/` 静态面板（`/admin/`、`/admin/app.js`、`/admin/style.css`）；
    - 作为同源反向代理，将 `/auth/login`、`/auth/logout`、`/auth/check_session` 与 `/manager/**` 转发到主服务内部管理监听器；
    - 仅允许白名单路径；对状态变更方法（POST/DELETE 等）校验 `Origin`/`Referer` 与请求 `Host` 同源；

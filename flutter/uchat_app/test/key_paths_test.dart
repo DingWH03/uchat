@@ -8,6 +8,8 @@ import 'package:uchat_app/repositories/chat_repository.dart';
 import 'package:uchat_app/screens/chat_screen.dart';
 import 'package:uchat_app/screens/login_screen.dart';
 import 'package:uchat_app/screens/main_shell.dart';
+import 'package:uchat_app/screens/profile_tab.dart';
+import 'package:uchat_app/services/log_service.dart';
 import 'package:uchat_app/services/push_service.dart';
 import 'package:uchat_app/services/settings_service.dart';
 import 'package:uchat_app/src/rust/api/api.dart';
@@ -36,6 +38,15 @@ class _FakePushSdk implements PushSdk {
 
   @override
   Future<String> getRegistrationId() async => 'rid-login';
+}
+
+class _FakeLogService extends LogService {
+  @override
+  String? logPath() => '/tmp/uchat.log';
+
+  @override
+  String? logTail({int maxLines = 300, int maxBytes = 48 * 1024}) =>
+      '2026-12-30T00:00:00.000Z [info] uchat::test: token=<redacted>';
 }
 
 class _FakeSettings extends SettingsService {
@@ -153,13 +164,19 @@ class _FakeRepository extends ChatRepository {
   }
 }
 
-Widget _wrap(Widget home, _FakeRepository repo, {PushService? pushService}) {
+Widget _wrap(
+  Widget home,
+  _FakeRepository repo, {
+  PushService? pushService,
+  LogService? logService,
+}) {
   return ProviderScope(
     overrides: [
       chatRepositoryProvider.overrideWithValue(repo),
       settingsServiceProvider.overrideWithValue(_FakeSettings()),
       if (pushService != null)
         pushServiceProvider.overrideWithValue(pushService),
+      if (logService != null) logServiceProvider.overrideWithValue(logService),
     ],
     child: MaterialApp(
       locale: const Locale('zh'),
@@ -302,6 +319,20 @@ void main() {
     await tester.tap(find.text('确定'));
     await tester.pumpAndSettle();
     expect(repo.recalledMessages, contains(BigInt.from(10)));
+  });
+
+  testWidgets('profile diagnostics shows log path and redacted tail', (
+    tester,
+  ) async {
+    final repo = _FakeRepository()..loggedIn = true;
+    await tester.pumpWidget(
+      _wrap(const ProfileTab(), repo, logService: _FakeLogService()),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('诊断日志'));
+    await tester.pumpAndSettle();
+    expect(find.text('/tmp/uchat.log'), findsOneWidget);
+    expect(find.textContaining('token=<redacted>'), findsOneWidget);
   });
 
   testWidgets('message bubble renders recalled and file types', (tester) async {

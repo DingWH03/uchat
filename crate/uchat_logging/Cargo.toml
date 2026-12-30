@@ -1,0 +1,10 @@
+[package]
+name = "uchat_logging"
+version = "1.0.2"
+edition = "2024"
+description = "Persistent, leveled, rotating async logging for Uchat server and clients"
+license = "GPL-3.0-only"
+
+[dependencies]
+log = "0.4"
+regex = "1"

@@ -12,6 +12,67 @@ pub struct AppConfig {
     pub local: LocalStorageConfig,
     #[serde(default)]
     pub push: PushConfig,
+    #[serde(default)]
+    pub log: LoggingConfig,
+}
+
+fn default_log_dir() -> String {
+    "logs".to_string()
+}
+
+fn default_log_console() -> bool {
+    true
+}
+
+fn default_log_max_file_bytes() -> u64 {
+    5 * 1024 * 1024
+}
+
+fn default_log_max_files() -> usize {
+    5
+}
+
+fn default_log_max_age_days() -> u64 {
+    7
+}
+
+fn default_log_queue_capacity() -> usize {
+    2048
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct LoggingConfig {
+    /// 日志级别 error/warn/info/debug/trace；留空时 debug 构建默认 debug，release 默认 info。
+    #[serde(default)]
+    pub level: String,
+    /// 日志目录；留空表示仅输出到控制台。
+    #[serde(default = "default_log_dir")]
+    pub dir: String,
+    /// 是否同时镜像到 stderr。
+    #[serde(default = "default_log_console")]
+    pub console: bool,
+    #[serde(default = "default_log_max_file_bytes")]
+    pub max_file_bytes: u64,
+    #[serde(default = "default_log_max_files")]
+    pub max_files: usize,
+    #[serde(default = "default_log_max_age_days")]
+    pub max_age_days: u64,
+    #[serde(default = "default_log_queue_capacity")]
+    pub queue_capacity: usize,
+}
+
+impl Default for LoggingConfig {
+    fn default() -> Self {
+        Self {
+            level: String::new(),
+            dir: default_log_dir(),
+            console: default_log_console(),
+            max_file_bytes: default_log_max_file_bytes(),
+            max_files: default_log_max_files(),
+            max_age_days: default_log_max_age_days(),
+            queue_capacity: default_log_queue_capacity(),
+        }
+    }
 }
 
 fn default_admin_enabled() -> bool {
@@ -219,6 +280,10 @@ mod tests {
         assert_eq!(cfg.push.provider, "webhook");
         assert_eq!(cfg.push.timeout_secs, 5);
         assert!(!cfg.push.apns_production);
+        assert_eq!(cfg.log.dir, "logs");
+        assert!(cfg.log.console);
+        assert_eq!(cfg.log.max_files, 5);
+        assert_eq!(cfg.log.max_age_days, 7);
     }
 
     #[test]

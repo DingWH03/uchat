@@ -17,14 +17,14 @@
                             │ flutter_rust_bridge 2.13.0
 ┌───────────────────────────▼──────────────────────────────────┐
 │ Rust Bridge  (flutter/uchat_app/rust)                        │
-│  src/api.rs       全局客户端句柄、DTO、事件流注册             │
+│  src/api.rs       全局客户端句柄、DTO、事件流/日志诊断注册    │
 │  src/frb_generated.rs  生成代码（不要手改）                   │
-│  独立 Cargo workspace（有自己的 Cargo.lock）                  │
+│  根 Cargo workspace 成员（与后端共享 Cargo.lock）             │
 └───────────────────────────┬──────────────────────────────────┘
                             │ path dependency
 ┌───────────────────────────▼──────────────────────────────────┐
 │ Rust 核心库  (lib/uchat_client)                              │
-│  api/     HTTP REST 客户端、Cookie Jar、媒体/已读/社交接口    │
+│  api/     HTTP REST 客户端、Cookie Jar、媒体/已读/社交/推送   │
 │  ws/      WebSocket（ws/wss）、心跳、读写循环与消息分发       │
 │  event/   ClientEvent（含连接状态/在线状态）                  │
 │  avatar/  头像 URL/魔数/大小校验与下载                        │
@@ -35,13 +35,13 @@
 └───────────────────────────┬──────────────────────────────────┘
                             │ 共享契约
 ┌───────────────────────────▼──────────────────────────────────┐
-│ 共享模型  (crate/uchat_model)                                │
-│  model / request / manager / message / frame / event         │
-│  REST DTO（serde/utoipa）+ WebSocket 自定义二进制帧/事件模型  │
+│ 共享模型与基础设施                                           │
+│  crate/uchat_model   REST DTO + WebSocket 二进制帧/事件模型  │
+│  crate/uchat_logging 异步轮转日志、脱敏诊断、panic hook       │
 └───────────────────────────┬──────────────────────────────────┘
                             │ 服务端依赖
 ┌───────────────────────────▼──────────────────────────────────┐
-│ 服务端  (bin/server, axum)                                   │
+│ 服务端  (bin/server lib uchat_server + 薄 main, axum)        │
 │  server/route     公网 API 与内部管理路由按监听器分离          │
 │  api/handler/     HTTP/WS 提取器、鉴权包装与响应转换          │
 │  api/request/     普通业务编排（用户/好友/群组/消息/会话）    │
@@ -69,10 +69,11 @@
 
 补充说明：
 
-- 根 `Cargo.toml` workspace 成员为 `bin/server`、`bin/admin`、`lib/uchat_client`、`crate/uchat_model`；`admin/` 是独立 Web 管理面板静态模块（原生 HTML/CSS/JS，无 Node 构建链），由 `uchat-admin` 内嵌并通过 `/admin/` 提供。
+- 根 `Cargo.toml` workspace 成员为 `bin/server`、`bin/admin`、`lib/uchat_client`、`crate/uchat_model`、`crate/uchat_logging` 与 `flutter/uchat_app/rust`；全部 Rust 目标共享根 `Cargo.lock`（`flutter/uchat_app/rust` 不再维护独立锁文件）。`admin/` 是独立 Web 管理面板静态模块（原生 HTML/CSS/JS，无 Node 构建链），由 `uchat-admin` 内嵌并通过 `/admin/` 提供。
+- `bin/server` 同时提供库目标 `uchat_server`（`src/lib.rs`）与薄二进制入口 `src/main.rs`：模块可被集成测试/工具复用，`main` 负责 `--print-openapi`、配置、日志初始化与进程退出码。
 - 主服务拆分为两个监听地址：`[server].address` 公网 API 不挂载 `/manager/**` 与 `/admin/**`；`[admin].address` 内部管理监听（默认 `127.0.0.1:25598`，可通过 `[admin].enabled=false` 关闭）只供 `uchat-admin` 访问。
 - 已清理历史遗留：`bin/client`（未加入 workspace 的旧客户端）、`lib/uchat_client/src/ffi`（重复 FFI 封装）、未使用的 `flutter_rust_bridge` 依赖、空 `event_manager` 目录与未使用的状态模型文件均已移除。
-- `flutter/uchat_app/rust` 是独立 workspace，通过 path 依赖引用根 crate，以便 `flutter_rust_bridge` 插件独立构建；因此仓库内存在根 `Cargo.lock` 与 `flutter/uchat_app/rust/Cargo.lock` 两份锁文件，依赖变更时需要分别确认。
+- `flutter/uchat_app/rust` 是根 workspace 成员，通过 path 依赖引用 `lib/uchat_client` 等 crate；生成的 FRB 绑定与前端共享同一依赖锁，避免双锁漂移（见 ADR-0004）。
 - 共享模型 crate 通过 `feature = "mysql"` / `feature = "postgres"` 条件编译数据库类型映射；客户端构建时不启用数据库 feature（`sqlx::Type` 等属性需条件编译，见 `crate/uchat_model/src/model.rs`）。
 
 ## 2. 核心数据流
@@ -204,6 +205,14 @@ flowchart LR
 - **对象存储**：`[local].enabled=true` 使用本地文件存储（`/files/{path}` 公开读取，文件写入临时文件 + rename），否则使用 MinIO/S3 并在启动时校验连接/自动建 bucket 与公共读策略；配置 `[minio].base_url` 决定公开 URL 前缀。
 - **启动与可观测性**：所有初始化错误返回 `anyhow::Result` 并由 `main` 记录后非零退出，不再 panic；启动支持 SIGINT/SIGTERM 优雅关闭；`/healthz`、`/readyz`、请求 ID/耗时日志与管理审计日志已落地。内存 SessionManager 支持过期清理。
 
+## 2.8 日志与诊断
+
+- **共享 `crate/uchat_logging`**：服务端、管理服务与 Flutter 桥接共用同一 `log` 实现。生产者打印一行后非阻塞入有界队列，后台 writer 线程批量写入 `<dir>/<app>.log`；队列满时丢日志并记录 dropped 计数，不阻塞请求/UI 线程。
+- **轮转与保留**：按 `max_file_bytes` 轮转，保留 `max_files` 个文件并清理超过 `max_age_days` 的轮转文件；`uchat_logging` 默认 5 MiB/5 份/7 天，队列 2048，可通过配置或环境变量调整。
+- **配置来源**：服务端使用 `config.toml` 的 `[log]`（`level`/`dir`/`console`/`max_file_bytes`/`max_files`/`max_age_days`/`queue_capacity`）；`UCHAT_LOG_LEVEL`、`UCHAT_LOG_DIR`、`UCHAT_LOG_CONSOLE`、`UCHAT_LOG_MAX_BYTES`、`UCHAT_LOG_MAX_FILES`、`UCHAT_LOG_MAX_AGE_DAYS`、`UCHAT_LOG_QUEUE_CAPACITY` 可覆盖（`RUST_LOG` 作为级别回退，兼容既有部署脚本）。管理服务默认 `logs/uchat-admin.log`，容器镜像使用 `/var/log/uchat`。
+- **Flutter 前端**：FRB 在 `init_client`/`reset_client` 时初始化 `<data_dir>/logs/uchat.log`，暴露 `log_message`、`diagnostics_log_path`、`diagnostics_log_tail`；Dart `LogService` 转发 UI/Flutter 错误并在个人页“诊断日志”展示路径与已脱敏日志尾部（`UCHAT_LOG_DIR` 可覆盖目录）。日志尾部读取会脱敏 `Authorization`、常见 `*token/*secret/*password` 赋值与私钥块。
+- **Panic 与退出**：初始化时安装 panic hook；服务端与管理服务收到 SIGINT/SIGTERM 优雅关闭后调用 `uchat_logging::shutdown()` 刷盘并 join writer 线程。
+
 ## 3. 模块职责与目录
 
 ```text
@@ -213,18 +222,20 @@ flowchart LR
 │   ├── server/                 # 主服务端（axum：公网 API + 内部管理 API 监听）
 │   └── admin/                  # 独立管理面板服务 uchat-admin（静态面板 + 同源 API 代理）
 ├── crate/
-│   └── uchat_model/            # 共享数据模型、REST DTO、二进制帧、事件
+│   ├── uchat_model/            # 共享数据模型、REST DTO、二进制帧、事件
+│   └── uchat_logging/          # 共享异步轮转日志/诊断脱敏
 ├── lib/
 │   └── uchat_client/           # Rust 客户端核心（HTTP/WS/同步/SQLite）
 ├── flutter/
-│   └── uchat_app/              # Flutter 应用 + FRB Rust bridge
+│   └── uchat_app/              # Flutter 应用 + FRB Rust bridge（根 workspace 成员）
 ├── docs/                       # 工程文档（本目录）
 │   ├── api/                    # OpenAPI 生成文档
 │   ├── adr/                    # 架构决策记录
 │   └── ...
-├── tools/                      # 数据库初始化、OpenAPI 转 Markdown 脚本
+├── tools/                      # 数据库初始化、OpenAPI 转 Markdown、版本/E2E 脚本
 ├── .sqlx/                      # SQLx 离线查询缓存（当前仅 PostgreSQL）
-├── Cargo.toml / Cargo.lock     # 根 workspace
+├── Cargo.toml / Cargo.lock     # 根 workspace（含 Flutter bridge，单锁文件）
+├── clippy.toml / .editorconfig / .gitattributes / .cargo/audit.toml
 ├── config.toml.example         # 配置模板（已与 config/model.rs 对齐）
 ├── .env.example                # 环境变量模板（.env 不再跟踪）
 ├── README.md / CONTRIBUTING.md / CHANGELOG.md / LICENSE
@@ -236,6 +247,8 @@ Flutter 端目录职责：
 - `lib/providers/app_providers.dart`：Riverpod 状态入口（`settingsServiceProvider`、`chatRepositoryProvider`、`serverUrlProvider`、`clientStateProvider`、`conversationsProvider`、`contactsProvider`、`eventStreamProvider`）。
 - `lib/repositories/chat_repository.dart`：包装 FRB 生成 API，处理本地数据目录与事件消息解析。
 - `lib/services/settings_service.dart`：`shared_preferences` 保存服务器地址（默认 `http://127.0.0.1:25597`，与服务端默认端口一致）。
+- `lib/services/push_service.dart`：极光 JPush 推送注册/刷新/注销。
+- `lib/services/log_service.dart`：将 Flutter 侧日志/错误转发到共享 Rust 日志，并读取脱敏诊断尾部。
 - `lib/src/rust/api/**` 与 `lib/src/rust/api/frb_generated*.dart`、`rust/src/frb_generated.rs`：`flutter_rust_bridge` 生成文件，禁止手改。
 
 ## 4. 当前约束与已知风险
@@ -254,7 +267,7 @@ Flutter 端目录职责：
 | 客户端存储 | `user_version` 迁移、一次性 JSON 导入、`spawn_blocking`、头像安全/大小/缓存限制已落地 | ISSUE-008（待验收） |
 | 客户端生命周期 | 自动登录、wss/TLS、退避重连、连接状态事件、任务清理、Lagged 补偿同步已落地 | ISSUE-009（待验收） |
 | 数据库 | 版本化迁移 PostgreSQL v1~v6 / MySQL v1~v7、运行时 SQL 双后端、初始化脚本复用迁移；PostgreSQL 18.7 与 MySQL 8.4 实库迁移/集成均已验证 | ISSUE-010（待验收） |
-| 工程保障 | GitHub Actions CI、版本一致性、fmt/clippy `-D warnings`、Rust/Flutter 单测、FRB 2.13 codegen 与工具链 latest stable 已落地 | ISSUE-011（待验收） |
+| 工程保障 | 统一根 workspace（单锁文件）、共享 `uchat_logging`、server lib/bin 拆分、CI `--locked`/clippy/doc/OpenAPI diff、版本一致性、FRB 2.13 codegen 与工具链 latest stable 已落地 | ISSUE-011（待验收） |
 | 仓库/文档 | 根 `VERSION` 单一版本来源与校验脚本、OpenAPI 预生成文档（含 push token）已同步 | ISSUE-012（待验收） |
 | 运维可观测性 | 主服务 `/healthz`/`/readyz`、请求/审计日志、优雅关闭、本地存储后端、Compose 与 Dockerfile 已落地 | ISSUE-013（待验收） |
 | Flutter 体验 | 默认端口、自动登录、社交/群管理/媒体/编辑撤回/输入状态/错误反馈、i18n、`material_ui`、原生文件选择器与关键路径 widget 测试已落地 | ISSUE-014（待验收） |

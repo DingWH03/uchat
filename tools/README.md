@@ -75,3 +75,12 @@ node tools/admin_browser_e2e.mjs
 ```
 
 脚本会校验登录、概览统计、用户/私聊/群聊标签页、无外部资源请求以及退出登录。多级代理可信配置使用 `uchat-admin` 的 `UCHAT_ADMIN_TRUSTED_PROXIES`（IP/CIDR，逗号分隔）。
+
+## 6. 日志与诊断
+
+服务端/管理服务/Flutter 客户端共用 `crate/uchat_logging`（异步轮转、保留清理、脱敏诊断、panic hook）：
+
+- 服务端通过 `config.toml` 的 `[log]` 配置（`dir`/`level`/`console`/`max_file_bytes`/`max_files`/`max_age_days`/`queue_capacity`），默认 `logs/uchat-server.log`；管理服务默认 `logs/uchat-admin.log`。
+- 环境变量 `UCHAT_LOG_LEVEL`（`RUST_LOG` 回退）、`UCHAT_LOG_DIR`、`UCHAT_LOG_CONSOLE`、`UCHAT_LOG_MAX_BYTES`、`UCHAT_LOG_MAX_FILES`、`UCHAT_LOG_MAX_AGE_DAYS`、`UCHAT_LOG_QUEUE_CAPACITY` 会覆盖默认配置；测试/容器可用 `UCHAT_LOG_DIR=/tmp/uchat-logs` 隔离目录。
+- Flutter 客户端日志在 `<data dir>/logs/uchat.log`，个人页“诊断日志”展示日志路径与经过脱敏的尾部；不要手工修改日志中的真实凭据。
+- 修改日志 crate 后运行 `cargo test -p uchat_logging`。

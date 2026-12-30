@@ -11,6 +11,7 @@ toml="0.8.23"
 
 [dependencies]
 uchat_model = { path="../../crate/uchat_model", default-features = false }
+uchat_logging = { path="../../crate/uchat_logging" }
 anyhow = "1.0.98"
 async-trait = "0.1.88"
 axum = { version = "0.8.4", features = ["form", "http1", "json", "matched-path", "original-uri", "query", "tokio", "tower-log", "tracing", "macros", "ws", "multipart"] }
@@ -18,7 +19,6 @@ axum-extra = { version = "0.10.1", features = ["typed-header", "cookie"] }
 bcrypt = "0.17.0"
 chrono = { version = "0.4.41", features = ["serde"] }
 dotenv = "0.15.0"
-env_logger = "0.11.8"
 futures = "0.3.31"
 headers = "0.4.1"
 log = "0.4.27"

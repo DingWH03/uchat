@@ -4,13 +4,15 @@ COPY Cargo.toml Cargo.lock ./
 COPY crate ./crate
 COPY lib ./lib
 COPY bin ./bin
+COPY flutter/uchat_app/rust ./flutter/uchat_app/rust
 COPY .sqlx ./.sqlx
 ENV SQLX_OFFLINE=true
 RUN cargo build --release -p uchat-server --no-default-features --features postgres,session-redis,cache-redis
 
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /var/log/uchat
 COPY --from=builder /app/target/release/uchat-server /usr/local/bin/uchat-server
-ENV RUST_LOG=info CONFIG_PATH=/app/config.toml
+ENV RUST_LOG=info CONFIG_PATH=/app/config.toml UCHAT_LOG_DIR=/var/log/uchat
 EXPOSE 25597
 ENTRYPOINT ["uchat-server"]

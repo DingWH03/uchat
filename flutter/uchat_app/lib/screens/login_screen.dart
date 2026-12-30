@@ -34,6 +34,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     try {
       final url = await ref.read(settingsServiceProvider).getServerUrl();
       await ref.read(chatRepositoryProvider).initClient(url);
+      ref.read(logServiceProvider).info('uchat.ui.login', '客户端初始化完成');
       if (!mounted) return;
       setState(() => _initialized = true);
       final state = await ref.read(chatRepositoryProvider).getStateSnapshot();

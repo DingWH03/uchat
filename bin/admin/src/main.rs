@@ -13,6 +13,7 @@ use axum::{
 };
 use log::{error, info};
 use serde_json::json;
+use std::path::PathBuf;
 
 const INDEX_HTML: &str = include_str!("../../../admin/index.html");
 const APP_JS: &str = include_str!("../../../admin/app.js");
@@ -394,26 +395,53 @@ fn build_app(state: Arc<ProxyState>) -> Router {
 }
 
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    env_logger::init();
+async fn main() {
+    match run().await {
+        Ok(()) => {}
+        Err(e) => {
+            error!("管理面板服务启动失败: {e}");
+            eprintln!("管理面板服务启动失败: {e}");
+            uchat_logging::shutdown();
+            std::process::exit(1);
+        }
+    }
+    uchat_logging::shutdown();
+}
+
+fn init_logging() {
+    let default_level = if cfg!(debug_assertions) {
+        uchat_logging::LogLevel::Debug
+    } else {
+        uchat_logging::LogLevel::Info
+    };
+    if let Err(e) = uchat_logging::init_from_env(
+        "uchat-admin",
+        Some(PathBuf::from("logs")),
+        default_level,
+        true,
+    ) {
+        eprintln!("[log] 初始化失败: {e}");
+    }
+}
+
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    init_logging();
 
     let listen = std::env::var("UCHAT_ADMIN_LISTEN")
         .unwrap_or_else(|_| "127.0.0.1:25600".to_string())
         .parse::<SocketAddr>()
-        .expect("UCHAT_ADMIN_LISTEN 必须是合法的监听地址，如 127.0.0.1:25600");
+        .map_err(|e| format!("UCHAT_ADMIN_LISTEN 必须是合法的监听地址，如 127.0.0.1:25600: {e}"))?;
     let upstream = std::env::var("UCHAT_ADMIN_UPSTREAM")
         .unwrap_or_else(|_| "http://127.0.0.1:25598".to_string());
-    let parsed_upstream =
-        url::Url::parse(&upstream).expect("UCHAT_ADMIN_UPSTREAM 必须是合法的 http(s) URL");
+    let parsed_upstream = url::Url::parse(&upstream)
+        .map_err(|e| format!("UCHAT_ADMIN_UPSTREAM 必须是合法的 http(s) URL: {e}"))?;
     if !matches!(parsed_upstream.scheme(), "http" | "https") {
-        panic!("UCHAT_ADMIN_UPSTREAM 仅支持 http/https");
+        return Err("UCHAT_ADMIN_UPSTREAM 仅支持 http/https".into());
     }
     let upstream = upstream.trim_end_matches('/').to_string();
     let trusted_raw = std::env::var("UCHAT_ADMIN_TRUSTED_PROXIES").unwrap_or_default();
-    let trusted_proxies = parse_trusted_proxies(&trusted_raw).unwrap_or_else(|e| {
-        eprintln!("UCHAT_ADMIN_TRUSTED_PROXIES 配置非法: {e}");
-        std::process::exit(1);
-    });
+    let trusted_proxies = parse_trusted_proxies(&trusted_raw)
+        .map_err(|e| format!("UCHAT_ADMIN_TRUSTED_PROXIES 配置非法: {e}"))?;
 
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(3))
@@ -433,8 +461,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         listen, parsed_upstream
     );
     let service = app.into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, service).await?;
+    axum::serve(listener, service)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+    info!("管理面板服务已退出");
     Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(_) => std::future::pending::<()>().await,
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
 }
 
 #[cfg(test)]

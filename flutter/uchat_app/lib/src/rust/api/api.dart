@@ -6,8 +6,30 @@
 import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `connection_state_name`, `event_to_dto`, `get_client`, `replace_client`
+// These functions are ignored because they are not marked as `pub`: `connection_state_name`, `event_to_dto`, `get_client`, `init_logging`, `replace_client`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
+
+/// 将 Flutter UI 日志转发到前后端共享的持久化日志。
+void logMessage({
+  required String level,
+  required String target,
+  required String message,
+}) => RustLib.instance.api.crateApiLogMessage(
+  level: level,
+  target: target,
+  message: message,
+);
+
+/// 返回当前客户端持久化日志文件路径（受 UCHAT_LOG_DIR 覆盖）。
+String? diagnosticsLogPath() =>
+    RustLib.instance.api.crateApiDiagnosticsLogPath();
+
+/// 读取并脱敏有界日志尾部，用于 Flutter 诊断页面展示。
+String? diagnosticsLogTail({required int maxLines, required int maxBytes}) =>
+    RustLib.instance.api.crateApiDiagnosticsLogTail(
+      maxLines: maxLines,
+      maxBytes: maxBytes,
+    );
 
 Future<void> initClient({required String serverUrl, required String dataDir}) =>
     RustLib.instance.api.crateApiInitClient(

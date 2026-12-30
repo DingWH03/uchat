@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'l10n/app_strings.dart';
 import 'providers/app_providers.dart';
 import 'screens/login_screen.dart';
+import 'services/log_service.dart';
 import 'services/settings_service.dart';
 import 'src/rust/api/frb_generated.dart';
 import 'theme/app_theme.dart';
@@ -11,6 +12,11 @@ import 'theme/app_theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
+  final logService = LogService();
+  FlutterError.onError = (details) {
+    logService.error('uchat.ui.flutter', details.exceptionAsString());
+    FlutterError.presentError(details);
+  };
   final localeCode = await SettingsService().getLocaleCode();
   runApp(
     ProviderScope(

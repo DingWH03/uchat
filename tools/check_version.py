@@ -16,6 +16,7 @@ cargo_files = [
     "bin/admin/Cargo.toml",
     "lib/uchat_client/Cargo.toml",
     "crate/uchat_model/Cargo.toml",
+    "crate/uchat_logging/Cargo.toml",
     "flutter/uchat_app/rust/Cargo.toml",
 ]
 for rel in cargo_files:

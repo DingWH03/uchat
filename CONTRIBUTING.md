@@ -13,19 +13,21 @@
 
 ## 提交前自检
 
-- Rust 格式化与检查（容器环境见 `docs/development.md`）：
+- Rust 格式化、静态检查与测试（容器环境见 `docs/development.md`）：
   ```bash
   cargo fmt --all -- --check
-  SQLX_OFFLINE=true cargo check --workspace --all-targets \
+  SQLX_OFFLINE=true cargo clippy --locked --workspace --all-targets \
+    --no-default-features --features postgres,session-redis,cache-redis -- -D warnings
+  SQLX_OFFLINE=true cargo test --locked --workspace \
     --no-default-features --features postgres,session-redis,cache-redis
-  cargo test --workspace
   ```
+  修改管理服务/MySQL 侧时同时跑对应 feature 的 check/clippy；修改日志/诊断时跑 `cargo test -p uchat_logging`。
 - Flutter 改动：
   ```bash
   cd flutter/uchat_app
-  flutter pub get && flutter analyze && flutter test
+  flutter pub get --enforce-lockfile && flutter analyze && flutter test
   ```
-- 注意：当前存量代码的 `cargo fmt` / clippy 与测试仍在补齐中（见 `ISSUE-011`）；增量改动应保证新增/修改部分格式正确、可编译，并尽量补回归测试。
+- 工程基线：`crate/uchat_logging` 为前后端共享日志 crate，`bin/server` 提供 `uchat_server` 库目标 + 薄 `main.rs`，`flutter/uchat_app/rust` 属于根 workspace（单 `Cargo.lock`）。不要新增未初始化日志的 `env_logger` 或手改 FRB 生成文件。
 
 ## 规范摘要
 

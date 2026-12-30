@@ -66,10 +66,10 @@
 | [ISSUE-008](#issue-008) | P1 | 待验收 | 客户端存储 | SQLite user_version v3/媒体 outbox/一次性 JSON 导入/spawn_blocking；AES-256-GCM 会话存储；头像安全缓存已完成 |
 | [ISSUE-009](#issue-009) | P1 | 待验收 | 客户端生命周期 | 自动登录、WS rustls/退避重连/状态事件/清理、Lagged 补偿、离线编辑撤回/媒体重连补发已落地 |
 | [ISSUE-010](#issue-010) | P1 | 待验收 | 数据层 | 版本化迁移 PostgreSQL v1~v6 / MySQL v1~v7 与 PostgreSQL 18.7 / MySQL 8.4 实库验证通过；初始化脚本复用迁移 |
-| [ISSUE-011](#issue-011) | P1 | 待验收 | 测试/CI/构建 | CI + fmt/check/test/clippy -D warnings + MySQL clippy + Flutter 零 issue/关键路径测试 + FRB 2.13 + latest stable + OpenAPI 导出 |
+| [ISSUE-011](#issue-011) | P1 | 待验收 | 测试/CI/构建 | 统一 workspace/单锁文件、共享 `uchat_logging`、server lib/bin、CI `--locked` + clippy/doc/OpenAPI diff + Flutter 测试 + FRB 2.13/latest stable |
 | [ISSUE-012](#issue-012) | P1 | 待验收 | 仓库/文档/依赖 | 清理完成、根 VERSION 单一来源、OpenAPI 预生成文档已同步 59 个路径 |
 | [ISSUE-013](#issue-013) | P2 | 待验收 | 运维/可观测性 | health/ready、请求/审计日志、优雅关闭、本地存储、Compose/Dockerfile、可选推送网关已完成 |
-| [ISSUE-014](#issue-014) | P2 | 待验收 | Flutter 体验 | 自动登录、端口对齐、社交/群管理、头像/媒体、i18n/material_ui、原生文件选择器、极光推送注册与关键路径 widget 测试已落地 |
+| [ISSUE-014](#issue-014) | P2 | 待验收 | Flutter 体验 | 自动登录、端口对齐、社交/群管理、头像/媒体、i18n/material_ui、原生文件选择器、极光推送、诊断日志与关键路径 widget 测试已落地 |
 
 ## 3. 执行批次与实施记录
 
@@ -359,6 +359,7 @@
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-001`、`ISSUE-005`、`ISSUE-010`
 - **进展（2026-12-27）**：新增 `.github/workflows/ci.yml` 硬门禁：版本校验、`cargo fmt --check`、PostgreSQL check/test、MySQL feature check、PostgreSQL/MySQL `cargo clippy -- -D warnings`、管理 JS/浏览器 E2E 脚本语法检查、Flutter `analyze`（零 issue）/`test`；新增 `tools/check_version.py` 与根 `VERSION`；Rust 测试扩展到模型/客户端/服务端/管理服务及真实 live_e2e；- **最新进展**：工具链改为始终跟随最新 stable（`rust-toolchain.toml`/CI `stable`/Dockerfile `rust:latest`）；FRB 升级 2.13.0 并用 2.13.0 codegen 重生成绑定；CI 增加 Flutter Rust bridge fmt/clippy；Flutter 增加原生文件选择器（`file_selector`）与关键路径 widget 测试；OpenAPI 已同步新增 `/push/token`；PostgreSQL/MySQL 双库 clippy 与测试通过。
+- **架构/日志进展（2026-12-30）**：新增共享 `crate/uchat_logging`（异步轮转/保留清理/panic hook/脱敏诊断/9 个单测），服务端 `[log]` 配置与 `LoggingConfig`、`bin/server` 拆为 `uchat_server` lib + 薄 main，管理服务无 panic 优雅关闭；Flutter bridge 并入根 workspace（单 `Cargo.lock`）并初始化持久化日志、新增 FRB 诊断 API、Dart `LogService` 与个人页诊断日志；工程配置补齐（clippy/editorconfig/gitattributes/audit/dependabot/模板/SECURITY/SUPPORT），CI 增加 `--locked`、`cargo doc -D warnings`、OpenAPI diff 与 `pub get --enforce-lockfile`。详见 `docs/adr/0004-shared-logging-and-workspace.md`。
 - **现状**：
   - 历史状态：阶段 1 P0 新增 19 个 Rust 单测，Flutter 侧仅 smoke test，FRB 生成器 2.13.0 与依赖 2.11.1 不匹配；以上工具链/测试缺口已在最新进展中解决（FRB 2.13.0 codegen 重生成、关键路径 widget 测试、latest stable）。
   - 仓库没有 `.github/` CI、`rust-toolchain.toml`、clippy/deny 配置；历史提交直接进入 `master`，无自动门禁。
@@ -431,7 +432,7 @@
 - **优先级**：P2
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-008`、`ISSUE-009`、feature-roadmap
-- **进展（2026-12-27）**：已修复默认服务器端口为 25597；新增中英文 l10n 资源（`lib/l10n/app_strings.dart`）与持久化语言切换、主题令牌 `lib/theme/app_theme.dart`，主要界面静态文案已接入；启动自动登录并跳转主框架；主界面显示重连/断开/认证失效横幅与前台新消息提醒；资料修改/改密/头像上传增加错误提示与成功反馈并刷新状态；通讯录新增好友申请 Tab、删除好友/查看资料、创建群成员多选、群成员角色管理/改名/踢人；聊天页新增群成员名称映射、媒体消息、编辑/撤回、输入状态、离线队列发送提示与消息实时更新；新增 `lib/models/social_models.dart` 与社交/媒体/可靠性 FFI 封装；- **最新进展**：媒体选择替换为 `file_selector` 原生文件选择器；集成极光 JPush（`jpush_flutter 3.6.4`）并实现 `PushService` 登录注册/重连刷新/退出注销，Rust bridge 新增推送 token FFI，Android/iOS 推送平台配置已补齐；新增 `test/key_paths_test.dart` 与 `test/push_service_test.dart` 覆盖登录成功/失败、聊天乐观发送与 typing、发送失败恢复输入、长按编辑/撤回、撤回/文件气泡与推送 token 生命周期；`flutter analyze` 零 issue、`flutter test` 通过（12 个测试）。
+- **进展（2026-12-27）**：已修复默认服务器端口为 25597；新增中英文 l10n 资源（`lib/l10n/app_strings.dart`）与持久化语言切换、主题令牌 `lib/theme/app_theme.dart`，主要界面静态文案已接入；启动自动登录并跳转主框架；主界面显示重连/断开/认证失效横幅与前台新消息提醒；资料修改/改密/头像上传增加错误提示与成功反馈并刷新状态；通讯录新增好友申请 Tab、删除好友/查看资料、创建群成员多选、群成员角色管理/改名/踢人；聊天页新增群成员名称映射、媒体消息、编辑/撤回、输入状态、离线队列发送提示与消息实时更新；新增 `lib/models/social_models.dart` 与社交/媒体/可靠性 FFI 封装；- **最新进展**：媒体选择替换为 `file_selector` 原生文件选择器；集成极光 JPush（`jpush_flutter 3.6.4`）并实现 `PushService` 登录注册/重连刷新/退出注销，Rust bridge 新增推送 token FFI，Android/iOS 推送平台配置已补齐；新增 `test/key_paths_test.dart`、`test/push_service_test.dart` 与 `test/log_service_test.dart` 覆盖登录成功/失败、聊天乐观发送与 typing、发送失败恢复输入、长按编辑/撤回、撤回/文件气泡、推送 token 生命周期与日志服务降级；新增个人页“诊断日志”展示脱敏日志尾部；`flutter analyze` 零 issue、`flutter test` 通过（14 个测试）。
 - **现状**：
   - `settings_service.dart` 默认服务器地址为 `http://127.0.0.1:8080`，服务端默认端口为 `25597`；设置页提示同样为 8080，用户按默认配置无法连接。
   - 所有界面文案为硬编码中文（`intl` 仅用于日期格式化），无 Flutter l10n 资源与语言切换；主题仅 Material 默认种子色。

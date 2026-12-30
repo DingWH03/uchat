@@ -25,22 +25,18 @@ jobs:
         env:
           SQLX_OFFLINE: "true"
         run: |
-          cargo check --workspace --all-targets \
+          cargo check --locked --workspace --all-targets \
             --no-default-features --features postgres,session-redis,cache-redis
       - name: Check MySQL feature
         env:
           SQLX_OFFLINE: "true"
         run: |
-          cargo check -p uchat-server --no-default-features --features mysql,session-redis,cache-redis
-      - name: Flutter Rust bridge fmt/clippy
-        run: |
-          cargo fmt --manifest-path flutter/uchat_app/rust/Cargo.toml -- --check
-          cargo clippy --manifest-path flutter/uchat_app/rust/Cargo.toml --all-targets -- -D warnings
+          cargo check --locked -p uchat-server --no-default-features --features mysql,session-redis,cache-redis
       - name: Test workspace
         env:
           SQLX_OFFLINE: "true"
         run: |
-          cargo test --workspace \
+          cargo test --locked --workspace \
             --no-default-features --features postgres,session-redis,cache-redis
       - name: Admin JS syntax
         run: |
@@ -50,14 +46,27 @@ jobs:
         env:
           SQLX_OFFLINE: "true"
         run: |
-          cargo clippy --workspace --all-targets \
+          cargo clippy --locked --workspace --all-targets \
             --no-default-features --features postgres,session-redis,cache-redis -- -D warnings
       - name: Clippy MySQL feature
         env:
           SQLX_OFFLINE: "true"
         run: |
-          cargo clippy -p uchat-server --all-targets \
+          cargo clippy --locked -p uchat-server --all-targets \
             --no-default-features --features mysql,session-redis,cache-redis -- -D warnings
+      - name: Rust docs
+        env:
+          SQLX_OFFLINE: "true"
+          RUSTDOCFLAGS: "-D warnings"
+        run: |
+          cargo doc --locked --workspace --no-deps --no-default-features \
+            --features postgres,session-redis,cache-redis
+      - name: Check OpenAPI docs
+        env:
+          SQLX_OFFLINE: "true"
+        run: |
+          cargo run --locked -q -p uchat-server --no-default-features --features postgres -- --print-openapi > /tmp/uchat-openapi.json
+          diff -u docs/api/openapi.json /tmp/uchat-openapi.json
 
   flutter:
     runs-on: ubuntu-latest
@@ -70,7 +79,7 @@ jobs:
         with:
           channel: stable
       - name: Pub get
-        run: flutter pub get
+        run: flutter --no-version-check pub get --enforce-lockfile
       - name: Analyze
         run: flutter analyze
       - name: Test

@@ -12,6 +12,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Engineering / Logging (2026-12-30)
+- 新增共享 `crate/uchat_logging`：非阻塞有界队列 + 后台批量落盘、按大小轮转、文件数量/保留天数清理、控制台镜像、panic hook、`UCHAT_LOG_*`（`RUST_LOG` 级别回退）配置、常见凭据与私钥脱敏、有界日志尾读取；含 9 个单元测试。
+- 服务端/管理服务接入：移除 `env_logger`；`uchat-server` 新增 `[log]` 配置与 `LoggingConfig`，`bin/server` 拆分为 `uchat_server` 库目标 + 薄 `main.rs`；`uchat-admin` 改为无 panic 配置解析与优雅关闭，退出时 flush/join 日志线程。
+- Flutter 前端日志：Rust bridge 初始化 `<data_dir>/logs/uchat.log` 并新增 `log_message` / `diagnostics_log_path` / `diagnostics_log_tail` FRB 绑定；新增 Dart `LogService`、Flutter 异常转发与个人页“诊断日志”弹窗（显示路径与脱敏尾部）。
+- Workspace 统一：`flutter/uchat_app/rust` 并入根 workspace，删除独立 `Cargo.lock`；`cargo fmt/clippy/check/test/doc` 与版本校验单点覆盖全部 Rust crate。
+- 工程基线补齐：`clippy.toml`、`.editorconfig`、`.gitattributes`、`.cargo/audit.toml`、dependabot、Issue/PR 模板、`SECURITY.md`、`SUPPORT.md`；Dockerfile 适配统一 workspace 与 `/var/log/uchat`；CI 增加 `--locked`、`cargo doc -D warnings`、OpenAPI 文档 diff、Flutter `pub get --enforce-lockfile`。
+- 验证：服务端 `[log]` 持久化与健康检查、管理服务优雅退出日志落盘、`cargo doc` / Flutter analyze/test（14 个测试）与 clippy 检查通过。
 ### China Push / JPush (2026-12-30)
 - 中国环境推送方案：Android 不依赖 Google FCM，新增极光 JPush 作为统一推送提供方（单一 SDK 聚合华为/小米/OPPO/vivo/荣耀等厂商通道与 iOS APNs），保留原有 `webhook` 通用网关模式。
 - 服务端 `[push].provider` 支持 `webhook` / `jpush`：JPush 模式实现 Basic 鉴权、`audience.registration_id`、Android/iOS 通知与业务 extras、`apns_production` 与 TTL；`PushTokenRequest` 增加 `provider`，迁移 v6（MySQL v7）为 `push_tokens` 增加 provider 列，worker 仅投递当前 provider 的 token；无设备 token 时直接清理队列项。

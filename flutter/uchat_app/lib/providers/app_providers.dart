@@ -2,11 +2,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../repositories/chat_repository.dart';
+import '../services/log_service.dart';
 import '../services/push_service.dart';
 import '../services/settings_service.dart';
 import '../src/rust/api/api.dart';
 
 final settingsServiceProvider = Provider((ref) => SettingsService());
+
+final logServiceProvider = Provider((ref) => LogService());
 
 final appLocaleProvider = StateProvider<Locale>((ref) => const Locale('zh'));
 

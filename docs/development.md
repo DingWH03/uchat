@@ -10,9 +10,9 @@
 
 | 组件 | 要求/当前检视环境 | 说明 |
 |------|-------------------|------|
-| Rust | edition 2024，始终跟随最新 stable；`rust-toolchain.toml` 固定 `channel = "stable"`，CI 使用 `toolchain: stable`（当前检视为 1.100.0） | 根 workspace 与 `flutter/uchat_app/rust` 各自有 `Cargo.lock`；不锁定旧版本 |
+| Rust | edition 2024，始终跟随最新 stable；`rust-toolchain.toml` 固定 `channel = "stable"`，CI 使用 `toolchain: stable`（当前检视为 1.100.0） | 单一根 workspace（含 `flutter/uchat_app/rust`）与单一 `Cargo.lock`；不锁定旧版本 |
 | Flutter / Dart | Flutter stable（当前容器 3.50.3 / Dart 3.14.3，`flutter-rust-env:ubuntu24.04-3.50.3`） | 宿主机当前未安装 `flutter`，使用容器执行；CI 使用 `channel: stable` |
-| Flutter Rust Bridge | 2.13.0（`pubspec.yaml` 与 `Cargo.toml` 均锁定） | 生成代码与版本必须一致；生成器需要 `cargo-expand` |
+| Flutter Rust Bridge | 2.13.0（`pubspec.yaml` 与 `Cargo.toml` 均锁定） | 生成代码与版本必须一致；生成器需要 `cargo-expand`；bridge 在根 workspace 中编译 |
 | 数据库 | PostgreSQL 或 MySQL | `bin/server` 通过 feature 选择；PostgreSQL 使用 `.sqlx` 缓存，MySQL 查询已改为运行时 SQL，可离线 `cargo check --features mysql`；PostgreSQL 18.7 与 MySQL 8.4 实库均已验证 |
 | Redis / MinIO / 本地存储 | 默认启用 Redis 与 MinIO；`[local].enabled=true` 可切换本地文件存储 | `docker-compose.yml` 提供 PostgreSQL/Redis/Silo 本地基础设施 |
 
@@ -34,26 +34,25 @@
 以下命令在仓库根目录执行（按实际环境替换镜像名；网络慢时先确认镜像与依赖缓存）：
 
 ```bash
-# 根 workspace Rust 检查（不启用 swagger，使用 SQLx 离线缓存）
+# 根 workspace Rust 检查（含 Flutter Rust bridge；不启用 swagger，使用 SQLx 离线缓存）
 docker run --rm -v "$PWD":/workspace -w /workspace \
   flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
-  'SQLX_OFFLINE=true cargo check --workspace --all-targets --no-default-features --features postgres,session-redis,cache-redis'
+  'SQLX_OFFLINE=true cargo check --locked --workspace --all-targets --no-default-features --features postgres,session-redis,cache-redis'
 
 # MySQL feature 离线编译检查（无 query! 宏缓存依赖）
 docker run --rm -v "$PWD":/workspace -w /workspace \
   flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
-  'SQLX_OFFLINE=true cargo check -p uchat-server --no-default-features --features mysql,session-redis,cache-redis'
+  'SQLX_OFFLINE=true cargo check --locked -p uchat-server --no-default-features --features mysql,session-redis,cache-redis'
 
-# 根 workspace Rust 单元/集成测试
+# 根 workspace Rust 单元/集成测试（含 uchat_logging、server lib、bridge）
 docker run --rm -v "$PWD":/workspace -w /workspace \
   flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
-  'SQLX_OFFLINE=true cargo test --workspace --no-default-features --features postgres,session-redis,cache-redis'
+  'SQLX_OFFLINE=true cargo test --locked --workspace --no-default-features --features postgres,session-redis,cache-redis'
 
-# Flutter 侧 Rust bridge（独立 workspace）
-docker run --rm -v "$PWD":/workspace -v /home/dwh/.cargo/registry:/home/dev/.cargo/registry \
-  -w /workspace/flutter/uchat_app/rust \
-  flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
-  'cargo check --all-targets'
+# Rust 文档检查
+docker run --rm -v "$PWD":/workspace -w /workspace \
+  -e RUSTDOCFLAGS='-D warnings' flutter-rust-env:ubuntu24.04-3.50.3 bash -lc \
+  'SQLX_OFFLINE=true cargo doc --locked --workspace --no-deps --no-default-features --features postgres,session-redis,cache-redis'
 
 # Flutter 依赖、静态分析与测试（建议挂载持久 pub-cache 避免每次重下）
 docker run --rm -v "$PWD":/workspace -v /tmp/opencode/uchat-pub-cache:/home/dev/.pub-cache \
@@ -73,7 +72,7 @@ docker run --rm --network host -v "$PWD":/workspace -w /workspace \
 注意：
 
 - 容器外直接执行 `cargo check` 可能因本机 OpenSSL 版本失败；`cargo fmt` 不依赖 OpenSSL，可在宿主机执行。
-- `cargo fmt --all -- --check`、PostgreSQL/MySQL clippy `-D warnings`、Rust/Flutter 测试与 `flutter analyze` 均已纳入通过门禁。
+- `cargo fmt --all -- --check`、PostgreSQL/MySQL clippy `-D warnings`、Rust/Flutter 测试、`cargo doc -D warnings`、OpenAPI 文档 diff、Flutter `analyze` 均已纳入通过门禁；`flutter/uchat_app/rust` 属于根 workspace，无需单独执行 bridge 检查。
 - 已在本地 Compose（PostgreSQL/Redis/Silo）及真实 PostgreSQL 18.7 / Redis / RustFS(S3) 环境上通过 `live_e2e`（迁移、好友/群管理、媒体上传与公开读取、已读游标、事件、keyset 同步、编辑撤回增量、幂等发送与推送队列/重试）与健康/就绪/管理鉴权实测；MySQL 8.4 容器实例通过迁移 v1~v7、API 与 `live_e2e` 全链路验证；极光 JPush 模式通过 mock 网关验证 Basic 鉴权、registration_id 过滤与 Android/iOS 通知载荷（真实厂商通道需在极光控制台配置密钥后真机验证）。
 
 ### 1.3 本地基础设施（Docker Compose）
@@ -153,6 +152,16 @@ base_url = "http://public-access-url:9000"
 enabled = false
 storage_dir = "./data"
 
+[log]
+# 持久化异步轮转日志；环境变量 UCHAT_LOG_* 可覆盖，RUST_LOG 作为级别回退
+level = ""             # 空 = debug 构建 debug / release 构建 info
+dir = "logs"           # 空 = 仅控制台
+console = true
+max_file_bytes = 5242880
+max_files = 5
+max_age_days = 7
+queue_capacity = 2048
+
 [push]
 # 可选：离线推送（持久化 outbox + 指数退避重试）
 # provider=webhook 使用外部 POST JSON 网关；provider=jpush 使用极光统一推送
@@ -169,6 +178,8 @@ apns_production = false
 ```
 
 - 真实 `config.toml` 已在 `.gitignore` 中忽略；不要提交真实凭据。当前工作区存在一份带真实凭据的本地 `config.toml`，只用于本机调试，不得进入版本库或日志/文档。
+- 日志配置优先级：`UCHAT_LOG_LEVEL`（其次 `RUST_LOG`）、`UCHAT_LOG_DIR`、`UCHAT_LOG_CONSOLE`、`UCHAT_LOG_MAX_BYTES`、`UCHAT_LOG_MAX_FILES`、`UCHAT_LOG_MAX_AGE_DAYS`、`UCHAT_LOG_QUEUE_CAPACITY` 覆盖 `[log]`；`UCHAT_LOG_DIR=/tmp/uchat-logs` 可在测试/容器中隔离日志目录。管理服务 `uchat-admin` 使用同一套环境变量，默认 `logs/uchat-admin.log`。
+- Flutter 客户端日志由 bridge 初始化到 `<data_dir>/logs/uchat.log`，个人页“诊断日志”可查看路径与已脱敏日志尾部；排查问题时优先使用该脱敏内容。
 - 中国环境推送（可选）：默认 `provider = "webhook"` 可对接自建网关；Android 国内环境推荐设置 `provider = "jpush"` 并填写极光 `jpush_app_key` / `jpush_master_secret`。Flutter 端通过编译期 `--dart-define=JPUSH_APP_KEY=...`（可选 `JPUSH_CHANNEL` / `JPUSH_PRODUCTION`）初始化 JPush；Android 构建可用 `-PJPUSH_APPKEY=...` 或环境变量 `JPUSH_APPKEY` 注入原生占位符，并将包名 `com.uchat.uchat_app` 与极光应用绑定；华为/小米/OPPO/vivo/荣耀等厂商通道与密钥在极光控制台及各厂商后台配置。iOS 需在 Xcode 开启 Push Notifications / Background Modes（Remote notifications）能力并配置 APNs 证书/密钥。
 - 初始化数据库：默认由服务端启动自动执行版本化迁移；需要手工初始化/升级时可运行（与启动迁移共用 `bin/server/migrations/**` 与 `_uchat_migrations`）：
   ```bash
@@ -190,9 +201,10 @@ apns_production = false
 ## 2. 代码结构与修改边界
 
 - `crate/uchat_model`：服务端与客户端共享的数据模型、REST DTO、二进制帧、事件结构。修改协议/模型时，同时检查服务端、客户端与 Flutter FRB 生成文件。
+- `crate/uchat_logging`：前后端共享日志 crate（异步写队列、轮转、保留清理、脱敏尾部、panic hook、环境变量配置）；服务端/管理服务/bridge 共用，修改后需跑 `cargo test -p uchat_logging`。
 - `lib/uchat_client`：客户端业务核心，负责 HTTP API、WebSocket、同步、SQLite 存储与本地状态。业务状态和持久化放在 Rust 侧；Flutter 只做展示与交互。
-- `flutter/uchat_app/rust`：FRB 桥接层，负责客户端单例、DTO 映射和事件流；使用匹配的 `flutter_rust_bridge_codegen 2.13.0` 生成绑定。
-- `bin/server`：axum 主服务。路由在 `server/route/`，请求处理在 `api/handler/`，业务编排在 `api/request/` 与 `api/manager/`，数据层在 `db/`；同时监听公网 API（不挂载管理路由）与内部管理 API（`[admin].address`）。
+- `flutter/uchat_app/rust`：FRB 桥接层（根 workspace 成员），负责客户端单例、DTO 映射、事件流与日志初始化/诊断 API；使用匹配的 `flutter_rust_bridge_codegen 2.13.0` 生成绑定。
+- `bin/server`：axum 主服务，lib `uchat_server`（模块复用/集成测试）+ 薄 `main.rs`（参数、配置、日志、退出码）。路由在 `server/route/`，请求处理在 `api/handler/`，业务编排在 `api/request/` 与 `api/manager/`，数据层在 `db/`；同时监听公网 API（不挂载管理路由）与内部管理 API（`[admin].address`）。
 - `bin/admin`：独立管理服务 `uchat-admin`（axum），提供 `admin/` 静态面板并同源代理白名单 `/auth/*` 与 `/manager/**` 到主服务内部管理监听；支持 `UCHAT_ADMIN_LISTEN`、`UCHAT_ADMIN_UPSTREAM`。
 - `admin/`：独立 Web 管理面板静态资源（原生 HTML/CSS/JS，`/admin/`），修改后重新编译 `uchat-admin` 生效；无 Node 构建步骤。详细说明见 `admin/README.md`。管理路由由统一管理员鉴权中间件保护并记录审计日志。
 - `flutter/uchat_app/lib`：Flutter UI、Riverpod providers、repository、service、widget；`src/rust/` 为生成绑定，不手改。
@@ -207,7 +219,7 @@ apns_production = false
    flutter pub get
    flutter_rust_bridge_codegen generate
    ```
-   生成器需要 `cargo-expand`；容器内可将宿主 `~/.cargo/bin/cargo-expand` 挂载到 `/home/dev/.cargo/bin` 并设置 `CARGO_NET_OFFLINE=true`。生成文件包括 `flutter/uchat_app/rust/src/frb_generated.rs`、`flutter/uchat_app/lib/src/rust/api/**`；确认生成的 Dart 侧与 Rust 侧契约同步，并执行 `flutter analyze`/`flutter test`。
+   生成器需要 `cargo-expand`；容器内可将宿主 `~/.cargo/bin/cargo-expand` 挂载到 `/home/dev/.cargo/bin` 并设置 `CARGO_NET_OFFLINE=true`。bridge 已并入根 workspace，生成后执行 `cargo fmt --all`、`flutter analyze`/`flutter test` 并确认根 `Cargo.lock` 同步。
 
 2. **OpenAPI 文档**：
    - 服务端启用 `swagger` feature 运行时提供 `/swagger` 与 `/api-docs/openapi.json`；预生成 JSON/Markdown 位于 `docs/api/`。
@@ -276,11 +288,13 @@ apns_production = false
 ```bash
 # 仓库根
 cargo fmt --all -- --check
-SQLX_OFFLINE=true cargo clippy --workspace --all-targets \
+SQLX_OFFLINE=true cargo clippy --locked --workspace --all-targets \
   --no-default-features --features postgres,session-redis,cache-redis -- -D warnings
-SQLX_OFFLINE=true cargo clippy -p uchat-server --all-targets \
+SQLX_OFFLINE=true cargo clippy --locked -p uchat-server --all-targets \
   --no-default-features --features mysql,session-redis,cache-redis -- -D warnings
-SQLX_OFFLINE=true cargo test --workspace \
+SQLX_OFFLINE=true cargo test --locked --workspace \
+  --no-default-features --features postgres,session-redis,cache-redis
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps \
   --no-default-features --features postgres,session-redis,cache-redis
 # Flutter 侧 Rust bridge（在 flutter/uchat_app/rust 目录）
 cargo check --all-targets
@@ -294,13 +308,13 @@ flutter pub get && flutter analyze && flutter test
 
 - 版本一致性 `python3 tools/check_version.py`
 - `cargo fmt --all -- --check`
-- PostgreSQL workspace `cargo check` / `cargo test`（`SQLX_OFFLINE=true`）
-- MySQL feature `cargo check` 与 `cargo clippy -- -D warnings`
-- PostgreSQL workspace `cargo clippy -- -D warnings`
-- Flutter Rust bridge `cargo fmt --check` 与 `cargo clippy --all-targets -- -D warnings`
+- PostgreSQL workspace `cargo check` / `cargo test` / `cargo clippy -- -D warnings`（`SQLX_OFFLINE=true`、`--locked`）
+- MySQL feature `cargo check` 与 `cargo clippy -- -D warnings`（`--locked`）
+- `cargo doc --locked --workspace --no-deps`（`RUSTDOCFLAGS=-D warnings`）
 - `node --check admin/app.js` 与 `tools/admin_browser_e2e.mjs`
-- Flutter stable `pub get` / `flutter analyze` / `flutter test`（含关键路径 widget 测试）
-- OpenAPI 生成：`cargo run -p uchat-server --no-default-features --features postgres -- --print-openapi > docs/api/openapi.json` + `python3 tools/apidoc2md.py`
+- Flutter stable `pub get --enforce-lockfile` / `flutter analyze` / `flutter test`（含关键路径/widget/日志与推送测试）
+- OpenAPI 文档一致性：`cargo run --locked -p uchat-server --no-default-features --features postgres -- --print-openapi` 与 `docs/api/openapi.json` 做 `diff`
+- 工程配置：`clippy.toml`、`.editorconfig`、`.gitattributes`、`.cargo/audit.toml`、dependabot、Issue/PR 模板、`SECURITY.md`/`SUPPORT.md`
 
 浏览器 E2E `tools/admin_browser_e2e.mjs` 需要真实 Chrome 与已启动服务/管理员账号，作为本地或独立集成任务执行，说明见 `tools/README.md`。
 

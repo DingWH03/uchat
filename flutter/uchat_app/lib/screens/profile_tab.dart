@@ -157,6 +157,61 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     );
   }
 
+  Future<void> _showDiagnostics() async {
+    final log = ref.read(logServiceProvider);
+    final path = log.logPath();
+    final tail = log.logTail();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(dialogContext.tr('诊断日志')),
+        content: SizedBox(
+          width: 640,
+          height: 420,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SelectableText(
+                path ?? dialogContext.tr('日志文件尚未生成'),
+                style: Theme.of(dialogContext).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Theme.of(
+                      dialogContext,
+                    ).colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      tail?.isNotEmpty == true
+                          ? tail!
+                          : dialogContext.tr('暂无日志'),
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(dialogContext.tr('关闭')),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _logout() async {
     await ref.read(pushServiceProvider).onLoggedOut();
     await ref.read(chatRepositoryProvider).logout();
@@ -220,6 +275,11 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                   title: Text(context.tr('修改密码')),
                   onTap: () => _changePassword(state.userId!),
                 ),
+              ListTile(
+                leading: const Icon(Icons.bug_report_outlined),
+                title: Text(context.tr('诊断日志')),
+                onTap: _showDiagnostics,
+              ),
               ListTile(
                 leading: Icon(
                   Icons.logout,

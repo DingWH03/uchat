@@ -43,7 +43,7 @@ impl Request {
         RequestResponse::ok("获取成功", result)
     }
 
-    /// 批量查询用户在线状态，返回 Vec<UserStatus>
+    /// 批量查询用户在线状态，返回 `Vec<UserStatus>`
     pub async fn get_status_by_userids(
         &self,
         user_ids: &[u32],

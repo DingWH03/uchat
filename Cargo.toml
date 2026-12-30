@@ -5,6 +5,8 @@ members = [
     "bin/admin",             # 独立管理面板服务（静态面板 + 管理 API 同源代理）
     "lib/uchat_client",      # 客户端库（Flutter FFI）
     "crate/uchat_model",     # 公共数据模型
+    "crate/uchat_logging",   # 前后端共享异步轮转日志
+    "flutter/uchat_app/rust", # Flutter Rust bridge（统一使用根 Cargo.lock）
 ]
 
 [profile.release]

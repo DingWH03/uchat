@@ -27,8 +27,7 @@ class AppLocalizations {
     '会话': 'Chats',
     '同步': 'Sync',
     '重试': 'Retry',
-    '暂无会话，去通讯录开始聊天吧':
-        'No conversations yet. Go to Contacts to start chatting.',
+    '暂无会话，去通讯录开始聊天吧': 'No conversations yet. Go to Contacts to start chatting.',
     '通讯录': 'Contacts',
     '好友': 'Friends',
     '群组': 'Groups',
@@ -97,14 +96,12 @@ class AppLocalizations {
     '我的': 'Profile',
     '正在连接服务器…': 'Connecting to server…',
     '连接已断开，正在自动重连…': 'Connection lost, reconnecting automatically…',
-    '登录状态已失效，请重新登录':
-        'Session expired, please log in again',
+    '登录状态已失效，请重新登录': 'Session expired, please log in again',
     '与服务器的连接已断开': 'Disconnected from server',
     '修改用户名': 'Change username',
     '用户名已更新': 'Username updated',
     '上传头像': 'Upload avatar',
-    '本地图片路径（PNG/JPEG/WebP，≤2MiB）':
-        'Local image path (PNG/JPEG/WebP, ≤2MiB)',
+    '本地图片路径（PNG/JPEG/WebP，≤2MiB）': 'Local image path (PNG/JPEG/WebP, ≤2MiB)',
     '上传': 'Upload',
     '头像已更新': 'Avatar updated',
     '上传头像失败': 'Failed to upload avatar',
@@ -134,6 +131,9 @@ class AppLocalizations {
     '收到图片': 'Received an image',
     '已编辑': 'edited',
     '你正在输入…': 'You are typing…',
+    '诊断日志': 'Diagnostics log',
+    '日志文件尚未生成': 'Log file is not available yet',
+    '暂无日志': 'No logs yet',
   };
 }
 

@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 
 use once_cell::sync::Lazy;
 use tokio::sync::Mutex;
@@ -7,6 +8,26 @@ use uchat_client::event::{ClientEvent, ConnectionState};
 use uchat_model::{ContactList, SessionMessage, UserDetailedInfo};
 
 static CLIENT: Lazy<Mutex<Option<Arc<UchatClient>>>> = Lazy::new(|| Mutex::new(None));
+static LOG_BASE_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+fn init_logging(data_dir: &str) {
+    let base = PathBuf::from(data_dir);
+    let _ = LOG_BASE_DIR.set(base.clone());
+    let level = if cfg!(debug_assertions) {
+        uchat_logging::LogLevel::Debug
+    } else {
+        uchat_logging::LogLevel::Info
+    };
+    if let Err(e) = uchat_logging::init_from_env(
+        "uchat",
+        Some(base.join("logs")),
+        level,
+        cfg!(debug_assertions),
+    ) {
+        eprintln!("[log] 初始化失败: {e}");
+    }
+    log::info!(target: "uchat::client", "客户端日志初始化完成");
+}
 
 async fn get_client() -> anyhow::Result<Arc<UchatClient>> {
     let guard = CLIENT.lock().await;
@@ -21,7 +42,35 @@ pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
 }
 
+/// 将 Flutter UI 日志转发到前后端共享的持久化日志。
+#[flutter_rust_bridge::frb(sync)]
+pub fn log_message(level: String, target: String, message: String) {
+    let level = uchat_logging::LogLevel::parse(&level).unwrap_or(uchat_logging::LogLevel::Info);
+    uchat_logging::log_with_level(level, &target, &message);
+}
+
+/// 返回当前客户端持久化日志文件路径（受 UCHAT_LOG_DIR 覆盖）。
+#[flutter_rust_bridge::frb(sync)]
+pub fn diagnostics_log_path() -> Option<String> {
+    uchat_logging::active_log_path("uchat", LOG_BASE_DIR.get().map(PathBuf::as_path))
+        .map(|path| path.display().to_string())
+}
+
+/// 读取并脱敏有界日志尾部，用于 Flutter 诊断页面展示。
+#[flutter_rust_bridge::frb(sync)]
+pub fn diagnostics_log_tail(max_lines: u32, max_bytes: u32) -> Option<String> {
+    uchat_logging::flush();
+    uchat_logging::read_redacted_log_tail(
+        "uchat",
+        LOG_BASE_DIR.get().map(PathBuf::as_path),
+        max_lines as usize,
+        max_bytes as usize,
+    )
+}
+
 async fn replace_client(server_url: String, data_dir: String) -> anyhow::Result<()> {
+    init_logging(&data_dir);
+    log::info!(target: "uchat::client", "初始化客户端连接");
     let client = Arc::new(UchatClient::new(&server_url, &data_dir).await?);
     let old = {
         let mut guard = CLIENT.lock().await;

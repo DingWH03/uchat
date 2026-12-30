@@ -6,10 +6,10 @@ edition = "2024"
 [lib]
 crate-type = ["cdylib", "staticlib"]
 
-[workspace]
 
 [dependencies]
 uchat_client = { path = "../../../lib/uchat_client" }
+uchat_logging = { path = "../../../crate/uchat_logging" }
 uchat_model = { path = "../../../crate/uchat_model", default-features = false }
 flutter_rust_bridge = "=2.13.0"
 serde = { version = "1.0.219", features = ["derive"] }

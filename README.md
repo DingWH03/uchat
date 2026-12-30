@@ -16,7 +16,8 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 - Rust 客户端核心：启动自动登录、HTTP/WS、AES-256-GCM 加密会话文件（旧 SQLite 明文会话自动迁移）、SQLite `user_version` 迁移（v3：媒体 outbox 与消息变更游标）、消息编辑/撤回离线补偿、异步阻塞隔离、头像安全缓存
 - Flutter 应用（`material_ui` + 中英文 i18n）：登录/注册、自动登录、会话、通讯录（好友/群组/好友申请/群管理）、聊天（文本/媒体/编辑撤回/输入状态/错误提示/群成员名/原生文件选择器）、个人页（头像/资料/改密）、重连状态横幅、服务器设置与语言切换；关键路径 widget 测试覆盖登录、聊天发送/输入状态与消息气泡
 - 独立 Web 管理面板（`admin/` + `bin/admin` Rust 服务，内网 `/admin/` 访问）：管理员鉴权中间件、在线会话、用户/好友/私聊/群聊消息管理；管理 API 独立内部监听
-- 运维基础：主服务 `/healthz`、`/readyz`、请求/管理审计日志、优雅关闭；管理服务与主服务 Dockerfile
+- 工程与可观测性：共享 `crate/uchat_logging` 异步轮转日志（服务端 `[log]` 配置 + 管理服务 + Flutter Rust bridge）、panic hook、`UCHAT_LOG_*`/`RUST_LOG` 覆盖、脱敏日志尾诊断；Flutter 个人页“诊断日志”查看路径与脱敏尾部
+- 运维基础：主服务 `/healthz`、`/readyz`、请求/管理审计日志、优雅关闭；管理服务与主服务 Dockerfile；统一根 workspace（含 Flutter bridge，单 `Cargo.lock`）与 CI 文档/OpenAPI/锁文件校验
 
 ## 仓库结构
 
@@ -27,18 +28,20 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 │   ├── server/                 # 主服务端（axum：公网 API + 内部管理 API 监听）
 │   └── admin/                  # 独立管理面板服务（uchat-admin：静态面板 + 同源 API 代理）
 ├── crate/
-│   └── uchat_model/            # 共享模型、REST DTO、二进制帧、事件定义
+│   ├── uchat_model/            # 共享模型、REST DTO、二进制帧、事件定义
+│   └── uchat_logging/          # 前后端共享异步轮转日志与诊断脱敏
 ├── lib/
 │   └── uchat_client/           # Rust 客户端核心（HTTP/WS/同步/SQLite）
 ├── flutter/
-│   └── uchat_app/              # Flutter 应用与 FRB 桥接（独立 Cargo workspace）
+│   └── uchat_app/              # Flutter 应用；rust/ 为根 workspace 成员（共享 Cargo.lock）
 ├── docs/                       # 工程文档、ADR、API 文档与迭代计划
-├── tools/                      # 数据库初始化与 OpenAPI 转 Markdown 脚本
+├── tools/                      # 数据库初始化、版本/OpenAPI 与 E2E 工具
 ├── .sqlx/                      # SQLx 离线查询缓存（当前为 PostgreSQL）
-├── Cargo.toml / Cargo.lock     # 根 workspace
-├── config.toml.example         # 服务端配置模板
+├── Cargo.toml / Cargo.lock     # 根 workspace（含 Flutter Rust bridge，单锁文件）
+├── clippy.toml / .editorconfig / .gitattributes / .cargo/audit.toml
+├── config.toml.example         # 服务端配置模板（含 [log]/[push]）
 ├── .env.example                # 环境变量模板
-└── CHANGELOG.md / CONTRIBUTING.md / LICENSE
+└── CHANGELOG.md / CONTRIBUTING.md / SECURITY.md / SUPPORT.md / LICENSE
 ```
 
 ## 快速开始
@@ -63,8 +66,9 @@ cp config.toml.example config.toml
 cp .env.example .env
 ```
 
-- `config.toml.example` 包含完整的 `[database]`、`[server]`、`[admin]`、`[redis.sessions/events/cache]`、`[minio]`、`[local]`、`[push]` 配置项；`[local].enabled = true` 时使用本地存储（文件通过 `/files/{path}` 提供下载）；`[push].provider` 可选 `webhook`（自建网关）或 `jpush`（极光统一推送），客户端通过 `POST /push/token` 注册 `jpush` registration_id。
+- `config.toml.example` 包含完整的 `[database]`、`[server]`、`[admin]`、`[redis.sessions/events/cache]`、`[minio]`、`[local]`、`[push]`、`[log]` 配置项；`[local].enabled = true` 时使用本地存储（文件通过 `/files/{path}` 提供下载）；`[push].provider` 可选 `webhook`（自建网关）或 `jpush`（极光统一推送），客户端通过 `POST /push/token` 注册 `jpush` registration_id。
 - 默认配置读取路径为 `config.toml`，可用环境变量 `CONFIG_PATH` 覆盖。
+- 日志默认写入 `logs/uchat-server.log`（管理服务为 `logs/uchat-admin.log`），可用 `UCHAT_LOG_DIR` / `UCHAT_LOG_LEVEL` / `UCHAT_LOG_CONSOLE` / `UCHAT_LOG_MAX_BYTES` / `UCHAT_LOG_MAX_FILES` / `UCHAT_LOG_MAX_AGE_DAYS` 覆盖；`RUST_LOG` 仍可作为级别回退。
 - `.env` 仅保存 `CONFIG_PATH` 与 `RUST_LOG` 等非敏感项；真实密码只放在未跟踪的 `config.toml` 或部署环境中。
 
 ### 初始化数据库

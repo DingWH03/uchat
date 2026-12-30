@@ -1,0 +1,28 @@
+name: Bug report
+description: 报告可复现的问题（请先移除真实凭据/token/session）
+labels: [bug]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: 问题描述
+      description: 发生了什么，与期望行为的差异
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 包含运行环境、客户端/服务端版本、数据库类型与必要配置（脱敏）
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 脱敏日志
+      description: 可使用客户端"诊断日志"导出的脱敏日志或服务端日志片段
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: 版本 / commit
