@@ -2,13 +2,13 @@
   #define AppVersion "1.0.2"
 #endif
 #ifndef SourceDir
-  #define SourceDir "..\..\flutter\build\windows\x64\runner\Release"
+  #define SourceDir "..\..\flutter\uchat_app\build\windows\x64\runner\Release"
 #endif
 #ifndef OutputDir
   #define OutputDir "..\..\dist"
 #endif
 #ifndef IconFile
-  #define IconFile "..\..\flutter\windows\runner\resources\app_icon.ico"
+  #define IconFile "..\..\flutter\uchat_app\windows\runner\resources\app_icon.ico"
 #endif
 
 #define AppName "Uchat"

@@ -20,7 +20,7 @@ $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 if (-not $Version) {
     $Version = (Get-Content -LiteralPath (Join-Path $Root "VERSION") -Raw).Trim()
 }
-if (-not $BundleDir) { $BundleDir = Join-Path $Root "flutter\build\windows\x64\runner\Release" }
+if (-not $BundleDir) { $BundleDir = Join-Path $Root "flutter\uchat_app\build\windows\x64\runner\Release" }
 if (-not $DistDir) { $DistDir = Join-Path $Root "dist" }
 
 $BundleDir = (Resolve-Path $BundleDir).Path
