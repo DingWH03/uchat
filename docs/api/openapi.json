@@ -4755,6 +4755,13 @@
               "null"
             ]
           },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "推送提供方：webhook / jpush；省略时使用服务端当前配置的 provider。"
+          },
           "token": {
             "type": "string"
           }

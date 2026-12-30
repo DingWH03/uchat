@@ -8,9 +8,35 @@ import 'package:uchat_app/repositories/chat_repository.dart';
 import 'package:uchat_app/screens/chat_screen.dart';
 import 'package:uchat_app/screens/login_screen.dart';
 import 'package:uchat_app/screens/main_shell.dart';
+import 'package:uchat_app/services/push_service.dart';
 import 'package:uchat_app/services/settings_service.dart';
 import 'package:uchat_app/src/rust/api/api.dart';
 import 'package:uchat_app/widgets/message_bubble.dart';
+
+class _FakePushSdk implements PushSdk {
+  @override
+  bool get isSupported => true;
+
+  @override
+  String get platform => 'android';
+
+  @override
+  Future<void> setup({
+    required String appKey,
+    required bool production,
+    required String channel,
+    required bool debug,
+  }) async {}
+
+  @override
+  void requestNotificationPermission() {}
+
+  @override
+  void addOnConnected(Future<void> Function() onConnected) {}
+
+  @override
+  Future<String> getRegistrationId() async => 'rid-login';
+}
 
 class _FakeSettings extends SettingsService {
   @override
@@ -69,10 +95,10 @@ class _FakeRepository extends ChatRepository {
 
   @override
   Future<ClientStateDto> getStateSnapshot() async => ClientStateDto(
-        loggedIn: loggedIn,
-        userId: loggedIn ? 1 : null,
-        username: loggedIn ? 'alice' : null,
-      );
+    loggedIn: loggedIn,
+    userId: loggedIn ? 1 : null,
+    username: loggedIn ? 'alice' : null,
+  );
 
   @override
   Future<String?> getLocalAvatarPath(int userId) async => null;
@@ -84,8 +110,7 @@ class _FakeRepository extends ChatRepository {
   Future<List<ChatMessageDto>> openConversation(
     int peerId,
     bool isGroup,
-  ) async =>
-      messages;
+  ) async => messages;
 
   @override
   Future<List<ChatMessageDto>> queryLocalMessages({
@@ -94,8 +119,7 @@ class _FakeRepository extends ChatRepository {
     int? beforeTs,
     BigInt? beforeId,
     int limit = 50,
-  }) async =>
-      const [];
+  }) async => const [];
 
   @override
   Future<void> sendMessage(int receiver, String message) async {
@@ -129,11 +153,13 @@ class _FakeRepository extends ChatRepository {
   }
 }
 
-Widget _wrap(Widget home, _FakeRepository repo) {
+Widget _wrap(Widget home, _FakeRepository repo, {PushService? pushService}) {
   return ProviderScope(
     overrides: [
       chatRepositoryProvider.overrideWithValue(repo),
       settingsServiceProvider.overrideWithValue(_FakeSettings()),
+      if (pushService != null)
+        pushServiceProvider.overrideWithValue(pushService),
     ],
     child: MaterialApp(
       locale: const Locale('zh'),
@@ -171,6 +197,29 @@ void main() {
     expect(find.textContaining('invalid credentials'), findsOneWidget);
   });
 
+  testWidgets('login registers JPush token via push service', (tester) async {
+    final sdk = _FakePushSdk();
+    final registered = <String>[];
+    final pushService = PushService(
+      sdk: sdk,
+      appKey: 'app-key',
+      registerToken: (token, platform, provider) async {
+        registered.add('$token|$platform|$provider');
+      },
+      unregisterToken: (_) async {},
+    );
+    final repo = _FakeRepository();
+    await tester.pumpWidget(
+      _wrap(const LoginScreen(), repo, pushService: pushService),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).at(0), '10000001');
+    await tester.enterText(find.byType(TextField).at(1), 'password123');
+    await tester.tap(find.text('登录'));
+    await tester.pumpAndSettle();
+    expect(registered, ['rid-login|android|jpush']);
+  });
+
   testWidgets('chat screen sends message optimistically and typing', (
     tester,
   ) async {
@@ -186,10 +235,7 @@ void main() {
         ),
       ];
     await tester.pumpWidget(
-      _wrap(
-        const ChatScreen(peerId: 2, peerName: 'Bob', isGroup: false),
-        repo,
-      ),
+      _wrap(const ChatScreen(peerId: 2, peerName: 'Bob', isGroup: false), repo),
     );
     await tester.pumpAndSettle();
     expect(find.text('old message'), findsOneWidget);
@@ -209,10 +255,7 @@ void main() {
       ..loggedIn = true
       ..sendFails = true;
     await tester.pumpWidget(
-      _wrap(
-        const ChatScreen(peerId: 2, peerName: 'Bob', isGroup: false),
-        repo,
-      ),
+      _wrap(const ChatScreen(peerId: 2, peerName: 'Bob', isGroup: false), repo),
     );
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, 'hello failed');
@@ -240,10 +283,7 @@ void main() {
         ),
       ];
     await tester.pumpWidget(
-      _wrap(
-        const ChatScreen(peerId: 2, peerName: 'Bob', isGroup: false),
-        repo,
-      ),
+      _wrap(const ChatScreen(peerId: 2, peerName: 'Bob', isGroup: false), repo),
     );
     await tester.pumpAndSettle();
     await tester.longPress(find.text('original'));
@@ -264,9 +304,7 @@ void main() {
     expect(repo.recalledMessages, contains(BigInt.from(10)));
   });
 
-  testWidgets('message bubble renders recalled and file types', (
-    tester,
-  ) async {
+  testWidgets('message bubble renders recalled and file types', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(

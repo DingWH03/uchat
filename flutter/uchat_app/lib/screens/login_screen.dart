@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
@@ -36,19 +38,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       setState(() => _initialized = true);
       final state = await ref.read(chatRepositoryProvider).getStateSnapshot();
       if (state.loggedIn && mounted) {
+        unawaited(ref.read(pushServiceProvider).onLoggedIn());
         if (!mounted) return;
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const MainShell()),
-        );
+        Navigator.of(
+          context,
+        ).pushReplacement(MaterialPageRoute(builder: (_) => const MainShell()));
       }
     } catch (e) {
       if (mounted) {
         setState(() => _initialized = true);
-        AppToast.error(
-          context,
-          context.tr('初始化客户端失败'),
-          detail: e.toString(),
-        );
+        AppToast.error(context, context.tr('初始化客户端失败'), detail: e.toString());
       }
     }
   }
@@ -82,11 +81,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           .read(chatRepositoryProvider)
           .login(userid, _passwordController.text);
       await ref.read(chatRepositoryProvider).connectWs();
+      unawaited(ref.read(pushServiceProvider).onLoggedIn());
 
       if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const MainShell()),
-        );
+        Navigator.of(
+          context,
+        ).pushReplacement(MaterialPageRoute(builder: (_) => const MainShell()));
       }
     } on FormatException {
       if (mounted) {
@@ -94,11 +94,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
     } catch (e) {
       if (mounted) {
-        AppToast.error(
-          context,
-          _summarizeError(e),
-          detail: e.toString(),
-        );
+        AppToast.error(context, _summarizeError(e), detail: e.toString());
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -113,10 +109,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     setState(() => _loading = true);
 
     try {
-      final userId = await ref.read(chatRepositoryProvider).register(
-            _useridController.text,
-            _passwordController.text,
-          );
+      final userId = await ref
+          .read(chatRepositoryProvider)
+          .register(_useridController.text, _passwordController.text);
       if (mounted) {
         AppToast.success(
           context,
@@ -130,11 +125,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
     } catch (e) {
       if (mounted) {
-        AppToast.error(
-          context,
-          _summarizeError(e),
-          detail: e.toString(),
-        );
+        AppToast.error(context, _summarizeError(e), detail: e.toString());
       }
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -169,7 +160,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       TextField(
                         controller: _useridController,
                         decoration: InputDecoration(
-                          labelText: _isLoginMode ? context.tr('用户 ID') : context.tr('用户名'),
+                          labelText: _isLoginMode
+                              ? context.tr('用户 ID')
+                              : context.tr('用户名'),
                           border: const OutlineInputBorder(),
                           prefixIcon: const Icon(Icons.person),
                         ),
@@ -204,7 +197,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                     strokeWidth: 2,
                                   ),
                                 )
-                              : Text(_isLoginMode ? context.tr('登录') : context.tr('注册')),
+                              : Text(
+                                  _isLoginMode
+                                      ? context.tr('登录')
+                                      : context.tr('注册'),
+                                ),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -212,9 +209,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         onPressed: _loading
                             ? null
                             : () =>
-                                setState(() => _isLoginMode = !_isLoginMode),
+                                  setState(() => _isLoginMode = !_isLoginMode),
                         child: Text(
-                          _isLoginMode ? context.tr('没有账号？注册') : context.tr('已有账号？登录'),
+                          _isLoginMode
+                              ? context.tr('没有账号？注册')
+                              : context.tr('已有账号？登录'),
                         ),
                       ),
                     ],

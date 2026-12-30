@@ -55,6 +55,19 @@ class ChatRepository {
   Future<List<ChatMessageDto>> openConversation(int peerId, bool isGroup) =>
       rust_api.openConversation(peerId: peerId, isGroup: isGroup);
 
+  Future<void> registerPushToken(
+    String token,
+    String platform, {
+    String provider = 'jpush',
+  }) => rust_api.registerPushToken(
+    token: token,
+    platform: platform,
+    provider: provider,
+  );
+
+  Future<void> unregisterPushToken(String token) =>
+      rust_api.unregisterPushToken(token: token);
+
   Future<void> sendTyping(int peerId, bool isGroup) =>
       rust_api.sendTyping(peerId: peerId, isGroup: isGroup);
 
@@ -74,14 +87,13 @@ class ChatRepository {
     int? beforeTs,
     BigInt? beforeId,
     int limit = 50,
-  }) =>
-      rust_api.queryLocalMessages(
-        peerId: peerId,
-        isGroup: isGroup,
-        beforeTs: beforeTs,
-        beforeId: beforeId,
-        limit: limit,
-      );
+  }) => rust_api.queryLocalMessages(
+    peerId: peerId,
+    isGroup: isGroup,
+    beforeTs: beforeTs,
+    beforeId: beforeId,
+    limit: limit,
+  );
 
   Future<void> sendMessage(int receiver, String message) =>
       rust_api.sendMessage(receiver: receiver, message: message);
@@ -100,42 +112,36 @@ class ChatRepository {
     required int userId,
     required String oldPassword,
     required String newPassword,
-  }) =>
-      rust_api.changePassword(
-        userId: userId,
-        oldPassword: oldPassword,
-        newPassword: newPassword,
-      );
+  }) => rust_api.changePassword(
+    userId: userId,
+    oldPassword: oldPassword,
+    newPassword: newPassword,
+  );
 
   Future<String?> getLocalAvatarPath(int userId) =>
       rust_api.getLocalAvatarPath(userId: userId);
 
   Stream<ClientEventDto> eventStream() => rust_api.registerEventListener();
 
-
   Future<Uint8List> readLocalFile(String path) async {
     final file = File(path);
     return file.readAsBytes();
   }
 
-  Future<void> uploadAvatar(String fileName, List<int> bytes) =>
-      rust_api.uploadAvatar(
-        fileName: fileName,
-        data: Uint8List.fromList(bytes),
-      );
+  Future<void> uploadAvatar(String fileName, List<int> bytes) => rust_api
+      .uploadAvatar(fileName: fileName, data: Uint8List.fromList(bytes));
 
   Future<void> sendMediaMessage({
     required int peerId,
     required bool isGroup,
     required String fileName,
     required List<int> bytes,
-  }) =>
-      rust_api.sendMediaMessage(
-        peerId: peerId,
-        isGroup: isGroup,
-        fileName: fileName,
-        data: Uint8List.fromList(bytes),
-      );
+  }) => rust_api.sendMediaMessage(
+    peerId: peerId,
+    isGroup: isGroup,
+    fileName: fileName,
+    data: Uint8List.fromList(bytes),
+  );
 
   Future<List<FriendRequestItem>> getFriendRequests() async {
     final raw = await rust_api.getFriendRequestsJson();

@@ -43,8 +43,17 @@ enabled = false
 storage_dir = "./data"
 
 [push]
-# 可选：离线消息推送到外部推送网关（POST JSON，Bearer token 可选）
+# 可选：离线消息推送（持久化 outbox + 指数退避重试）
 enabled = false
+# webhook：通用 Webhook 网关；jpush：极光统一推送（中国 Android 厂商通道 + iOS APNs）
+provider = "webhook"
+# provider=webhook 时必填；provider=jpush 时留空使用 https://api.jpush.cn/v3/push，也可配置代理地址
 endpoint = "https://push-gateway.example.com/send"
+# 仅 webhook 使用：Bearer token
 token = ""
 timeout_secs = 5
+# 仅 jpush 使用：极光应用凭证（勿提交真实密钥）
+jpush_app_key = ""
+jpush_master_secret = ""
+# iOS APNs 是否使用生产环境（开发/TestFlight 用 false）
+apns_production = false

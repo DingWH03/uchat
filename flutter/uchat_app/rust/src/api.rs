@@ -60,6 +60,23 @@ pub async fn logout() -> anyhow::Result<()> {
     client.logout().await
 }
 
+pub async fn register_push_token(
+    token: String,
+    platform: String,
+    provider: String,
+) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client
+        .api
+        .register_push_token(&token, Some(&platform), Some(&provider))
+        .await
+}
+
+pub async fn unregister_push_token(token: String) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.api.unregister_push_token(&token).await
+}
+
 pub async fn connect_ws() -> anyhow::Result<()> {
     let client = get_client().await?;
     client.connect_ws().await

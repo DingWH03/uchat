@@ -12,15 +12,17 @@ impl PushDB for MysqlDB {
         user_id: u32,
         token: &str,
         platform: &str,
+        provider: &str,
     ) -> Result<(), DBError> {
         sqlx::query(
-            "INSERT INTO push_tokens (user_id, token, platform)
-             VALUES (?, ?, ?)
-             ON DUPLICATE KEY UPDATE platform = VALUES(platform), updated_at = CURRENT_TIMESTAMP(3)",
+            "INSERT INTO push_tokens (user_id, token, platform, provider)
+             VALUES (?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE platform = VALUES(platform), provider = VALUES(provider), updated_at = CURRENT_TIMESTAMP(3)",
         )
         .bind(user_id)
         .bind(token)
         .bind(platform)
+        .bind(provider)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -35,10 +37,11 @@ impl PushDB for MysqlDB {
         Ok(())
     }
 
-    async fn list_push_tokens(&self, user_id: u32) -> Result<Vec<String>, DBError> {
+    async fn list_push_tokens(&self, user_id: u32, provider: &str) -> Result<Vec<String>, DBError> {
         let rows: Vec<(String,)> =
-            sqlx::query_as("SELECT token FROM push_tokens WHERE user_id = ?")
+            sqlx::query_as("SELECT token FROM push_tokens WHERE user_id = ? AND provider = ?")
                 .bind(user_id)
+                .bind(provider)
                 .fetch_all(&self.pool)
                 .await?;
         Ok(rows.into_iter().map(|r| r.0).collect())

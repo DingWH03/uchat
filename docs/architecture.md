@@ -181,7 +181,8 @@ flowchart LR
 - 客户端事件通过 `tokio::sync::broadcast` 广播，FRB 侧 `register_event_listener` 转为 `ClientEventDto` 推给 Dart `StreamProvider`；遇到 `Lagged` 时触发 `sync_all` 补偿同步。`UchatClient` 网络操作不再跨全局锁；同步任务使用独立短锁序列化游标推进。
 - 消息可靠性：文本与媒体发送先写入 SQLite outbox，文本经 WS、媒体经 `/message/media` REST 补发；文本帧携带客户端 `client_id`，服务端通过 `message_idempotency (sender_id, client_id)` 去重，重复提交返回原消息；服务端成功落库返回 `Ack`，客户端收到后移除 outbox 并广播 `MessageAck`；校验失败返回 `Error` 并广播 `MessageFailed`；断线/重连成功及启动连接后自动补发 outbox。发送失败不会无限重试，错误回执会清理对应队列项并提示。
 - 消息编辑/撤回通过 WS `EditMessage`/`RecallMessage`，服务端校验发送者身份后更新正文、推进 `updated_at`/`edited_at`/`recalled` 并向会话成员广播 `MessageUpdated`（撤回写入占位文案）；输入状态 `Typing` 仅在会话内临时广播，不落库。客户端同步额外通过 `GET /message/changes?since=<ms>&after_id=&is_group=` 拉取离线期间的编辑/撤回变更，SQLite 保存每类消息的变更游标并在重连补偿中应用。Flutter 聊天页支持长按自己的消息编辑/撤回、正在输入提示及消息更新实时刷新。
-- 推送通知：可选 `[push]` 配置启用外部推送网关；`POST/DELETE /push/token` 管理每用户多设备 token（`push_tokens` 表）；消息落库后检测无活跃 WebSocket 的接收者并将负载写入 `push_outbox`，后台 worker 定时轮询、注入设备 token、POST 网关（Bearer token/超时），失败按指数退避重试（最多 5 次，成功后删除记录），不阻塞消息主链路；Flutter 前台收到非当前会话新消息时显示应用内通知。
+- 推送通知：可选 `[push]` 配置启用的持久化推送；`provider = "webhook"` 走通用 POST JSON 网关（Bearer token），`provider = "jpush"` 走极光统一推送 REST API（Basic auth、`registration_id`、Android/iOS 通知与业务 extras）。`POST/DELETE /push/token` 管理每用户多设备 token（`push_tokens` 表含 `provider`/`platform`，worker 只取当前 provider 的 token）；消息落库后检测无活跃 WebSocket 的接收者并写入 `push_outbox`，后台 worker 定时轮询、注入 token、投递失败按指数退避重试（最多 5 次；无 token 直接丢弃；成功后删除记录），不阻塞消息主链路。
+- 中国环境推送：Android 依赖 Google FCM 不可靠，因此选择极光 JPush 作为统一推送 SDK（单一客户端 SDK，聚合华为/小米/OPPO/vivo/荣耀等厂商通道与 iOS APNs；厂商通道/密钥在极光控制台与各厂商平台配置）。Flutter 端 `services/push_service.dart` 在登录/自动登录后获取 registration_id 并向服务端注册，监听重连刷新 token，退出登录先注销 token 再清会话；结合 `file_selector` 等提供原生能力。Flutter 前台收到非当前会话新消息时仍显示应用内通知。
 - 头像缓存下载限制 10s 超时、2 MiB 大小、Content-Type 与魔数校验，拒绝公网 API 下访问内网/回环 URL（允许同主机本地开发），缓存包含当前用户自己的头像。
 
 ### 2.6 事件与在线状态
@@ -197,8 +198,8 @@ flowchart LR
 ### 2.7 数据存储层
 
 - **服务端关系库**：`db::DB` 由 `InitDB + UserDB + FriendDB + GroupDB + MessageDB + ManagerDB + PushDB` 组合而成；MySQL 与 PostgreSQL 各自实现同一 trait，SQL 与结构映射存在重复维护。
-- **版本化迁移**：`bin/server/migrations/{postgres,mysql}` 包含 v1 基线（表/索引/视图/PostgreSQL 触发器）、v2 增量（群成员 `role`、好友申请、群加入申请与已读游标表）、v3 增量（联系人更新时间戳毫秒精度）、v4（消息 `updated_at`/`edited_at`/`recalled`、`message_idempotency` 与变更索引）、v5（`push_tokens`/`push_outbox`），MySQL 另有 v6 清理旧触发器并改由 DB 实现单调推进联系人/群组时间戳；服务端启动自动按 `_uchat_migrations` 顺序应用，空库与旧库均可升级。`tools/init_*.py` 复用同一批迁移文件与记录表。
-- **SQLx 离线缓存**：`.sqlx/` 仅含 PostgreSQL 缓存；MySQL 全部查询已改为运行时 `sqlx::query*`，可离线 `cargo check --features mysql`；MySQL 8.4 实库已完成迁移 v1~v6、API 与 `live_e2e` 验证。
+- **版本化迁移**：`bin/server/migrations/{postgres,mysql}` 包含 v1 基线（表/索引/视图/PostgreSQL 触发器）、v2 增量（群成员 `role`、好友申请、群加入申请与已读游标表）、v3 增量（联系人更新时间戳毫秒精度）、v4（消息 `updated_at`/`edited_at`/`recalled`、`message_idempotency` 与变更索引）、v5（`push_tokens`/`push_outbox`）、v6（`push_tokens.provider`，MySQL v7；MySQL v6 清理旧触发器并改由 DB 实现单调推进联系人/群组时间戳）；服务端启动自动按 `_uchat_migrations` 顺序应用，空库与旧库均可升级。`tools/init_*.py` 复用同一批迁移文件与记录表。
+- **SQLx 离线缓存**：`.sqlx/` 仅含 PostgreSQL 缓存；MySQL 全部查询已改为运行时 `sqlx::query*`，可离线 `cargo check --features mysql`；MySQL 8.4 实库已完成迁移 v1~v7、API 与 `live_e2e` 验证。
 - **Session/Cache**：`session-redis` 与 `cache-redis` 默认启用；关闭 feature 时使用内存实现。配置结构体中 `redis.sessions/events/cache` 三个实例字段始终存在；`config.toml.example` 已与配置模型对齐，并新增 `[server].cookie_secure` 与 `[server].session_expire_secs`（有默认值，兼容旧配置）。
 - **对象存储**：`[local].enabled=true` 使用本地文件存储（`/files/{path}` 公开读取，文件写入临时文件 + rename），否则使用 MinIO/S3 并在启动时校验连接/自动建 bucket 与公共读策略；配置 `[minio].base_url` 决定公开 URL 前缀。
 - **启动与可观测性**：所有初始化错误返回 `anyhow::Result` 并由 `main` 记录后非零退出，不再 panic；启动支持 SIGINT/SIGTERM 优雅关闭；`/healthz`、`/readyz`、请求 ID/耗时日志与管理审计日志已落地。内存 SessionManager 支持过期清理。
@@ -252,7 +253,7 @@ Flutter 端目录职责：
 | 输入/授权 | 群成员授权、消息/用户名/密码/群名/头像限制、魔数校验、安全文件名与错误脱敏已落地 | ISSUE-007（待验收） |
 | 客户端存储 | `user_version` 迁移、一次性 JSON 导入、`spawn_blocking`、头像安全/大小/缓存限制已落地 | ISSUE-008（待验收） |
 | 客户端生命周期 | 自动登录、wss/TLS、退避重连、连接状态事件、任务清理、Lagged 补偿同步已落地 | ISSUE-009（待验收） |
-| 数据库 | 版本化迁移 v1~v5（MySQL v6）、运行时 SQL 双后端、初始化脚本复用迁移；PostgreSQL 18.7 与 MySQL 8.4 实库迁移/集成均已验证 | ISSUE-010（待验收） |
+| 数据库 | 版本化迁移 PostgreSQL v1~v6 / MySQL v1~v7、运行时 SQL 双后端、初始化脚本复用迁移；PostgreSQL 18.7 与 MySQL 8.4 实库迁移/集成均已验证 | ISSUE-010（待验收） |
 | 工程保障 | GitHub Actions CI、版本一致性、fmt/clippy `-D warnings`、Rust/Flutter 单测、FRB 2.13 codegen 与工具链 latest stable 已落地 | ISSUE-011（待验收） |
 | 仓库/文档 | 根 `VERSION` 单一版本来源与校验脚本、OpenAPI 预生成文档（含 push token）已同步 | ISSUE-012（待验收） |
 | 运维可观测性 | 主服务 `/healthz`/`/readyz`、请求/审计日志、优雅关闭、本地存储后端、Compose 与 Dockerfile 已落地 | ISSUE-013（待验收） |

@@ -342,9 +342,10 @@ pub trait PushDB: Send + Sync {
         user_id: u32,
         token: &str,
         platform: &str,
+        provider: &str,
     ) -> Result<(), DBError>;
     async fn delete_push_token(&self, user_id: u32, token: &str) -> Result<(), DBError>;
-    async fn list_push_tokens(&self, user_id: u32) -> Result<Vec<String>, DBError>;
+    async fn list_push_tokens(&self, user_id: u32, provider: &str) -> Result<Vec<String>, DBError>;
     async fn enqueue_push(&self, user_id: u32, payload: &str, now: i64) -> Result<(), DBError>;
     async fn list_due_pushes(&self, now: i64, limit: u32) -> Result<Vec<PushOutboxEntry>, DBError>;
     async fn mark_push_delivered(&self, id: u64) -> Result<(), DBError>;

@@ -22,8 +22,13 @@ pub async fn handle_register_push_token(
     Json(payload): Json<PushTokenRequest>,
 ) -> impl axum::response::IntoResponse {
     auth_with_session(&state, &cookies, move |req, uid| async move {
-        req.register_push_token(uid, &payload.token, payload.platform.as_deref())
-            .await
+        req.register_push_token(
+            uid,
+            &payload.token,
+            payload.platform.as_deref(),
+            payload.provider.as_deref(),
+        )
+        .await
     })
     .await
 }

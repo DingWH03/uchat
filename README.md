@@ -8,10 +8,10 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 
 - REST 用户/好友/群组/消息接口：好友申请/同意/拒绝/删除、群主/管理员角色与改名/踢人、群成员详情
 - 媒体消息：图片/文件/视频/音频上传与发送（`/message/media`），二进制 WebSocket 帧携带 `message_type`
-- 消息可靠性：ACK/Error 回执、`(sender_id, client_id)` 服务端幂等、SQLite 文本与媒体离线 outbox 队列（重连自动补发）、消息编辑/撤回与 `/message/changes` 离线增量补偿、输入状态、持久化离线推送队列（设备 token + 指数退避重试）与前台提醒
+- 消息可靠性：ACK/Error 回执、`(sender_id, client_id)` 服务端幂等、SQLite 文本与媒体离线 outbox 队列（重连自动补发）、消息编辑/撤回与 `/message/changes` 离线增量补偿、输入状态、持久化离线推送队列（设备 token + 指数退避重试，支持通用 Webhook 与极光 JPush 统一推送）与前台提醒
 - 服务端已读游标（`/message/read`）与跨实例事件/消息广播（Redis Pub/Sub）；在线状态区分登录会话与活跃 WebSocket 连接（`ws_online:*`）
 - WebSocket 统一二进制帧、rustls `ws/wss`、客户端自动重连与增量补偿；事件带 `actor_user_id` 并驱动在线状态
-- 数据层支持 PostgreSQL 或 MySQL（Cargo feature 选择）；启动自动执行版本化迁移 v1~v5（含消息幂等/变更与推送表，MySQL v6 清理旧触发器），真实 PostgreSQL 18.7 与 MySQL 8.4 均已验证
+- 数据层支持 PostgreSQL 或 MySQL（Cargo feature 选择）；启动自动执行版本化迁移（PostgreSQL v1~v6 / MySQL v1~v7，含消息幂等/变更、推送 outbox 与推送提供方标记），真实 PostgreSQL 18.7 与 MySQL 8.4 均已验证
 - 会话与缓存支持 Redis 或内存实现；登录失败限速支持 Redis 共享计数（多实例）或内存降级；对象存储支持 MinIO/S3 或本地文件存储
 - Rust 客户端核心：启动自动登录、HTTP/WS、AES-256-GCM 加密会话文件（旧 SQLite 明文会话自动迁移）、SQLite `user_version` 迁移（v3：媒体 outbox 与消息变更游标）、消息编辑/撤回离线补偿、异步阻塞隔离、头像安全缓存
 - Flutter 应用（`material_ui` + 中英文 i18n）：登录/注册、自动登录、会话、通讯录（好友/群组/好友申请/群管理）、聊天（文本/媒体/编辑撤回/输入状态/错误提示/群成员名/原生文件选择器）、个人页（头像/资料/改密）、重连状态横幅、服务器设置与语言切换；关键路径 widget 测试覆盖登录、聊天发送/输入状态与消息气泡
@@ -63,7 +63,7 @@ cp config.toml.example config.toml
 cp .env.example .env
 ```
 
-- `config.toml.example` 包含完整的 `[database]`、`[server]`、`[admin]`、`[redis.sessions/events/cache]`、`[minio]`、`[local]` 配置项；`[local].enabled = true` 时使用本地存储（文件通过 `/files/{path}` 提供下载）。
+- `config.toml.example` 包含完整的 `[database]`、`[server]`、`[admin]`、`[redis.sessions/events/cache]`、`[minio]`、`[local]`、`[push]` 配置项；`[local].enabled = true` 时使用本地存储（文件通过 `/files/{path}` 提供下载）；`[push].provider` 可选 `webhook`（自建网关）或 `jpush`（极光统一推送），客户端通过 `POST /push/token` 注册 `jpush` registration_id。
 - 默认配置读取路径为 `config.toml`，可用环境变量 `CONFIG_PATH` 覆盖。
 - `.env` 仅保存 `CONFIG_PATH` 与 `RUST_LOG` 等非敏感项；真实密码只放在未跟踪的 `config.toml` 或部署环境中。
 

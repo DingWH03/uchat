@@ -113,26 +113,68 @@ fn default_push_timeout_secs() -> u64 {
     5
 }
 
-#[derive(Debug, Deserialize, Clone)]
+fn default_push_provider() -> String {
+    "webhook".to_string()
+}
+
+#[derive(Deserialize, Clone)]
 pub struct PushConfig {
     #[serde(default)]
     pub enabled: bool,
+    /// 推送提供方：webhook（通用 Webhook 网关）或 jpush（极光统一推送）
+    #[serde(default = "default_push_provider")]
+    pub provider: String,
     #[serde(default)]
     pub endpoint: String,
     #[serde(default)]
     pub token: Option<String>,
     #[serde(default = "default_push_timeout_secs")]
     pub timeout_secs: u64,
+    #[serde(default)]
+    pub jpush_app_key: String,
+    #[serde(default)]
+    pub jpush_master_secret: String,
+    #[serde(default)]
+    pub apns_production: bool,
 }
 
 impl Default for PushConfig {
     fn default() -> Self {
         Self {
             enabled: false,
+            provider: default_push_provider(),
             endpoint: String::new(),
             token: None,
             timeout_secs: default_push_timeout_secs(),
+            jpush_app_key: String::new(),
+            jpush_master_secret: String::new(),
+            apns_production: false,
         }
+    }
+}
+
+impl fmt::Debug for PushConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let redacted = |value: &str| {
+            if value.is_empty() {
+                "<empty>"
+            } else {
+                "<redacted>"
+            }
+        };
+        f.debug_struct("PushConfig")
+            .field("enabled", &self.enabled)
+            .field("provider", &self.provider)
+            .field("endpoint", &self.endpoint)
+            .field(
+                "token",
+                &self.token.as_deref().map(redacted).unwrap_or("<none>"),
+            )
+            .field("timeout_secs", &self.timeout_secs)
+            .field("jpush_app_key", &redacted(&self.jpush_app_key))
+            .field("jpush_master_secret", &redacted(&self.jpush_master_secret))
+            .field("apns_production", &self.apns_production)
+            .finish()
     }
 }
 
@@ -174,7 +216,9 @@ mod tests {
         assert_eq!(cfg.redis.cache.url, "redis://:your_password@host:6379/2");
         assert_eq!(cfg.minio.bucket, "uchat");
         assert!(!cfg.push.enabled);
+        assert_eq!(cfg.push.provider, "webhook");
         assert_eq!(cfg.push.timeout_secs, 5);
+        assert!(!cfg.push.apns_production);
     }
 
     #[test]
@@ -187,5 +231,15 @@ mod tests {
         assert!(!rendered.contains("your_minio_secret_key"));
         assert!(!rendered.contains("postgresql://"));
         assert!(!rendered.contains("http://minio-host"));
+
+        let mut push = cfg.push.clone();
+        push.token = Some("super-secret-token".to_string());
+        push.jpush_app_key = "jpush-key".to_string();
+        push.jpush_master_secret = "jpush-master-secret".to_string();
+        let rendered = format!("{:?}", push);
+        assert!(!rendered.contains("super-secret-token"));
+        assert!(!rendered.contains("jpush-key"));
+        assert!(!rendered.contains("jpush-master-secret"));
+        assert!(rendered.contains("<redacted>"));
     }
 }

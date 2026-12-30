@@ -2021,6 +2021,7 @@
   - **application/json**:
     - **字段**:
     - `platform`: ['string', 'null']
+    - `provider`: ['string', 'null']
     - `token`: string
 - **响应**:
   - **200**: 注册成功
@@ -2055,6 +2056,7 @@
   - **application/json**:
     - **字段**:
     - `platform`: ['string', 'null']
+    - `provider`: ['string', 'null']
     - `token`: string
 - **响应**:
   - **200**: 移除成功

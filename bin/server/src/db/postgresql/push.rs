@@ -12,16 +12,20 @@ impl PushDB for PgSqlDB {
         user_id: u32,
         token: &str,
         platform: &str,
+        provider: &str,
     ) -> Result<(), DBError> {
         sqlx::query(
-            "INSERT INTO push_tokens (user_id, token, platform)
-             VALUES ($1, $2, $3)
+            "INSERT INTO push_tokens (user_id, token, platform, provider)
+             VALUES ($1, $2, $3, $4)
              ON CONFLICT (user_id, token) DO UPDATE SET
-               platform = EXCLUDED.platform, updated_at = CURRENT_TIMESTAMP",
+               platform = EXCLUDED.platform,
+               provider = EXCLUDED.provider,
+               updated_at = CURRENT_TIMESTAMP",
         )
         .bind(user_id as i32)
         .bind(token)
         .bind(platform)
+        .bind(provider)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -36,10 +40,11 @@ impl PushDB for PgSqlDB {
         Ok(())
     }
 
-    async fn list_push_tokens(&self, user_id: u32) -> Result<Vec<String>, DBError> {
+    async fn list_push_tokens(&self, user_id: u32, provider: &str) -> Result<Vec<String>, DBError> {
         let rows: Vec<(String,)> =
-            sqlx::query_as("SELECT token FROM push_tokens WHERE user_id = $1")
+            sqlx::query_as("SELECT token FROM push_tokens WHERE user_id = $1 AND provider = $2")
                 .bind(user_id as i32)
+                .bind(provider)
                 .fetch_all(&self.pool)
                 .await?;
         Ok(rows.into_iter().map(|r| r.0).collect())

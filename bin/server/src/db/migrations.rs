@@ -28,6 +28,11 @@ const POSTGRES_MIGRATIONS: &[(i32, &str, &str)] = &[
         "push",
         include_str!("../../migrations/postgres/0005_push.sql"),
     ),
+    (
+        6,
+        "push_provider",
+        include_str!("../../migrations/postgres/0006_push_provider.sql"),
+    ),
 ];
 
 #[cfg_attr(not(feature = "mysql"), allow(dead_code))]
@@ -61,6 +66,11 @@ const MYSQL_MIGRATIONS: &[(i32, &str, &str)] = &[
         6,
         "drop_triggers",
         include_str!("../../migrations/mysql/0006_drop_triggers.sql"),
+    ),
+    (
+        7,
+        "push_provider",
+        include_str!("../../migrations/mysql/0007_push_provider.sql"),
     ),
 ];
 

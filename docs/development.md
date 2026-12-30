@@ -24,7 +24,7 @@
   SQLX_OFFLINE=true cargo check --workspace --all-targets \
     --no-default-features --features postgres,session-redis,cache-redis
   ```
-- `.sqlx/` 仅包含 PostgreSQL 查询缓存；MySQL 侧查询已改为运行时 `sqlx::query`，离线 `cargo check -p uchat-server --no-default-features --features mysql,session-redis,cache-redis` 可编译验证；MySQL 8.4 已在本地容器实库完成迁移 v1~v6、API 与 `live_e2e` 验证。
+- `.sqlx/` 仅包含 PostgreSQL 查询缓存；MySQL 侧查询已改为运行时 `sqlx::query`，离线 `cargo check -p uchat-server --no-default-features --features mysql,session-redis,cache-redis` 可编译验证；MySQL 8.4 已在本地容器实库完成迁移 v1~v7、API 与 `live_e2e` 验证。
 - 项目依赖与容器生成器均为 `flutter_rust_bridge 2.13.0`；`flutter_rust_bridge_codegen generate` 首次需要 `cargo-expand`（当前在宿主机 `~/.cargo/bin`，容器内需挂载到 `/home/dev/.cargo/bin`），生成后执行 `flutter analyze`/`flutter test` 验证绑定一致性。
 - Flutter UI 已迁移到官方 `material_ui ^1.14.0`（移除对废弃 `package:flutter/material.dart` 的直接依赖），`flutter analyze` 零 issue，`flutter test` 通过；`flutter_localizations` SDK 由 `material_ui` 的 `GlobalMaterialLocalizations.delegates` 提供。
 - 本地 `docker-compose.yml` 已验证启动 PostgreSQL/Redis/`pgsty/silo`；服务端启动自动执行版本化迁移，无需先运行 Python 初始化脚本。`tools/init_postgresql.py` / `tools/init_mysql.py` 已改为复用同一批 `bin/server/migrations/**` 文件与 `_uchat_migrations` 记录表。`docker/Dockerfile.server` 与 `docker/Dockerfile.admin` 使用 `rust:latest` 构建（尚未在 CI 中构建）。
@@ -74,7 +74,7 @@ docker run --rm --network host -v "$PWD":/workspace -w /workspace \
 
 - 容器外直接执行 `cargo check` 可能因本机 OpenSSL 版本失败；`cargo fmt` 不依赖 OpenSSL，可在宿主机执行。
 - `cargo fmt --all -- --check`、PostgreSQL/MySQL clippy `-D warnings`、Rust/Flutter 测试与 `flutter analyze` 均已纳入通过门禁。
-- 已在本地 Compose（PostgreSQL/Redis/Silo）及真实 PostgreSQL 18.7 / Redis / RustFS(S3) 环境上通过 `live_e2e`（迁移、好友/群管理、媒体上传与公开读取、已读游标、事件、keyset 同步、编辑撤回增量、幂等发送与推送队列/重试）与健康/就绪/管理鉴权实测；MySQL 8.4 容器实例通过迁移 v1~v6、API 与 `live_e2e` 全链路验证。
+- 已在本地 Compose（PostgreSQL/Redis/Silo）及真实 PostgreSQL 18.7 / Redis / RustFS(S3) 环境上通过 `live_e2e`（迁移、好友/群管理、媒体上传与公开读取、已读游标、事件、keyset 同步、编辑撤回增量、幂等发送与推送队列/重试）与健康/就绪/管理鉴权实测；MySQL 8.4 容器实例通过迁移 v1~v7、API 与 `live_e2e` 全链路验证；极光 JPush 模式通过 mock 网关验证 Basic 鉴权、registration_id 过滤与 Android/iOS 通知载荷（真实厂商通道需在极光控制台配置密钥后真机验证）。
 
 ### 1.3 本地基础设施（Docker Compose）
 
@@ -154,15 +154,22 @@ enabled = false
 storage_dir = "./data"
 
 [push]
-# 可选：离线消息推送到外部推送网关（持久化 outbox + 指数退避重试）
-# 开启后通过 POST/DELETE /push/token 注册/注销设备 token，worker 注入令牌后 POST JSON
+# 可选：离线推送（持久化 outbox + 指数退避重试）
+# provider=webhook 使用外部 POST JSON 网关；provider=jpush 使用极光统一推送
 enabled = false
+provider = "webhook"
+# webhook 必填；jpush 留空则使用 https://api.jpush.cn/v3/push
 endpoint = "https://push-gateway.example.com/send"
 token = ""
 timeout_secs = 5
+# 仅 provider="jpush" 使用
+jpush_app_key = ""
+jpush_master_secret = ""
+apns_production = false
 ```
 
 - 真实 `config.toml` 已在 `.gitignore` 中忽略；不要提交真实凭据。当前工作区存在一份带真实凭据的本地 `config.toml`，只用于本机调试，不得进入版本库或日志/文档。
+- 中国环境推送（可选）：默认 `provider = "webhook"` 可对接自建网关；Android 国内环境推荐设置 `provider = "jpush"` 并填写极光 `jpush_app_key` / `jpush_master_secret`。Flutter 端通过编译期 `--dart-define=JPUSH_APP_KEY=...`（可选 `JPUSH_CHANNEL` / `JPUSH_PRODUCTION`）初始化 JPush；Android 构建可用 `-PJPUSH_APPKEY=...` 或环境变量 `JPUSH_APPKEY` 注入原生占位符，并将包名 `com.uchat.uchat_app` 与极光应用绑定；华为/小米/OPPO/vivo/荣耀等厂商通道与密钥在极光控制台及各厂商后台配置。iOS 需在 Xcode 开启 Push Notifications / Background Modes（Remote notifications）能力并配置 APNs 证书/密钥。
 - 初始化数据库：默认由服务端启动自动执行版本化迁移；需要手工初始化/升级时可运行（与启动迁移共用 `bin/server/migrations/**` 与 `_uchat_migrations`）：
   ```bash
   python3 tools/init_postgresql.py   # 需要 psycopg 与 Python 3.11+ tomllib

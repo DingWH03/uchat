@@ -1,4 +1,3 @@
-
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -47,7 +46,10 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
           decoration: const InputDecoration(border: OutlineInputBorder()),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('取消'))),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.tr('取消')),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(context, controller.text),
             child: Text(context.tr('保存')),
@@ -120,11 +122,16 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: Text(context.tr('取消'))),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.tr('取消')),
+          ),
           FilledButton(
             onPressed: () async {
               try {
-                await ref.read(chatRepositoryProvider).changePassword(
+                await ref
+                    .read(chatRepositoryProvider)
+                    .changePassword(
                       userId: userId,
                       oldPassword: oldController.text,
                       newPassword: newController.text,
@@ -135,7 +142,11 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                 }
               } catch (e) {
                 if (context.mounted) {
-                  AppToast.error(context, context.tr('修改失败'), detail: e.toString());
+                  AppToast.error(
+                    context,
+                    context.tr('修改失败'),
+                    detail: e.toString(),
+                  );
                 }
               }
             },
@@ -147,6 +158,7 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
   }
 
   Future<void> _logout() async {
+    await ref.read(pushServiceProvider).onLoggedOut();
     await ref.read(chatRepositoryProvider).logout();
     if (mounted) {
       Navigator.of(context).pushAndRemoveUntil(
@@ -209,7 +221,10 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                   onTap: () => _changePassword(state.userId!),
                 ),
               ListTile(
-                leading: Icon(Icons.logout, color: Theme.of(context).colorScheme.error),
+                leading: Icon(
+                  Icons.logout,
+                  color: Theme.of(context).colorScheme.error,
+                ),
                 title: Text(
                   context.tr('退出登录'),
                   style: TextStyle(color: Theme.of(context).colorScheme.error),

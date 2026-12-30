@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../repositories/chat_repository.dart';
+import '../services/push_service.dart';
 import '../services/settings_service.dart';
 import '../src/rust/api/api.dart';
 
@@ -9,9 +10,21 @@ final settingsServiceProvider = Provider((ref) => SettingsService());
 
 final appLocaleProvider = StateProvider<Locale>((ref) => const Locale('zh'));
 
-final activeChatProvider = StateProvider<({int peerId, bool isGroup})?>((ref) => null);
+final activeChatProvider = StateProvider<({int peerId, bool isGroup})?>(
+  (ref) => null,
+);
 
 final chatRepositoryProvider = Provider((ref) => ChatRepository());
+
+final pushServiceProvider = Provider<PushService>((ref) {
+  return PushService(
+    registerToken: (token, platform, provider) => ref
+        .read(chatRepositoryProvider)
+        .registerPushToken(token, platform, provider: provider),
+    unregisterToken: (token) =>
+        ref.read(chatRepositoryProvider).unregisterPushToken(token),
+  );
+});
 
 final serverUrlProvider = FutureProvider<String>((ref) async {
   return ref.read(settingsServiceProvider).getServerUrl();
@@ -23,8 +36,8 @@ final clientStateProvider = FutureProvider<ClientStateDto>((ref) async {
 
 final conversationsProvider =
     AsyncNotifierProvider<ConversationsNotifier, List<ConversationDto>>(
-  ConversationsNotifier.new,
-);
+      ConversationsNotifier.new,
+    );
 
 class ConversationsNotifier extends AsyncNotifier<List<ConversationDto>> {
   @override
@@ -43,8 +56,8 @@ class ConversationsNotifier extends AsyncNotifier<List<ConversationDto>> {
 
 final contactsProvider =
     AsyncNotifierProvider<ContactsNotifier, ContactListDto>(
-  ContactsNotifier.new,
-);
+      ContactsNotifier.new,
+    );
 
 class ContactsNotifier extends AsyncNotifier<ContactListDto> {
   @override

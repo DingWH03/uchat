@@ -2,6 +2,10 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // 极光推送及其厂商通道 SDK 仓库
+        maven {
+            url = uri("https://maven.jiguang.cn/nexus/content/repositories/releases/")
+        }
     }
 }
 

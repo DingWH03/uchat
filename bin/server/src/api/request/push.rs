@@ -10,6 +10,7 @@ impl Request {
         user_id: u32,
         token: &str,
         platform: Option<&str>,
+        provider: Option<&str>,
     ) -> RequestResponse<()> {
         let token = token.trim();
         if token.is_empty() || token.len() > 512 {
@@ -21,7 +22,19 @@ impl Request {
         } else {
             platform
         };
-        match self.db.register_push_token(user_id, token, platform).await {
+        let provider = provider
+            .map(|value| value.trim().to_ascii_lowercase())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| self.push.provider_name().to_string());
+        match provider.as_str() {
+            "webhook" | "jpush" => {}
+            _ => return RequestResponse::bad_request("不支持的推送提供方"),
+        }
+        match self
+            .db
+            .register_push_token(user_id, token, platform, &provider)
+            .await
+        {
             Ok(()) => RequestResponse::ok("注册成功", ()),
             Err(e) => {
                 error!("注册推送 token 失败: {}", e);

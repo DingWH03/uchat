@@ -34,6 +34,19 @@ Future<int> register({required String username, required String password}) =>
 
 Future<void> logout() => RustLib.instance.api.crateApiLogout();
 
+Future<void> registerPushToken({
+  required String token,
+  required String platform,
+  required String provider,
+}) => RustLib.instance.api.crateApiRegisterPushToken(
+  token: token,
+  platform: platform,
+  provider: provider,
+);
+
+Future<void> unregisterPushToken({required String token}) =>
+    RustLib.instance.api.crateApiUnregisterPushToken(token: token);
+
 Future<void> connectWs() => RustLib.instance.api.crateApiConnectWs();
 
 Future<void> syncAll() => RustLib.instance.api.crateApiSyncAll();

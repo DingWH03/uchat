@@ -65,11 +65,11 @@
 | [ISSUE-007](#issue-007) | P1 | 待验收 | 服务端校验/授权 | 群成员授权、输入校验、头像魔数/大小与错误脱敏已完成；待补大规模自动化测试 |
 | [ISSUE-008](#issue-008) | P1 | 待验收 | 客户端存储 | SQLite user_version v3/媒体 outbox/一次性 JSON 导入/spawn_blocking；AES-256-GCM 会话存储；头像安全缓存已完成 |
 | [ISSUE-009](#issue-009) | P1 | 待验收 | 客户端生命周期 | 自动登录、WS rustls/退避重连/状态事件/清理、Lagged 补偿、离线编辑撤回/媒体重连补发已落地 |
-| [ISSUE-010](#issue-010) | P1 | 待验收 | 数据层 | 版本化迁移 v1~v5（MySQL v6）与 PostgreSQL 18.7 / MySQL 8.4 实库验证通过；初始化脚本复用迁移 |
+| [ISSUE-010](#issue-010) | P1 | 待验收 | 数据层 | 版本化迁移 PostgreSQL v1~v6 / MySQL v1~v7 与 PostgreSQL 18.7 / MySQL 8.4 实库验证通过；初始化脚本复用迁移 |
 | [ISSUE-011](#issue-011) | P1 | 待验收 | 测试/CI/构建 | CI + fmt/check/test/clippy -D warnings + MySQL clippy + Flutter 零 issue/关键路径测试 + FRB 2.13 + latest stable + OpenAPI 导出 |
 | [ISSUE-012](#issue-012) | P1 | 待验收 | 仓库/文档/依赖 | 清理完成、根 VERSION 单一来源、OpenAPI 预生成文档已同步 59 个路径 |
 | [ISSUE-013](#issue-013) | P2 | 待验收 | 运维/可观测性 | health/ready、请求/审计日志、优雅关闭、本地存储、Compose/Dockerfile、可选推送网关已完成 |
-| [ISSUE-014](#issue-014) | P2 | 待验收 | Flutter 体验 | 自动登录、端口对齐、社交/群管理、头像/媒体、i18n/material_ui、原生文件选择器与关键路径 widget 测试已落地 |
+| [ISSUE-014](#issue-014) | P2 | 待验收 | Flutter 体验 | 自动登录、端口对齐、社交/群管理、头像/媒体、i18n/material_ui、原生文件选择器、极光推送注册与关键路径 widget 测试已落地 |
 
 ## 3. 执行批次与实施记录
 
@@ -333,7 +333,7 @@
 - **优先级**：P1
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-005`、`ISSUE-007`、`ISSUE-011`
-- **进展（2026-12-27）**：新增 `bin/server/src/db/migrations.rs` 与 `bin/server/migrations/{postgres,mysql}` 版本化迁移（v1 基线 + v2 社交/媒体/已读表及群角色列 + v3 联系人毫秒时间戳）；服务端启动自动建 `_uchat_migrations` 并顺序应用，已有 PostgreSQL 本地库从旧 schema 升级成功（`role` 列、好友申请/群申请/已读游标表均创建）。- **最新进展**：迁移扩展 v4（消息变更/幂等）与 v5（`push_tokens`/`push_outbox`），MySQL 追加 v6 清理旧触发器并改由 DB 实现单调时间戳推进；MySQL 8.4 实库通过迁移 v1~v6、API 与 `live_e2e`；`tools/init_postgresql.py`/`tools/init_mysql.py` 改为读取并执行同一批迁移文件与 `_uchat_migrations`；PostgreSQL 18.7 真实验证迁移 v1~v5、消息变更、幂等、推送重试与媒体 outbox。
+- **进展（2026-12-27）**：新增 `bin/server/src/db/migrations.rs` 与 `bin/server/migrations/{postgres,mysql}` 版本化迁移（v1 基线 + v2 社交/媒体/已读表及群角色列 + v3 联系人毫秒时间戳）；服务端启动自动建 `_uchat_migrations` 并顺序应用，已有 PostgreSQL 本地库从旧 schema 升级成功（`role` 列、好友申请/群申请/已读游标表均创建）。- **最新进展**：迁移扩展 v4（消息变更/幂等）与 v5（`push_tokens`/`push_outbox`），MySQL 追加 v6 清理旧触发器并改由 DB 实现单调时间戳推进；MySQL 8.4 实库通过迁移 v1~v6、API 与 `live_e2e`；`tools/init_postgresql.py`/`tools/init_mysql.py` 改为读取并执行同一批迁移文件与 `_uchat_migrations`；PostgreSQL 18.7 真实验证迁移 v1~v5、消息变更、幂等、推送重试与媒体 outbox；后续补充推送 provider 列（PostgreSQL v6 / MySQL v7），并在 PostgreSQL 18.7 升级与 MySQL 8.4 全新库上验证 JPush 模式。
 - **现状**：
   - `bin/server/src/db/mysql/**` 与 `postgresql/**` 手工维护两套 SQL/trait 实现，字段类型转换（i32/u32/i64/u64、timestamp 毫秒）分散且易漂移；`MessageDB` 新加 `limit` 两套都需同步改。
   - `.sqlx/` 40 个离线缓存全部 `db_name: PostgreSQL`；`tools/README.md` 准备命令也只覆盖 PostgreSQL；启用 `mysql` feature 在离线模式无法编译。
@@ -431,7 +431,7 @@
 - **优先级**：P2
 - **来源**：第一轮整体检视
 - **关联**：`ISSUE-008`、`ISSUE-009`、feature-roadmap
-- **进展（2026-12-27）**：已修复默认服务器端口为 25597；新增中英文 l10n 资源（`lib/l10n/app_strings.dart`）与持久化语言切换、主题令牌 `lib/theme/app_theme.dart`，主要界面静态文案已接入；启动自动登录并跳转主框架；主界面显示重连/断开/认证失效横幅与前台新消息提醒；资料修改/改密/头像上传增加错误提示与成功反馈并刷新状态；通讯录新增好友申请 Tab、删除好友/查看资料、创建群成员多选、群成员角色管理/改名/踢人；聊天页新增群成员名称映射、媒体消息、编辑/撤回、输入状态、离线队列发送提示与消息实时更新；新增 `lib/models/social_models.dart` 与社交/媒体/可靠性 FFI 封装；- **最新进展**：媒体选择替换为 `file_selector` 原生文件选择器；新增 `test/key_paths_test.dart` 覆盖登录成功/失败、聊天乐观发送与 typing、发送失败恢复输入、长按编辑/撤回、撤回/文件气泡渲染；`flutter analyze` 零 issue、`flutter test` 通过（8 个测试）。
+- **进展（2026-12-27）**：已修复默认服务器端口为 25597；新增中英文 l10n 资源（`lib/l10n/app_strings.dart`）与持久化语言切换、主题令牌 `lib/theme/app_theme.dart`，主要界面静态文案已接入；启动自动登录并跳转主框架；主界面显示重连/断开/认证失效横幅与前台新消息提醒；资料修改/改密/头像上传增加错误提示与成功反馈并刷新状态；通讯录新增好友申请 Tab、删除好友/查看资料、创建群成员多选、群成员角色管理/改名/踢人；聊天页新增群成员名称映射、媒体消息、编辑/撤回、输入状态、离线队列发送提示与消息实时更新；新增 `lib/models/social_models.dart` 与社交/媒体/可靠性 FFI 封装；- **最新进展**：媒体选择替换为 `file_selector` 原生文件选择器；集成极光 JPush（`jpush_flutter 3.6.4`）并实现 `PushService` 登录注册/重连刷新/退出注销，Rust bridge 新增推送 token FFI，Android/iOS 推送平台配置已补齐；新增 `test/key_paths_test.dart` 与 `test/push_service_test.dart` 覆盖登录成功/失败、聊天乐观发送与 typing、发送失败恢复输入、长按编辑/撤回、撤回/文件气泡与推送 token 生命周期；`flutter analyze` 零 issue、`flutter test` 通过（12 个测试）。
 - **现状**：
   - `settings_service.dart` 默认服务器地址为 `http://127.0.0.1:8080`，服务端默认端口为 `25597`；设置页提示同样为 8080，用户按默认配置无法连接。
   - 所有界面文案为硬编码中文（`intl` 仅用于日期格式化），无 Flutter l10n 资源与语言切换；主题仅 Material 默认种子色。

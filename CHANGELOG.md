@@ -12,6 +12,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### China Push / JPush (2026-12-30)
+- 中国环境推送方案：Android 不依赖 Google FCM，新增极光 JPush 作为统一推送提供方（单一 SDK 聚合华为/小米/OPPO/vivo/荣耀等厂商通道与 iOS APNs），保留原有 `webhook` 通用网关模式。
+- 服务端 `[push].provider` 支持 `webhook` / `jpush`：JPush 模式实现 Basic 鉴权、`audience.registration_id`、Android/iOS 通知与业务 extras、`apns_production` 与 TTL；`PushTokenRequest` 增加 `provider`，迁移 v6（MySQL v7）为 `push_tokens` 增加 provider 列，worker 仅投递当前 provider 的 token；无设备 token 时直接清理队列项。
+- 推送 token 注册接口默认使用当前服务端 provider（也支持客户端显式指定）；`ApiClient`/FRB 新增推送 token 注册/注销绑定。
+- Flutter 集成 `jpush_flutter 3.6.4`：新增 `PushService`（登录/自动登录后注册 registration_id、重连刷新、退出登录先注销）、`pushServiceProvider`、Android JPush 仓库/占位符/通知权限与 iOS 后台推送模式；Linux 等非移动平台自动跳过。
+- 验证：真实 PostgreSQL 18.7（从 v5 升级 v6）与 MySQL 8.4（全新 v1~v7）实库迁移、API、`live_e2e` 与 mock JPush 网关验证通过（Basic 头、registration_id 过滤、Android/iOS payload）；Flutter analyze 零 issue、12 个 widget/单元测试通过。
+- 说明：真实华为/小米/OPPO/vivo/荣耀厂商通道与 APNs 仍需在极光控制台及厂商后台配置应用密钥后真机验证。
 ### Message reliability / Push / Toolchain (2026-12-27)
 - 消息幂等：服务端发送接口按 `(sender_id, client_id)` 幂等去重（迁移 v4 `message_idempotency`），重复提交返回原消息 ID/timestamp 并补发 ACK，客户端离线文本/媒体发送接入 `client_id`。
 - 编辑/撤回离线补偿：`messages`/`ugroup_messages` 增加 `updated_at`/`edited_at`/`recalled`，新增 `GET /message/changes` 增量接口；客户端 SQLite 保存变更游标，重连/同步时拉取并应用离线期间的编辑与撤回。

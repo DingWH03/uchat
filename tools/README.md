@@ -40,7 +40,7 @@ SQLX_OFFLINE=true cargo check -p uchat-server --no-default-features \
   --features mysql,session-redis,cache-redis
 ```
 
-MySQL 迁移已在真实 MySQL 8.4 实例验证（迁移 v1~v6、API 与 `live_e2e` 全链路通过）。
+MySQL 迁移已在真实 MySQL 8.4 实例验证（迁移 v1~v7、API 与 `live_e2e` 全链路通过）。
 
 ## 3. 版本一致性检查
 

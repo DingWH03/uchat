@@ -400,7 +400,7 @@ async fn live_private_group_ws_events_and_cursor() {
     // 推送 token 注册/注销 + 收件人离线时写入持久推送队列
     let push_token = format!("e2e-push-token-{unique}");
     c2.api
-        .register_push_token(&push_token, Some("test"))
+        .register_push_token(&push_token, Some("test"), None)
         .await
         .unwrap();
     c2.shutdown().await;

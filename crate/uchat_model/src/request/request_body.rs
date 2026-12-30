@@ -103,4 +103,7 @@ pub struct PushTokenRequest {
     pub token: String,
     #[serde(default)]
     pub platform: Option<String>,
+    /// 推送提供方：webhook / jpush；省略时使用服务端当前配置的 provider。
+    #[serde(default)]
+    pub provider: Option<String>,
 }

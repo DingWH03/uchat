@@ -7,10 +7,12 @@ impl ApiClient {
         &self,
         token: &str,
         platform: Option<&str>,
+        provider: Option<&str>,
     ) -> anyhow::Result<()> {
         let body = PushTokenRequest {
             token: token.to_string(),
             platform: platform.map(ToString::to_string),
+            provider: provider.map(ToString::to_string),
         };
         let resp = self
             .client
@@ -26,6 +28,7 @@ impl ApiClient {
         let body = PushTokenRequest {
             token: token.to_string(),
             platform: None,
+            provider: None,
         };
         let resp = self
             .client

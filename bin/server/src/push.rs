@@ -4,23 +4,38 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use log::{debug, warn};
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderValue};
 use serde::Serialize;
+use serde_json::json;
 use uchat_model::MessageType;
 
 use crate::config::model::PushConfig;
 use crate::db::DB;
 
 const PUSH_MAX_ATTEMPTS: u32 = 5;
+const JPUSH_DEFAULT_ENDPOINT: &str = "https://api.jpush.cn/v3/push";
 
 #[derive(Clone)]
 pub struct PushService {
     client: Option<Arc<PushClient>>,
+    provider: String,
 }
 
 struct PushClient {
-    endpoint: String,
-    token: Option<String>,
+    transport: PushTransport,
+    provider: String,
     client: reqwest::Client,
     db: Arc<dyn DB>,
+}
+
+enum PushTransport {
+    Webhook {
+        endpoint: String,
+        token: Option<String>,
+    },
+    JPush {
+        endpoint: String,
+        authorization: String,
+        apns_production: bool,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
@@ -46,33 +61,208 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
+fn is_http_url(value: &str) -> bool {
+    value.starts_with("http://") || value.starts_with("https://")
+}
+
+impl PushTransport {
+    fn from_config(config: &PushConfig) -> anyhow::Result<Self> {
+        let provider = config.provider.trim().to_ascii_lowercase();
+        match provider.as_str() {
+            "webhook" => {
+                let endpoint = config.endpoint.trim();
+                if !is_http_url(endpoint) {
+                    anyhow::bail!("[push].endpoint 必须是 http(s) URL");
+                }
+                Ok(Self::Webhook {
+                    endpoint: endpoint.to_string(),
+                    token: config.token.clone().filter(|t| !t.is_empty()),
+                })
+            }
+            "jpush" => {
+                let app_key = config.jpush_app_key.trim();
+                let master_secret = config.jpush_master_secret.trim();
+                if app_key.is_empty() || master_secret.is_empty() {
+                    anyhow::bail!(
+                        "[push] provider=\"jpush\" 需要配置 jpush_app_key 与 jpush_master_secret"
+                    );
+                }
+                let endpoint = if config.endpoint.trim().is_empty() {
+                    JPUSH_DEFAULT_ENDPOINT
+                } else {
+                    config.endpoint.trim()
+                };
+                if !is_http_url(endpoint) {
+                    anyhow::bail!("[push].endpoint 必须是 http(s) URL");
+                }
+                let credentials = base64_encode(format!("{app_key}:{master_secret}").as_bytes());
+                Ok(Self::JPush {
+                    endpoint: endpoint.to_string(),
+                    authorization: format!("Basic {credentials}"),
+                    apns_production: config.apns_production,
+                })
+            }
+            other => anyhow::bail!("[push].provider 不支持 \"{other}\"，可选值为 webhook 或 jpush"),
+        }
+    }
+
+    fn provider(&self) -> &'static str {
+        match self {
+            Self::Webhook { .. } => "webhook",
+            Self::JPush { .. } => "jpush",
+        }
+    }
+
+    async fn send(&self, http: &reqwest::Client, payload: &PushPayload) -> Result<(), String> {
+        match self {
+            Self::Webhook { endpoint, token } => {
+                let body = serde_json::to_string(payload).map_err(|e| e.to_string())?;
+                let mut req = http
+                    .post(endpoint)
+                    .header(CONTENT_TYPE, "application/json")
+                    .body(body);
+                if let Some(token) = token {
+                    let value = HeaderValue::from_str(&format!("Bearer {token}"))
+                        .map_err(|_| "推送 token 含非法字符".to_string())?;
+                    req = req.header(AUTHORIZATION, value);
+                }
+                check_response(req.send().await.map_err(|e| e.to_string())?).await
+            }
+            Self::JPush {
+                endpoint,
+                authorization,
+                apns_production,
+            } => {
+                if payload.tokens.is_empty() {
+                    return Err("没有可用的 JPush registration_id".to_string());
+                }
+                let body = serde_json::to_string(&jpush_notification(payload, *apns_production))
+                    .map_err(|e| e.to_string())?;
+                let auth = HeaderValue::from_str(authorization)
+                    .map_err(|_| "JPush Authorization 头非法".to_string())?;
+                let req = http
+                    .post(endpoint)
+                    .header(CONTENT_TYPE, "application/json")
+                    .header(AUTHORIZATION, auth)
+                    .body(body);
+                check_response(req.send().await.map_err(|e| e.to_string())?).await
+            }
+        }
+    }
+}
+
+async fn check_response(resp: reqwest::Response) -> Result<(), String> {
+    let status = resp.status();
+    if status.is_success() {
+        Ok(())
+    } else {
+        let text = resp.text().await.unwrap_or_default();
+        let snippet: String = text.chars().take(200).collect();
+        Err(format!("status={status} body={snippet}"))
+    }
+}
+
+fn jpush_extras(payload: &PushPayload) -> serde_json::Value {
+    json!({
+        "sender_id": payload.sender_id,
+        "peer_id": payload.peer_id,
+        "original_peer_id": payload.original_peer_id,
+        "is_group": payload.is_group,
+        "message_id": payload.message_id,
+        "message_type": payload.message_type.to_string(),
+        "timestamp": payload.timestamp,
+    })
+}
+
+fn jpush_notification(payload: &PushPayload, apns_production: bool) -> serde_json::Value {
+    let extras = jpush_extras(payload);
+    json!({
+        "platform": "all",
+        "audience": {
+            "registration_id": payload.tokens,
+        },
+        "notification": {
+            "alert": payload.body,
+            "android": {
+                "alert": payload.body,
+                "title": payload.title,
+                "extras": extras.clone(),
+            },
+            "ios": {
+                "alert": {
+                    "title": payload.title,
+                    "body": payload.body,
+                },
+                "sound": "default",
+                "badge": "+1",
+                "extras": extras,
+            },
+        },
+        "options": {
+            "apns_production": apns_production,
+            "time_to_live": 86400,
+        },
+    })
+}
+
+fn base64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
+        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        if chunk.len() > 1 {
+            out.push(TABLE[((triple >> 6) & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(TABLE[(triple & 0x3f) as usize] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
 impl PushService {
     pub fn disabled() -> Self {
-        Self { client: None }
+        Self {
+            client: None,
+            provider: "webhook".to_string(),
+        }
     }
 
     pub fn from_config(config: &PushConfig, db: Arc<dyn DB>) -> anyhow::Result<Self> {
         if !config.enabled {
             return Ok(Self::disabled());
         }
-        if !config.endpoint.starts_with("http://") && !config.endpoint.starts_with("https://") {
-            anyhow::bail!("[push].endpoint 必须是 http(s) URL");
-        }
+        let transport = PushTransport::from_config(config)?;
+        let provider = transport.provider().to_string();
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(config.timeout_secs.clamp(1, 60)))
             .build()?;
         Ok(Self {
             client: Some(Arc::new(PushClient {
-                endpoint: config.endpoint.clone(),
-                token: config.token.clone().filter(|t| !t.is_empty()),
+                transport,
+                provider: provider.clone(),
                 client,
                 db,
             })),
+            provider,
         })
     }
 
     pub fn is_enabled(&self) -> bool {
         self.client.is_some()
+    }
+
+    pub fn provider_name(&self) -> &str {
+        &self.provider
     }
 
     /// 持久化推送到 push_outbox，由后台 worker 异步投递与重试（失败不影响消息主链路）。
@@ -129,13 +319,24 @@ impl PushService {
                     payload.user_id = entry.user_id;
                     payload.tokens = client
                         .db
-                        .list_push_tokens(entry.user_id)
+                        .list_push_tokens(entry.user_id, &client.provider)
                         .await
                         .unwrap_or_default();
-                    let result = post_push(&client, &payload).await;
+                    if payload.tokens.is_empty() {
+                        debug!(
+                            "跳过无设备 token 的推送 id={} user_id={} provider={}",
+                            entry.id, entry.user_id, client.provider
+                        );
+                        let _ = client.db.mark_push_delivered(entry.id).await;
+                        continue;
+                    }
+                    let result = client.transport.send(&client.client, &payload).await;
                     match result {
                         Ok(()) => {
-                            debug!("推送成功 id={} user_id={}", entry.id, entry.user_id);
+                            debug!(
+                                "推送成功 id={} user_id={} provider={}",
+                                entry.id, entry.user_id, client.provider
+                            );
                             let _ = client.db.mark_push_delivered(entry.id).await;
                         }
                         Err(error) => {
@@ -166,33 +367,12 @@ impl PushService {
     }
 }
 
-async fn post_push(client: &PushClient, payload: &PushPayload) -> Result<(), String> {
-    let body = serde_json::to_string(payload).map_err(|e| e.to_string())?;
-    let mut req = client
-        .client
-        .post(&client.endpoint)
-        .header(CONTENT_TYPE, "application/json")
-        .body(body);
-    if let Some(token) = &client.token {
-        let value = HeaderValue::from_str(&format!("Bearer {token}"))
-            .map_err(|_| "推送 token 含非法字符".to_string())?;
-        req = req.header(AUTHORIZATION, value);
-    }
-    let resp = req.send().await.map_err(|e| e.to_string())?;
-    if resp.status().is_success() {
-        Ok(())
-    } else {
-        Err(format!("status={}", resp.status()))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn push_payload_serializes_expected_fields() {
-        let payload = PushPayload {
+    fn sample_payload() -> PushPayload {
+        PushPayload {
             user_id: 7,
             title: "新消息".to_string(),
             body: "hello".to_string(),
@@ -203,17 +383,93 @@ mod tests {
             message_id: 99,
             message_type: MessageType::Text,
             timestamp: 1234,
-            tokens: vec!["device-token".to_string()],
-        };
+            tokens: vec!["rid-1".to_string(), "rid-2".to_string()],
+        }
+    }
+
+    #[test]
+    fn push_payload_serializes_expected_fields() {
+        let payload = sample_payload();
         let json = serde_json::to_value(&payload).unwrap();
         assert_eq!(json["user_id"], 7);
         assert_eq!(json["body"], "hello");
         assert_eq!(json["message_type"], "text");
-        assert_eq!(json["tokens"][0], "device-token");
+        assert_eq!(json["tokens"][0], "rid-1");
     }
 
     #[test]
     fn disabled_push_service_rejects_nothing() {
-        assert!(!PushService::disabled().is_enabled());
+        let service = PushService::disabled();
+        assert!(!service.is_enabled());
+        assert_eq!(service.provider_name(), "webhook");
+    }
+
+    #[test]
+    fn base64_encodes_basic_auth_credentials() {
+        assert_eq!(base64_encode(b"user:pass"), "dXNlcjpwYXNz");
+        assert_eq!(base64_encode(b"a"), "YQ==");
+        assert_eq!(base64_encode(b"abc"), "YWJj");
+    }
+
+    #[test]
+    fn jpush_notification_contains_audience_and_notification() {
+        let payload = sample_payload();
+        let body = jpush_notification(&payload, true);
+        assert_eq!(body["platform"], "all");
+        assert_eq!(body["audience"]["registration_id"][0], "rid-1");
+        assert_eq!(body["audience"]["registration_id"][1], "rid-2");
+        assert_eq!(body["notification"]["alert"], "hello");
+        assert_eq!(body["notification"]["android"]["title"], "新消息");
+        assert_eq!(body["notification"]["android"]["extras"]["message_id"], 99);
+        assert_eq!(body["notification"]["ios"]["alert"]["body"], "hello");
+        assert_eq!(body["options"]["apns_production"], true);
+        assert_eq!(body["options"]["time_to_live"], 86400);
+    }
+
+    #[test]
+    fn push_transport_validates_provider_configuration() {
+        let webhook = PushConfig {
+            enabled: true,
+            provider: "webhook".to_string(),
+            endpoint: "https://example.com/push".to_string(),
+            ..Default::default()
+        };
+        assert_eq!(
+            PushTransport::from_config(&webhook).unwrap().provider(),
+            "webhook"
+        );
+
+        let jpush = PushConfig {
+            enabled: true,
+            provider: "jpush".to_string(),
+            jpush_app_key: "app-key".to_string(),
+            jpush_master_secret: "master-secret".to_string(),
+            apns_production: true,
+            ..Default::default()
+        };
+        let transport = PushTransport::from_config(&jpush).unwrap();
+        assert_eq!(transport.provider(), "jpush");
+        assert!(matches!(
+            transport,
+            PushTransport::JPush {
+                ref endpoint,
+                ref authorization,
+                apns_production: true,
+            } if endpoint == JPUSH_DEFAULT_ENDPOINT
+                && authorization == "Basic YXBwLWtleTptYXN0ZXItc2VjcmV0"
+        ));
+
+        let missing_secret = PushConfig {
+            jpush_app_key: "app-key".to_string(),
+            jpush_master_secret: String::new(),
+            ..jpush
+        };
+        assert!(PushTransport::from_config(&missing_secret).is_err());
+
+        let unknown = PushConfig {
+            provider: "unknown".to_string(),
+            ..webhook
+        };
+        assert!(PushTransport::from_config(&unknown).is_err());
     }
 }
