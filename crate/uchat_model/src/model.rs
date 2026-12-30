@@ -63,7 +63,8 @@ pub struct SessionMessage {
     pub timestamp: Timestamp,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(any(feature = "mysql", feature = "postgres"), derive(sqlx::FromRow))]
 pub struct GroupSessionMessage {
     pub message_id: MessageId,
     pub message_type: MessageType,
@@ -74,7 +75,8 @@ pub struct GroupSessionMessage {
 }
 
 /// 用于manager后台获取消息
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(any(feature = "mysql", feature = "postgres"), derive(sqlx::FromRow))]
 pub struct PreviewPrivateMessage {
     pub id: MessageId,
     pub sender_id: UserId,
@@ -86,7 +88,8 @@ pub struct PreviewPrivateMessage {
     pub timestamp: Timestamp,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow, ToSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[cfg_attr(any(feature = "mysql", feature = "postgres"), derive(sqlx::FromRow))]
 pub struct FullPrivateMessage {
     pub id: MessageId,
     pub sender_id: UserId,
