@@ -36,7 +36,7 @@ v1.0.2 已具备完整功能，但此前只有 Dockerfile 与手工命令，缺�
 
 ## 后果
 
-- 需要维护签名 secrets（Android keystore、可选 JPush AppKey）；未配置时 Android 回退 debug 签名并警告，正式发布前应配置。
+- 需要维护签名 secrets（Android keystore、GPG 发布签名、可选 JPush AppKey）；私钥集中归档在私有 keys 仓库的 `uchat/` 目录并在 GitHub Actions 配置 secrets；未配置 Android keystore 时回退 debug 签名并警告。
 - Windows 安装包暂未做 Authenticode 签名，可在后续安全加固阶段补充。
 - 发布包默认服务端仅含 PostgreSQL；MySQL 用户需按文档自建或设置环境变量重新打包。
 

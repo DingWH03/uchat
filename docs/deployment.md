@@ -250,6 +250,14 @@ Release Assets 命名：
 | Windows | `Uchat_<ver>_windows-x64-setup.exe` | Inno Setup 安装版，可在“应用和功能”卸载 |
 | Android | `Uchat_<ver>_android-arm64-v8a.apk` 等 | 允许未知来源后安装；正式发布建议使用 keystore 签名 |
 
+发布目录同时包含 `SHA256SUMS`、`SHA256SUMS.asc` 与 `uchat-release-signing.asc`，下载后可校验：
+
+```bash
+sha256sum -c SHA256SUMS
+gpg --import uchat-release-signing.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+```
+
 Linux 客户端默认服务器地址 `http://127.0.0.1:25597`，可在登录页右下角“服务器设置”修改为你的 HTTPS 域名；客户端本地会话保存在数据目录加密文件（AES-256-GCM），日志位于数据目录 `logs/uchat.log`，个人页“诊断日志”可查看脱敏尾部。
 
 发布前本地构建命令：

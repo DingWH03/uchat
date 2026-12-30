@@ -15,6 +15,7 @@
 | 理解关键设计决策 | [adr/README.md](adr/README.md) |
 | 部署服务端或安装客户端 | [deployment.md](deployment.md) |
 | 维护者发布版本/打包 | [release-process.md](release-process.md) |
+| 了解后续前后端/工程改进方向 | [improvement-directions.md](improvement-directions.md) |
 | 查看或生成 REST API 文档 | [api/openapi.md](api/openapi.md) / [api/openapi.json](api/openapi.json) |
 | 查看项目概览与快速开始 | [../README.md](../README.md) |
 | 查看版本变更记录 | [../CHANGELOG.md](../CHANGELOG.md) |
@@ -25,6 +26,7 @@
 - [development.md](development.md)：环境与 Docker 工具链、配置与初始化、构建/测试/代码生成命令、Commit 规范与质量门禁。
 - [deployment.md](deployment.md)：服务端 deb/curl 脚本/tarball/Docker 部署、systemd、反向代理、客户端安装与 MySQL 构建说明。
 - [release-process.md](release-process.md)：版本/tag、Release 工作流、secrets、产物校验与发布步骤。
+- [improvement-directions.md](improvement-directions.md)：v1.0.2 之后服务端、客户端与工程发布的优先级改进方向。
 - [iteration-plan.md](iteration-plan.md)：活跃问题唯一登记入口，包含优先级/状态/编号规则、问题总表、建议执行批次与验收标准。
 - [feature-roadmap.md](feature-roadmap.md)：新功能候选池与产品路线想法，不混入活跃缺陷表。
 - [adr/README.md](adr/README.md)：架构决策记录索引、模板与状态约定。

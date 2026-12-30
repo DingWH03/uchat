@@ -243,8 +243,28 @@ jobs:
         working-directory: dist
         run: |
           set -euo pipefail
-          find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS
+          find . -maxdepth 1 -type f ! -name SHA256SUMS ! -name 'SHA256SUMS.asc' ! -name 'uchat-release-signing.asc' -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS
           cat SHA256SUMS
+      - name: Sign SHA256SUMS with GPG
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${GPG_PRIVATE_KEY:-}" ]]; then
+            echo "::warning::GPG_PRIVATE_KEY is not configured; skipping SHA256SUMS signing."
+            exit 0
+          fi
+          export GNUPGHOME="$(mktemp -d)"
+          chmod 700 "$GNUPGHOME"
+          trap 'rm -rf "$GNUPGHOME"' EXIT
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-file <(printf '%s' "${GPG_PASSPHRASE:-}") \
+            --detach-sign --armor \
+            --output dist/SHA256SUMS.asc dist/SHA256SUMS
+          gpg --batch --armor --export > dist/uchat-release-signing.asc
+          gpg --batch --verify dist/SHA256SUMS.asc dist/SHA256SUMS
       - name: Extract release notes from CHANGELOG
         run: |
           set -euo pipefail

@@ -34,8 +34,20 @@ python3 tools/extract_changelog.py 1.0.2
 | `ANDROID_KEY_ALIAS` | key alias |
 | `ANDROID_KEY_PASSWORD` | key 密码 |
 | `JPUSH_APPKEY` | 极光 JPush AppKey（同时传给 Android manifest 与 Dart define） |
+| `GPG_PRIVATE_KEY` | ASCII-armored GPG 发布签名私钥（加密保存于私有 `keys` 仓库） |
+| `GPG_PASSPHRASE` | GPG 私钥口令 |
 
 若 Android keystore secrets 未配置，流水线会回退到 debug 签名并在日志中警告，便于内部测试；**正式对外分发 APK 前应配置 release keystore**。Windows 安装包当前未做 Authenticode 签名（可在 Windows runner 用证书签名后补充）。
+
+GPG 签名配置后 `publish` job 会生成 `SHA256SUMS.asc` 并导出 `uchat-release-signing.asc` 公钥到 Release Assets，用户可校验：
+
+```bash
+gpg --import uchat-release-signing.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum -c SHA256SUMS
+```
+
+若未配置 `GPG_PRIVATE_KEY`，流水线会警告并跳过签名（仍生成 `SHA256SUMS`）。
 
 ## 4. 本地打包与冒烟检查
 
@@ -82,4 +94,4 @@ git tag -f -a v1.0.2 -m "Uchat v1.0.2"
 git push -f origin v1.0.2
 ```
 
-工作流完成后在 GitHub Releases 草稿中检查资产/签名/Changelog，再点击 Publish release。若需 GPG 签名 `SHA256SUMS`，可沿用 rsterm 的方式在流水线增加 `GPG_PRIVATE_KEY` 步骤；当前默认不签名。
+工作流完成后在 GitHub Releases 草稿中检查资产/签名/Changelog，再点击 Publish release。Android/GPG 签名密钥与 GitHub Actions secrets 已由维护者本地生成并配置；私钥集中保存在私有 `keys` 仓库的 `uchat/` 目录（不要复制到公开仓库）。
