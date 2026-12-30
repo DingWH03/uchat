@@ -13,6 +13,8 @@ analyzer:
     - android/**
     - ios/**
     - linux/**
+    - windows/**
+    - rust_builder/cargokit/**
 include: package:flutter_lints/flutter.yaml
 
 linter:

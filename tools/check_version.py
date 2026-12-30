@@ -30,6 +30,12 @@ match = re.search(r"(?m)^version:\s*([^\s+]+)", pubspec)
 if not match or match.group(1) != version:
     errors.append(f"flutter/uchat_app/pubspec.yaml: 版本应为 {version}，实际 {match.group(1) if match else '缺失'}")
 
+if len(sys.argv) > 1:
+    tag = sys.argv[1].strip()
+    tag_version = tag[1:] if tag.startswith("v") else tag
+    if tag_version != version:
+        errors.append(f"发布 tag/参数 {tag!r} 与 VERSION {version} 不一致")
+
 if errors:
     print("\n".join(errors))
     sys.exit(1)

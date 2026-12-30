@@ -1,0 +1,85 @@
+# 发布流程（v1.0.2 及后续版本）
+
+## 1. 版本与 tag
+
+- 唯一版本来源为根 `VERSION`（当前 `1.0.2`）；`tools/check_version.py` 同时校验所有 Cargo package、Flutter `pubspec.yaml` 与 `flutter/uchat_app/rust`。
+- 发布 tag 格式：`vMAJOR.MINOR.PATCH`（例如 `v1.0.2`）；推送 `v*` tag 会触发 `.github/workflows/release.yml`。
+- `CHANGELOG.md` 必须有对应 `## [1.0.2]` 段落，发布 job 会用 `tools/extract_changelog.py` 生成 Release notes。
+
+```bash
+python3 tools/check_version.py v1.0.2
+python3 tools/extract_changelog.py 1.0.2
+```
+
+## 2. 发布流水线
+
+`Release` 工作流：
+
+1. `version-check`：校验 tag 格式、`VERSION`/包版本一致、CHANGELOG 段落、FRB loader stem。
+2. `quality`：复用 `ci.yml`（fmt、check、test、clippy、doc、OpenAPI diff、Flutter analyze/test）。
+3. `server-linux`：构建 Linux `uchat-server`（PostgreSQL 默认 feature）+ `uchat-admin`，生成 tarball 与 `.deb`。
+4. `client-linux`：构建 Flutter Linux release，生成 portable tarball、AppImage、`.deb`。
+5. `client-windows`：构建 Flutter Windows release，生成 portable zip、单文件 portable exe（7-Zip SFX）与 Inno Setup 安装版。
+6. `client-android`：构建 split-per-abi release APK，校验 APK 内含 `libuchat_app_native.so` 并重命名到 `dist/`。
+7. `publish`：校验全部资产、生成 `SHA256SUMS`、提取 Changelog 并创建 **draft** GitHub Release（人工检查后发布）。
+
+产物命名见 [deployment.md](deployment.md) §8。
+
+## 3. 必需的仓库 Secrets（可选但推荐）
+
+| Secret | 用途 |
+|--------|------|
+| `ANDROID_KEYSTORE_BASE64` | release keystore 文件的 base64 |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 |
+| `ANDROID_KEY_ALIAS` | key alias |
+| `ANDROID_KEY_PASSWORD` | key 密码 |
+| `JPUSH_APPKEY` | 极光 JPush AppKey（同时传给 Android manifest 与 Dart define） |
+
+若 Android keystore secrets 未配置，流水线会回退到 debug 签名并在日志中警告，便于内部测试；**正式对外分发 APK 前应配置 release keystore**。Windows 安装包当前未做 Authenticode 签名（可在 Windows runner 用证书签名后补充）。
+
+## 4. 本地打包与冒烟检查
+
+```bash
+# 版本/tag/生成文件
+python3 tools/check_version.py v1.0.2
+python3 tools/fix_frb_loader.py
+
+# Linux 客户端
+cd flutter/uchat_app
+flutter --no-version-check pub get --enforce-lockfile
+flutter --no-version-check build linux --release
+cd ../..
+./packaging/linux/build-tarball.sh x64
+./packaging/linux/build-deb.sh amd64 x64
+./packaging/linux/build-appimage.sh x64
+
+# 服务端（在已安装 Rust 的 Linux 环境）
+SQLX_OFFLINE=true cargo build --locked --release -p uchat-server \
+  --no-default-features --features postgres,session-redis,cache-redis
+SQLX_OFFLINE=true cargo build --locked --release -p uchat-admin
+UCHAT_SKIP_BUILD=1 ./packaging/server/build-tarball.sh x64
+UCHAT_SKIP_BUILD=1 ./packaging/server/build-deb.sh amd64 x64
+```
+
+检查项：
+
+- `bash -n deploy/install-server.sh packaging/**/*.sh`
+- `python3 tools/check_release_assets.py dist`（在 CI 汇总全部平台资产后）
+- 在临时容器验证 tarball/deb 的安装与 `--uninstall --purge`
+
+## 5. 发布 v1.0.2 步骤
+
+当前仓库本地已准备代码与流水线；因为未执行 push，需要维护者在确认后执行：
+
+```bash
+# 确认当前分支与版本
+git status
+python3 tools/check_version.py v1.0.2
+
+# 同步到远端并推送 tag（会触发 Release 工作流；请确认 origin 权限）
+git push origin master
+git tag -f -a v1.0.2 -m "Uchat v1.0.2"
+git push -f origin v1.0.2
+```
+
+工作流完成后在 GitHub Releases 草稿中检查资产/签名/Changelog，再点击 Publish release。若需 GPG 签名 `SHA256SUMS`，可沿用 rsterm 的方式在流水线增加 `GPG_PRIVATE_KEY` 步骤；当前默认不签名。

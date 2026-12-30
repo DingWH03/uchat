@@ -44,11 +44,27 @@ android {
         manifestPlaceholders["JPUSH_CHANNEL"] = jpushChannel
     }
 
+    val releaseKeystore = System.getenv("UCHAT_ANDROID_KEYSTORE")?.takeIf { it.isNotBlank() }
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("UCHAT_ANDROID_STORE_PASSWORD")
+                keyAlias = System.getenv("UCHAT_ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("UCHAT_ANDROID_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // CI release builds inject UCHAT_ANDROID_KEYSTORE and credentials;
+            // local/PR builds fall back to debug signing when unset.
+            signingConfig = if (releaseKeystore != null) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

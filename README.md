@@ -35,7 +35,9 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 ├── flutter/
 │   └── uchat_app/              # Flutter 应用；rust/ 为根 workspace 成员（共享 Cargo.lock）
 ├── docs/                       # 工程文档、ADR、API 文档与迭代计划
-├── tools/                      # 数据库初始化、版本/OpenAPI 与 E2E 工具
+├── deploy/                     # 服务端 curl 安装/卸载脚本
+├── packaging/                  # 服务端 deb/tarball、客户端 Linux/Windows/Android 打包
+├── tools/                      # 数据库初始化、版本/OpenAPI、发布资产与 E2E 工具
 ├── .sqlx/                      # SQLx 离线查询缓存（当前为 PostgreSQL）
 ├── Cargo.toml / Cargo.lock     # 根 workspace（含 Flutter Rust bridge，单锁文件）
 ├── clippy.toml / .editorconfig / .gitattributes / .cargo/audit.toml
@@ -94,6 +96,14 @@ RUST_LOG=info cargo run -p uchat-admin
 ```
 
 浏览器打开 `http://127.0.0.1:25600/admin/`，使用管理员账号登录。部署时请将管理服务与内部管理端口限制在内网/回环/VPN 后（详见 [admin/README.md](admin/README.md) 与 ADR-0003）。
+
+### 部署服务端与安装客户端
+
+v1.0.2 提供多种发布方式：
+
+- 服务端：`.deb`（`uchat-server_<version>-1_amd64.deb`）、`curl` 一键安装脚本（`deploy/install-server.sh`，含 systemd 单元、`--uninstall/--purge`）、便携 tarball 与 Dockerfile。完整步骤、配置、反向代理、升级/卸载见 [docs/deployment.md](docs/deployment.md)。
+- 客户端：Linux AppImage / `.deb` / tarball；Windows portable zip / 单文件 portable exe / Inno Setup 安装版；Android split-per-abi APK。客户端命名、构建与真机/Jpush 配置见 [docs/deployment.md](docs/deployment.md) 与 [flutter/uchat_app/README.md](flutter/uchat_app/README.md)。
+- 维护者发布流程、tag/secrets 与资产校验见 [docs/release-process.md](docs/release-process.md)。
 
 ### 构建 / 运行 Flutter 应用
 

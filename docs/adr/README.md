@@ -10,6 +10,7 @@
 | [0002](0002-websocket-protocol.md) | 统一 WebSocket 协议并引入版本/大小约束 | Accepted | 统一二进制帧 FrameCodec、协议版本、帧上限 |
 | [0003](0003-admin-panel-service.md) | 独立 Rust 管理面板服务与内部管理 API 监听 | Accepted | uchat-admin、内部管理端口、同源代理、CSRF/安全头 |
 | [0004](0004-shared-logging-and-workspace.md) | 统一 Workspace、共享日志与前后端诊断 | Accepted | uchat_logging、异步轮转日志、诊断脱敏、单 workspace |
+| [0005](0005-release-packaging.md) | 客户端与服务端发布产物形态 | Accepted | AppImage/deb/tarball、Windows portable/installer、Android APK、systemd/curl 服务端部署 |
 
 ## 状态约定
 

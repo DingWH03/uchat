@@ -1,0 +1,30 @@
+// The Android Gradle Plugin builds the native Rust bridge with the Android NDK.
+plugins {
+    id 'com.android.library'
+}
+
+group 'com.flutter_rust_bridge.rust_lib_uchat_app'
+version '1.0'
+
+android {
+    if (project.android.hasProperty("namespace")) {
+        namespace 'com.flutter_rust_bridge.rust_lib_uchat_app'
+    }
+    compileSdk 36
+    ndkVersion android.ndkVersion
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        minSdk 19
+    }
+}
+
+apply from: "../cargokit/gradle/plugin.gradle"
+cargokit {
+    manifestDir = "../../rust"
+    libname = "uchat_app_native"
+}

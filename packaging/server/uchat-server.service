@@ -1,0 +1,26 @@
+[Unit]
+Description=Uchat realtime messaging server
+Documentation=https://github.com/DingWH03/uchat
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/uchat/config.toml
+
+[Service]
+Type=simple
+User=uchat
+Group=uchat
+WorkingDirectory=/var/lib/uchat
+Environment=CONFIG_PATH=/etc/uchat/config.toml
+Environment=UCHAT_LOG_DIR=/var/log/uchat
+ExecStart=/usr/bin/uchat-server
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/uchat /var/log/uchat
+
+[Install]
+WantedBy=multi-user.target

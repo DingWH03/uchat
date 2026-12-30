@@ -213,6 +213,12 @@ flowchart LR
 - **Flutter 前端**：FRB 在 `init_client`/`reset_client` 时初始化 `<data_dir>/logs/uchat.log`，暴露 `log_message`、`diagnostics_log_path`、`diagnostics_log_tail`；Dart `LogService` 转发 UI/Flutter 错误并在个人页“诊断日志”展示路径与已脱敏日志尾部（`UCHAT_LOG_DIR` 可覆盖目录）。日志尾部读取会脱敏 `Authorization`、常见 `*token/*secret/*password` 赋值与私钥块。
 - **Panic 与退出**：初始化时安装 panic hook；服务端与管理服务收到 SIGINT/SIGTERM 优雅关闭后调用 `uchat_logging::shutdown()` 刷盘并 join writer 线程。
 
+## 2.9 发布与部署
+
+- **服务端**：`uchat-server` + `uchat-admin` 以 Linux systemd 部署为主：`packaging/server/build-tarball.sh` 生成便携 tarball（含 `config.toml.example`、systemd 单元、`install-server.sh`），`build-deb.sh` 生成 `.deb`（postinst 创建用户/目录/配置模板，purge 清理）；`deploy/install-server.sh` 支持 curl 一键下载、SHA256 校验、`--config/--enable/--uninstall/--purge`。Dockerfile 继续支持容器部署。
+- **客户端**：Linux 通过 `packaging/linux/` 生成 tarball、AppImage、`.deb`；Windows 通过 `flutter/uchat_app/windows` runner 与 `packaging/windows/build-windows.ps1` 生成 portable zip、7-Zip SFX 单文件便携 exe、Inno Setup 安装版；Android 通过 cargokit 构建 Rust/NDK 动态库并由 `packaging/android/collect-apks.sh` 校验并收集 split-per-abi APK。
+- **工具链**：`flutter/uchat_app/rust_builder` 使用 cargokit 在 Flutter 构建中自动编译 `uchat_app_native`；FRB 2.13 在虚拟 workspace 下的 loader stem 退化由 `tools/fix_frb_loader.py --fix` 修正并在 CI 校验。`.github/workflows/release.yml` 在 `v*` tag 触发质量门禁、多平台构建、资产校验、`SHA256SUMS` 与 draft GitHub Release。详见 [deployment.md](deployment.md) 与 [release-process.md](release-process.md)。
+
 ## 3. 模块职责与目录
 
 ```text
@@ -232,7 +238,9 @@ flowchart LR
 │   ├── api/                    # OpenAPI 生成文档
 │   ├── adr/                    # 架构决策记录
 │   └── ...
-├── tools/                      # 数据库初始化、OpenAPI 转 Markdown、版本/E2E 脚本
+├── deploy/                     # 服务端 curl 安装/卸载脚本
+├── packaging/                  # 服务端 deb/tarball、客户端 Linux/Windows/Android 打包
+├── tools/                      # 数据库初始化、OpenAPI、版本/发布资产与 E2E 脚本
 ├── .sqlx/                      # SQLx 离线查询缓存（当前仅 PostgreSQL）
 ├── Cargo.toml / Cargo.lock     # 根 workspace（含 Flutter bridge，单锁文件）
 ├── clippy.toml / .editorconfig / .gitattributes / .cargo/audit.toml

@@ -1,0 +1,25 @@
+[Unit]
+Description=Uchat admin panel proxy
+Documentation=https://github.com/DingWH03/uchat
+Wants=network-online.target
+After=network-online.target uchat-server.service
+ConditionPathExists=/etc/uchat/config.toml
+
+[Service]
+Type=simple
+User=uchat
+Group=uchat
+Environment=UCHAT_ADMIN_LISTEN=127.0.0.1:25600
+Environment=UCHAT_ADMIN_UPSTREAM=http://127.0.0.1:25598
+Environment=UCHAT_LOG_DIR=/var/log/uchat
+ExecStart=/usr/bin/uchat-admin
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/log/uchat
+
+[Install]
+WantedBy=multi-user.target

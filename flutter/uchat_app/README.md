@@ -29,13 +29,15 @@ docker run --rm -v "$PWD"/../..:/workspace -w /workspace/flutter/uchat_app \
 ```bash
 cd flutter/uchat_app
 flutter_rust_bridge_codegen generate
+cd ../..
+python3 tools/fix_frb_loader.py --fix
 ```
 
 ## 日志与诊断
 
 Rust 桥接在初始化客户端时把日志写入 `<app data>/logs/uchat.log`（可用 `UCHAT_LOG_DIR` 覆盖），并暴露 `log_message` / `diagnostics_log_path` / `diagnostics_log_tail`。Flutter `LogService` 负责转发 UI 异常与日志；个人页“诊断日志”可查看日志路径和脱敏后的尾部内容。服务端/管理服务默认分别写 `logs/uchat-server.log` / `logs/uchat-admin.log`，支持 `UCHAT_LOG_*` 环境变量与 `[log]` 配置。
 
-构建 Linux 版本可使用 `./build.sh`（需要本机/容器具备 Flutter Linux 桌面依赖与 Rust 工具链）。
+构建 Linux/Windows/Android 发布版时，`rust_builder` 通过 cargokit 自动编译并打包 Rust bridge（`libuchat_app_native.so` / `uchat_app_native.dll`）。Linux 打包脚本位于仓库 `packaging/linux/`，Windows 在 `packaging/windows/`，Android 使用 `packaging/android/collect-apks.sh`；完整发布与安装说明见 `docs/deployment.md` 与 `docs/release-process.md`。
 
 ## 推送（极光 JPush）
 

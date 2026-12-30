@@ -12,6 +12,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+_暂无未发布变更。_
+
+## [1.0.2] - 2026-12-30
+
+### Release / Packaging (2026-12-30)
+- 服务端发布：新增 `uchat-server_<version>_linux-x64.tar.gz`、`uchat-server_<version>-1_amd64.deb`、systemd 单元（`uchat-server.service`/`uchat-admin.service`）、`deploy/install-server.sh`（curl 一键安装、SHA256 校验、`--config/--enable/--uninstall/--purge`）与 [docs/deployment.md](docs/deployment.md) 部署手册；默认发布 PostgreSQL feature，支持通过 `UCHAT_SERVER_FEATURES` 构建 MySQL 版本。
+- Linux 客户端发布：通过 cargokit 自动打包 Rust bridge 动态库，新增 portable tarball、AppImage 与 `.deb` 打包脚本（`packaging/linux/`）。
+- Windows 客户端发布：新增 Flutter Windows runner 与 `packaging/windows/build-windows.ps1`，生成 portable zip、7-Zip SFX 单文件 portable exe 与 Inno Setup 安装版；内置 `third_party/7zip-sfx` 与 MSVC runtime 打包逻辑。
+- Android 发布：新增 release keystore 环境变量签名配置、split-per-abi APK 收集与 `libuchat_app_native.so` 校验脚本；新增 FRB loader stem 修正与校验脚本 `tools/fix_frb_loader.py`。
+- 新增 `.github/workflows/release.yml`（tag 触发、质量门禁、多平台构建、资产校验、SHA256SUMS、draft GitHub Release）与 `docs/release-process.md`；CI 校验 `fix_frb_loader.py`。
+- 客户端 `reqwest` 切换 rustls（移除 OpenSSL 跨平台构建依赖）；更新 Flutter `build.sh` 使用 cargokit。
 ### Engineering / Logging (2026-12-30)
 - 新增共享 `crate/uchat_logging`：非阻塞有界队列 + 后台批量落盘、按大小轮转、文件数量/保留天数清理、控制台镜像、panic hook、`UCHAT_LOG_*`（`RUST_LOG` 级别回退）配置、常见凭据与私钥脱敏、有界日志尾读取；含 9 个单元测试。
 - 服务端/管理服务接入：移除 `env_logger`；`uchat-server` 新增 `[log]` 配置与 `LoggingConfig`，`bin/server` 拆分为 `uchat_server` 库目标 + 薄 `main.rs`；`uchat-admin` 改为无 panic 配置解析与优雅关闭，退出时 flush/join 日志线程。

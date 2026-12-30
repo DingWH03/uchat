@@ -451,3 +451,9 @@
   - 默认配置下客户端可按文档连接到服务端；关键页面有 widget/单元测试；
   - 中文硬编码迁移有清晰范围与 l10n 资源；错误状态可感知且不丢用户输入；
   - 新增功能与 Rust API/FRB/文档同步，不破坏已有测试。
+
+
+## 5. 发布与工程化进展（2026-12-30）
+
+- 已建立 v1.0.2 多形态发布：服务端 tarball / `.deb` / curl 一键脚本（systemd、`--uninstall/--purge`）/ Dockerfile；客户端 Linux AppImage、`.deb`、tarball，Windows portable zip/单文件 portable exe/Inno Setup 安装版，Android split-per-abi APK（keystore secrets 可配置）。
+- 新增 `.github/workflows/release.yml` 与 `docs/deployment.md` / `docs/release-process.md`；详见 `docs/adr/0005-release-packaging.md`。

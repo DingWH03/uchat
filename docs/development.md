@@ -203,6 +203,7 @@ apns_production = false
 - `crate/uchat_model`：服务端与客户端共享的数据模型、REST DTO、二进制帧、事件结构。修改协议/模型时，同时检查服务端、客户端与 Flutter FRB 生成文件。
 - `crate/uchat_logging`：前后端共享日志 crate（异步写队列、轮转、保留清理、脱敏尾部、panic hook、环境变量配置）；服务端/管理服务/bridge 共用，修改后需跑 `cargo test -p uchat_logging`。
 - `lib/uchat_client`：客户端业务核心，负责 HTTP API、WebSocket、同步、SQLite 存储与本地状态。业务状态和持久化放在 Rust 侧；Flutter 只做展示与交互。
+- `flutter/uchat_app/rust_builder`：cargokit 构建插件，在 Flutter Linux/Windows/Android release 构建时自动编译 `uchat_app_native` 并打包动态库。
 - `flutter/uchat_app/rust`：FRB 桥接层（根 workspace 成员），负责客户端单例、DTO 映射、事件流与日志初始化/诊断 API；使用匹配的 `flutter_rust_bridge_codegen 2.13.0` 生成绑定。
 - `bin/server`：axum 主服务，lib `uchat_server`（模块复用/集成测试）+ 薄 `main.rs`（参数、配置、日志、退出码）。路由在 `server/route/`，请求处理在 `api/handler/`，业务编排在 `api/request/` 与 `api/manager/`，数据层在 `db/`；同时监听公网 API（不挂载管理路由）与内部管理 API（`[admin].address`）。
 - `bin/admin`：独立管理服务 `uchat-admin`（axum），提供 `admin/` 静态面板并同源代理白名单 `/auth/*` 与 `/manager/**` 到主服务内部管理监听；支持 `UCHAT_ADMIN_LISTEN`、`UCHAT_ADMIN_UPSTREAM`。
@@ -219,7 +220,7 @@ apns_production = false
    flutter pub get
    flutter_rust_bridge_codegen generate
    ```
-   生成器需要 `cargo-expand`；容器内可将宿主 `~/.cargo/bin/cargo-expand` 挂载到 `/home/dev/.cargo/bin` 并设置 `CARGO_NET_OFFLINE=true`。bridge 已并入根 workspace，生成后执行 `cargo fmt --all`、`flutter analyze`/`flutter test` 并确认根 `Cargo.lock` 同步。
+   生成器需要 `cargo-expand`；容器内可将宿主 `~/.cargo/bin/cargo-expand` 挂载到 `/home/dev/.cargo/bin` 并设置 `CARGO_NET_OFFLINE=true`。bridge 已并入根 workspace，生成后必须执行 `python3 tools/fix_frb_loader.py --fix` 修正 FRB 2.13 在虚拟 workspace 中退化的 `stem: UNKNOWN`，再执行 `cargo fmt --all`、`flutter analyze`/`flutter test` 并确认根 `Cargo.lock` 同步；CI 会用 `python3 tools/fix_frb_loader.py` 校验。
 
 2. **OpenAPI 文档**：
    - 服务端启用 `swagger` feature 运行时提供 `/swagger` 与 `/api-docs/openapi.json`；预生成 JSON/Markdown 位于 `docs/api/`。
@@ -240,7 +241,8 @@ apns_production = false
    RUST_LOG=info cargo run -p uchat-admin
    ```
 
-4. **数据库迁移**：`bin/server/migrations/postgres` 与 `migrations/mysql` 为版本化迁移源；修改表结构时新增递增版本 SQL，服务端启动自动应用，`tools/init_*.py` 复用同一批文件。`tools/check_version.py` 校验根 `VERSION` 与各 package/pubspec 版本一致；CI 定义见 `.github/workflows/ci.yml`。
+4. **数据库迁移**：`bin/server/migrations/postgres` 与 `migrations/mysql` 为版本化迁移源；修改表结构时新增递增版本 SQL，服务端启动自动应用，`tools/init_*.py` 复用同一批文件。`tools/check_version.py`（可加 `vX.Y.Z` 参数）校验根 `VERSION` 与各 package/pubspec 版本一致；CI 定义见 `.github/workflows/ci.yml`。
+5. **发布打包**：`deploy/install-server.sh`、`packaging/server/`（tarball/deb）、`packaging/linux/`（tarball/deb/AppImage）、`packaging/windows/`（zip/portable exe/Inno Setup）、`packaging/android/collect-apks.sh`；`.github/workflows/release.yml` 在 `v*` tag 触发，版本/Changelog/资产校验详见 [release-process.md](release-process.md)。
 
 ## 4. 分支、提交与协作约定
 
@@ -313,6 +315,7 @@ flutter pub get && flutter analyze && flutter test
 - `cargo doc --locked --workspace --no-deps`（`RUSTDOCFLAGS=-D warnings`）
 - `node --check admin/app.js` 与 `tools/admin_browser_e2e.mjs`
 - Flutter stable `pub get --enforce-lockfile` / `flutter analyze` / `flutter test`（含关键路径/widget/日志与推送测试）
+- `python3 tools/fix_frb_loader.py`（校验 FRB loader stem 与代码生成版本）
 - OpenAPI 文档一致性：`cargo run --locked -p uchat-server --no-default-features --features postgres -- --print-openapi` 与 `docs/api/openapi.json` 做 `diff`
 - 工程配置：`clippy.toml`、`.editorconfig`、`.gitattributes`、`.cargo/audit.toml`、dependabot、Issue/PR 模板、`SECURITY.md`/`SUPPORT.md`
 

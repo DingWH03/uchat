@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Uchat
+Comment=Uchat real-time messaging client
+Exec=uchat
+Icon=uchat
+Terminal=false
+Categories=Network;InstantMessaging;
+StartupWMClass=uchat_app

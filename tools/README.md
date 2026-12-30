@@ -84,3 +84,25 @@ node tools/admin_browser_e2e.mjs
 - 环境变量 `UCHAT_LOG_LEVEL`（`RUST_LOG` 回退）、`UCHAT_LOG_DIR`、`UCHAT_LOG_CONSOLE`、`UCHAT_LOG_MAX_BYTES`、`UCHAT_LOG_MAX_FILES`、`UCHAT_LOG_MAX_AGE_DAYS`、`UCHAT_LOG_QUEUE_CAPACITY` 会覆盖默认配置；测试/容器可用 `UCHAT_LOG_DIR=/tmp/uchat-logs` 隔离目录。
 - Flutter 客户端日志在 `<data dir>/logs/uchat.log`，个人页“诊断日志”展示日志路径与经过脱敏的尾部；不要手工修改日志中的真实凭据。
 - 修改日志 crate 后运行 `cargo test -p uchat_logging`。
+
+
+## 7. 发布资产与 FRB 校验
+
+```bash
+# 版本/tag 与 CHANGELOG 段落
+python3 tools/check_version.py v1.0.2
+python3 tools/extract_changelog.py 1.0.2
+
+# FRB 2.13 在统一 workspace 中生成的 loader stem 修正/检查
+python3 tools/fix_frb_loader.py --fix
+python3 tools/fix_frb_loader.py
+
+# 汇总全部平台产物后的发布校验（在 CI publish job 执行）
+python3 tools/check_release_assets.py dist
+
+# 服务端本地打包（Linux）
+UCHAT_SKIP_BUILD=1 ./packaging/server/build-tarball.sh x64
+UCHAT_SKIP_BUILD=1 ./packaging/server/build-deb.sh amd64 x64
+```
+
+发布流程与产物命名见 [../docs/release-process.md](../docs/release-process.md) 与 [../docs/deployment.md](../docs/deployment.md)。

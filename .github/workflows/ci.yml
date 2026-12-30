@@ -4,6 +4,7 @@ on:
   push:
     branches: [master, main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -19,6 +20,8 @@ jobs:
           components: rustfmt, clippy
       - name: Version consistency
         run: python3 tools/check_version.py
+      - name: FRB generated loader check
+        run: python3 tools/fix_frb_loader.py
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Check workspace

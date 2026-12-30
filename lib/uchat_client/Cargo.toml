@@ -9,7 +9,7 @@ crate-type = ["cdylib", "staticlib", "lib"]
 
 [dependencies]
 uchat_model = { path = "../../crate/uchat_model", default-features = false }
-reqwest = { version = "0.12.19", features = ["json", "cookies", "multipart"] }
+reqwest = { version = "0.12.19", default-features = false, features = ["json", "cookies", "multipart", "rustls-tls-native-roots", "http2", "charset"] }
 tokio-tungstenite = { version = "0.26.2", features = ["rustls-tls-native-roots"] }
 tungstenite = "0.26.2"
 serde = { version = "1.0.219", features = ["derive"] }
