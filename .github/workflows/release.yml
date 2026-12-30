@@ -125,12 +125,14 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@v2
+      - name: Check Rust bridge for Windows
+        run: cargo check --locked -p uchat_app_native --target x86_64-pc-windows-msvc
       - name: Build Windows bundle
         working-directory: flutter/uchat_app
         shell: pwsh
         run: |
           flutter --no-version-check pub get --enforce-lockfile
-          flutter --no-version-check build windows --release
+          flutter --no-version-check build windows --release --verbose
       - name: Package portable zip/exe and Inno Setup installer
         shell: pwsh
         run: ./packaging/windows/build-windows.ps1

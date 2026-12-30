@@ -5,7 +5,7 @@ edition = "2024"
 
 [dependencies]
 serde = "1.0.219"
-sqlx = { version = "0.8.6", features = ["runtime-tokio-native-tls", "macros"] }
+sqlx = { version = "0.8.6", features = ["runtime-tokio-native-tls", "macros"], optional = true }
 utoipa = "5.4.0"
 axum = "0.8.4"
 chrono = { version = "0.4.41", features = ["serde"] }
@@ -13,5 +13,5 @@ byteorder = "1.5.0"
 
 [features]
 default = []
-mysql = ["sqlx/mysql"]
-postgres = ["sqlx/postgres"]
+mysql = ["dep:sqlx", "sqlx/mysql"]
+postgres = ["dep:sqlx", "sqlx/postgres"]
