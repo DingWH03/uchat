@@ -5,13 +5,17 @@
 use std::sync::Arc;
 
 use axum::extract::ws::Message;
+#[cfg(feature = "redis-support")]
 use log::{debug, warn};
+#[cfg(feature = "redis-support")]
 use serde::{Deserialize, Serialize};
 
 use crate::session::{SessionConfig, SessionManagerTrait};
 
+#[cfg(feature = "redis-support")]
 const EVENT_CHANNEL: &str = "uchat:ws:broadcast";
 
+#[cfg(feature = "redis-support")]
 #[derive(Clone, Serialize, Deserialize)]
 struct BroadcastEnvelope {
     origin: String,
@@ -21,6 +25,7 @@ struct BroadcastEnvelope {
 
 #[derive(Clone)]
 pub struct EventBus {
+    #[cfg(feature = "redis-support")]
     instance_id: String,
     #[cfg(feature = "redis-support")]
     redis: Option<RedisBus>,
@@ -37,6 +42,7 @@ struct RedisBus {
 impl EventBus {
     pub fn local() -> Self {
         Self {
+            #[cfg(feature = "redis-support")]
             instance_id: uuid::Uuid::new_v4().to_string(),
             #[cfg(feature = "redis-support")]
             redis: None,
@@ -44,6 +50,7 @@ impl EventBus {
     }
 
     pub async fn from_url(url: &str) -> anyhow::Result<Self> {
+        #[allow(unused_mut)]
         let mut bus = Self::local();
         #[cfg(feature = "redis-support")]
         {
