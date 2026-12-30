@@ -127,7 +127,7 @@ if (-not $iscc) {
 }
 if (-not $iscc) { throw "Inno Setup 6 (ISCC.exe) not found" }
 $issPath = Join-Path $PSScriptRoot "Uchat.iss"
-$iconPath = Join-Path $Root "flutter\windows\runner\resources\app_icon.ico"
+$iconPath = Join-Path $Root "flutter\uchat_app\windows\runner\resources\app_icon.ico"
 & $iscc "/DAppVersion=$Version" "/DSourceDir=$appDir" "/DOutputDir=$DistDir" "/DIconFile=$iconPath" $issPath
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
 $setupExe = Join-Path $DistDir "Uchat_${Version}_windows-x64-setup.exe"
