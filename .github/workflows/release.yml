@@ -64,7 +64,7 @@ jobs:
           ./packaging/server/build-deb.sh amd64 x64
           bash -n deploy/install-server.sh
           ./deploy/install-server.sh --help >/dev/null
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-server-linux
           path: |
@@ -113,7 +113,7 @@ jobs:
           ./packaging/linux/build-tarball.sh x64
           ./packaging/linux/build-deb.sh amd64 x64
           ./packaging/linux/build-appimage.sh x64
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-client-linux
           path: |
@@ -170,7 +170,7 @@ jobs:
       - name: Package portable zip/exe and Inno Setup installer
         shell: pwsh
         run: ./packaging/windows/build-windows.ps1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-client-windows
           path: dist/Uchat_*_windows-x64-*
@@ -260,7 +260,7 @@ jobs:
           else
             echo "::warning::apksigner not found; skip APK signature verification"
           fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-client-android
           path: dist/Uchat_*_android-*.apk
