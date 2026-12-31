@@ -317,6 +317,11 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     }
     if (!mounted) return;
     var pushEnabled = settings.pushEnabled;
+    var notifyPrivate = settings.notifyPrivate;
+    var notifyGroup = settings.notifyGroup;
+    int? quietStart = settings.quietStartMinute;
+    int? quietEnd = settings.quietEndMinute;
+    final timezoneOffset = DateTime.now().timeZoneOffset.inMinutes;
     var dndHours = 0;
     final until = settings.dndUntil;
     if (until != null && until > DateTime.now().millisecondsSinceEpoch) {
@@ -342,6 +347,64 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                 title: Text(context.tr('推送通知')),
                 value: pushEnabled,
                 onChanged: (v) => setDialogState(() => pushEnabled = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.tr('私聊推送')),
+                value: notifyPrivate,
+                onChanged: (v) => setDialogState(() => notifyPrivate = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.tr('群聊推送')),
+                value: notifyGroup,
+                onChanged: (v) => setDialogState(() => notifyGroup = v),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.tr('静默时段开始')),
+                trailing: Text(
+                  quietStart == null
+                      ? context.tr('未设置')
+                      : '${(quietStart! ~/ 60).toString().padLeft(2, '0')}:${(quietStart! % 60).toString().padLeft(2, '0')}',
+                ),
+                onTap: () async {
+                  final picked = await showTimePicker(
+                    context: context,
+                    initialTime: TimeOfDay(
+                      hour: (quietStart ?? 1320) ~/ 60,
+                      minute: (quietStart ?? 1320) % 60,
+                    ),
+                  );
+                  if (picked != null) {
+                    setDialogState(
+                      () => quietStart = picked.hour * 60 + picked.minute,
+                    );
+                  }
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.tr('静默时段结束')),
+                trailing: Text(
+                  quietEnd == null
+                      ? context.tr('未设置')
+                      : '${(quietEnd! ~/ 60).toString().padLeft(2, '0')}:${(quietEnd! % 60).toString().padLeft(2, '0')}',
+                ),
+                onTap: () async {
+                  final picked = await showTimePicker(
+                    context: context,
+                    initialTime: TimeOfDay(
+                      hour: (quietEnd ?? 420) ~/ 60,
+                      minute: (quietEnd ?? 420) % 60,
+                    ),
+                  );
+                  if (picked != null) {
+                    setDialogState(
+                      () => quietEnd = picked.hour * 60 + picked.minute,
+                    );
+                  }
+                },
               ),
               DropdownButtonFormField<int>(
                 initialValue: dndHours,
@@ -374,6 +437,11 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                   await repo.updateNotificationSettings(
                     pushEnabled: pushEnabled,
                     dndUntil: dndUntil,
+                    notifyPrivate: notifyPrivate,
+                    notifyGroup: notifyGroup,
+                    quietStartMinute: quietStart,
+                    quietEndMinute: quietEnd,
+                    timezoneOffsetMinutes: timezoneOffset,
                   );
                   if (dialogContext.mounted) {
                     Navigator.pop(dialogContext);

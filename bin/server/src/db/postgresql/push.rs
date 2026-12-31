@@ -210,16 +210,32 @@ impl PushDB for PgSqlDB {
         &self,
         user_id: u32,
     ) -> Result<NotificationSettings, DBError> {
-        let row: Option<(bool, Option<i64>)> = sqlx::query_as(
-            "SELECT push_enabled, dnd_until FROM user_notification_settings WHERE user_id = $1",
-        )
-        .bind(user_id as i32)
-        .fetch_optional(&self.pool)
-        .await?;
+        let row: Option<(bool, Option<i64>, bool, bool, Option<i32>, Option<i32>, i32)> =
+            sqlx::query_as(
+                "SELECT push_enabled, dnd_until, notify_private, notify_group,
+                        quiet_start_minute, quiet_end_minute, timezone_offset_minutes
+                 FROM user_notification_settings WHERE user_id = $1",
+            )
+            .bind(user_id as i32)
+            .fetch_optional(&self.pool)
+            .await?;
         Ok(match row {
-            Some((push_enabled, dnd_until)) => NotificationSettings {
+            Some((
                 push_enabled,
                 dnd_until,
+                notify_private,
+                notify_group,
+                quiet_start_minute,
+                quiet_end_minute,
+                timezone_offset_minutes,
+            )) => NotificationSettings {
+                push_enabled,
+                dnd_until,
+                notify_private,
+                notify_group,
+                quiet_start_minute: quiet_start_minute.and_then(|v| u32::try_from(v).ok()),
+                quiet_end_minute: quiet_end_minute.and_then(|v| u32::try_from(v).ok()),
+                timezone_offset_minutes,
             },
             None => NotificationSettings::default(),
         })
@@ -228,26 +244,34 @@ impl PushDB for PgSqlDB {
     async fn update_notification_settings(
         &self,
         user_id: u32,
-        push_enabled: bool,
-        dnd_until: Option<i64>,
+        settings: &NotificationSettings,
     ) -> Result<NotificationSettings, DBError> {
         sqlx::query(
-            "INSERT INTO user_notification_settings (user_id, push_enabled, dnd_until, updated_at)
-             VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+            "INSERT INTO user_notification_settings
+                (user_id, push_enabled, dnd_until, notify_private, notify_group,
+                 quiet_start_minute, quiet_end_minute, timezone_offset_minutes, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
              ON CONFLICT (user_id) DO UPDATE SET
                 push_enabled = EXCLUDED.push_enabled,
                 dnd_until = EXCLUDED.dnd_until,
+                notify_private = EXCLUDED.notify_private,
+                notify_group = EXCLUDED.notify_group,
+                quiet_start_minute = EXCLUDED.quiet_start_minute,
+                quiet_end_minute = EXCLUDED.quiet_end_minute,
+                timezone_offset_minutes = EXCLUDED.timezone_offset_minutes,
                 updated_at = CURRENT_TIMESTAMP",
         )
         .bind(user_id as i32)
-        .bind(push_enabled)
-        .bind(dnd_until)
+        .bind(settings.push_enabled)
+        .bind(settings.dnd_until)
+        .bind(settings.notify_private)
+        .bind(settings.notify_group)
+        .bind(settings.quiet_start_minute.map(|v| v as i32))
+        .bind(settings.quiet_end_minute.map(|v| v as i32))
+        .bind(settings.timezone_offset_minutes)
         .execute(&self.pool)
         .await?;
-        Ok(NotificationSettings {
-            push_enabled,
-            dnd_until,
-        })
+        Ok(settings.clone())
     }
 
     async fn set_conversation_mute(
@@ -347,6 +371,28 @@ impl PushDB for PgSqlDB {
         if !settings.push_enabled || settings.dnd_until.is_some_and(|until| until > now) {
             return Ok(true);
         }
+        if is_group && !settings.notify_group {
+            return Ok(true);
+        }
+        if !is_group && !settings.notify_private {
+            return Ok(true);
+        }
+        if let (Some(start), Some(end)) = (settings.quiet_start_minute, settings.quiet_end_minute) {
+            let start = start.min(1439);
+            let end = end.min(1439);
+            if start != end {
+                let local_ms = now + i64::from(settings.timezone_offset_minutes) * 60_000;
+                let minute = (local_ms.div_euclid(60_000)).rem_euclid(1440) as u32;
+                let in_quiet = if start < end {
+                    minute >= start && minute < end
+                } else {
+                    minute >= start || minute < end
+                };
+                if in_quiet {
+                    return Ok(true);
+                }
+            }
+        }
         if is_mention {
             return Ok(false);
         }
@@ -354,5 +400,79 @@ impl PushDB for PgSqlDB {
             .get_conversation_mute(user_id, peer_id, is_group)
             .await?;
         Ok(mute.muted)
+    }
+
+    async fn list_dead_letter_pushes(
+        &self,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<uchat_model::PushDeadLetterInfo>, DBError> {
+        let rows: Vec<(i64, i64, i32, String, i32, Option<String>, i64)> = sqlx::query_as(
+            "SELECT id, original_id, user_id, payload, attempts, last_error, failed_at
+             FROM push_dead_letters
+             ORDER BY failed_at DESC, id DESC
+             LIMIT $1 OFFSET $2",
+        )
+        .bind(limit.clamp(1, 200) as i64)
+        .bind(offset as i64)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(id, original_id, user_id, payload, attempts, last_error, failed_at)| {
+                    uchat_model::PushDeadLetterInfo {
+                        id: id.max(0) as u64,
+                        original_id: original_id.max(0) as u64,
+                        user_id: user_id.max(0) as u32,
+                        payload,
+                        attempts: attempts.max(0) as u32,
+                        last_error,
+                        failed_at,
+                    }
+                },
+            )
+            .collect())
+    }
+
+    async fn retry_dead_letter_push(&self, id: u64, now: i64) -> Result<bool, DBError> {
+        let mut tx = self.pool.begin().await?;
+        let row: Option<(i64, i32, String)> = sqlx::query_as(
+            "SELECT original_id, user_id, payload FROM push_dead_letters WHERE id = $1 FOR UPDATE",
+        )
+        .bind(id as i64)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((original_id, user_id, payload)) = row else {
+            return Ok(false);
+        };
+        sqlx::query(
+            "INSERT INTO push_outbox (id, user_id, payload, attempts, next_attempt_at, last_error)
+             VALUES ($1, $2, $3, 0, $4, NULL)
+             ON CONFLICT (id) DO UPDATE SET
+                user_id = EXCLUDED.user_id, payload = EXCLUDED.payload,
+                attempts = 0, next_attempt_at = EXCLUDED.next_attempt_at,
+                last_error = NULL, locked_by = NULL, locked_until = NULL",
+        )
+        .bind(original_id)
+        .bind(user_id)
+        .bind(&payload)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("DELETE FROM push_dead_letters WHERE id = $1")
+            .bind(id as i64)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    async fn delete_dead_letter_push(&self, id: u64) -> Result<bool, DBError> {
+        let result = sqlx::query("DELETE FROM push_dead_letters WHERE id = $1")
+            .bind(id as i64)
+            .execute(&self.pool)
+            .await?;
+        Ok(result.rows_affected() > 0)
     }
 }

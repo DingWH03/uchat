@@ -143,6 +143,30 @@ jobs:
         run: |
           flutter --no-version-check pub get --enforce-lockfile
           flutter --no-version-check build windows --release
+      - name: Sign Windows binaries (optional)
+        shell: pwsh
+        env:
+          WINDOWS_SIGN_PFX_BASE64: ${{ secrets.WINDOWS_SIGN_PFX_BASE64 }}
+          WINDOWS_SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGN_PFX_PASSWORD }}
+          WINDOWS_SIGN_TIMESTAMP_URL: ${{ secrets.WINDOWS_SIGN_TIMESTAMP_URL }}
+        run: |
+          if (-not $env:WINDOWS_SIGN_PFX_BASE64) {
+            Write-Warning "WINDOWS_SIGN_PFX_BASE64 not configured; building unsigned Windows binaries."
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "uchat-sign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_SIGN_PFX_BASE64))
+          $signtool = (Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1).FullName
+          if (-not $signtool) { throw "signtool.exe not found" }
+          $ts = if ($env:WINDOWS_SIGN_TIMESTAMP_URL) { $env:WINDOWS_SIGN_TIMESTAMP_URL } else { "http://timestamp.digicert.com" }
+          $bundle = Join-Path (Get-Location) "flutter\uchat_app\build\windows\x64\runner\Release"
+          foreach ($file in @((Join-Path $bundle "uchat_app.exe"), (Join-Path $bundle "uchat_app_native.dll"))) {
+            if (Test-Path -LiteralPath $file) {
+              & $signtool sign /fd SHA256 /f $pfx /p $env:WINDOWS_SIGN_PFX_PASSWORD /tr $ts /td SHA256 $file
+              if ($LASTEXITCODE -ne 0) { throw "signtool failed for $file" }
+            }
+          }
+          Remove-Item -LiteralPath $pfx -Force
       - name: Package portable zip/exe and Inno Setup installer
         shell: pwsh
         run: ./packaging/windows/build-windows.ps1

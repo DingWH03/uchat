@@ -68,3 +68,7 @@ max_file_bytes = 5242880
 max_files = 5
 max_age_days = 7
 queue_capacity = 2048
+
+[archive]
+# 消息保留天数；0 表示禁用自动归档，>0 时后台每日将超期消息迁入 *_archive 表
+retention_days = 0

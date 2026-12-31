@@ -5,16 +5,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::ApiClient;
 use uchat_model::{
-    ConversationMuteInfo, ConversationReadCursor, FavoriteMessage, IdMessagePair,
+    ConversationMuteInfo, ConversationReadCursor, FavoriteMessage, GlobalSearchHit, IdMessagePair,
     MarkConversationRead, MediaUploadTicket, MessageChange, MessageReactionUpdate,
     NotificationSettings, ReactionGroup, SessionMessage,
     request::{
         AfterTimestampQuery, ConversationMuteRequest, ConversationReactionsQuery,
-        ConversationReadQuery, FavoriteMessageRequest, FavoritesQuery, ForwardMessageItem,
-        ForwardMessagesRequest, ForwardTarget, MediaCommitRequest, MediaUploadTicketRequest,
-        MessageChangeQuery, MessageReactionQuery, MessageRequest, PinMessageRequest,
-        PinnedMessagesQuery, ServerSearchQuery, SetReactionRequest,
-        UpdateNotificationSettingsRequest,
+        ConversationReadQuery, ExportMessagesQuery, FavoriteMessageRequest, FavoritesQuery,
+        ForwardMessageItem, ForwardMessagesRequest, ForwardTarget, GlobalSearchQuery,
+        MediaCommitRequest, MediaUploadTicketRequest, MessageChangeQuery, MessageReactionQuery,
+        MessageRequest, PinMessageRequest, PinnedMessagesQuery, ServerSearchQuery,
+        SetReactionRequest, UpdateNotificationSettingsRequest,
     },
 };
 
@@ -684,6 +684,52 @@ impl ApiClient {
         self.handle_response(resp).await
     }
 
+    pub async fn search_global_messages(
+        &self,
+        query: &str,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        before_group: Option<bool>,
+        limit: u32,
+    ) -> anyhow::Result<Vec<GlobalSearchHit>> {
+        let resp = self
+            .client
+            .get(self.url("/message/search/global"))
+            .query(&GlobalSearchQuery {
+                q: query.to_string(),
+                before_ts,
+                before_id,
+                before_group,
+                limit,
+            })
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
+    pub async fn export_conversation_messages(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        limit: u32,
+    ) -> anyhow::Result<Vec<SessionMessage>> {
+        let resp = self
+            .client
+            .get(self.url("/message/export"))
+            .query(&ExportMessagesQuery {
+                peer_id,
+                is_group,
+                before_ts,
+                before_id,
+                limit,
+            })
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
     pub async fn get_notification_settings(&self) -> anyhow::Result<NotificationSettings> {
         let resp = self
             .client
@@ -698,9 +744,37 @@ impl ApiClient {
         push_enabled: bool,
         dnd_until: Option<i64>,
     ) -> anyhow::Result<NotificationSettings> {
+        self.update_notification_settings_full(
+            push_enabled,
+            dnd_until,
+            None,
+            None,
+            None,
+            None,
+            None,
+        )
+        .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn update_notification_settings_full(
+        &self,
+        push_enabled: bool,
+        dnd_until: Option<i64>,
+        notify_private: Option<bool>,
+        notify_group: Option<bool>,
+        quiet_start_minute: Option<u32>,
+        quiet_end_minute: Option<u32>,
+        timezone_offset_minutes: Option<i32>,
+    ) -> anyhow::Result<NotificationSettings> {
         let body = UpdateNotificationSettingsRequest {
             push_enabled,
             dnd_until,
+            notify_private,
+            notify_group,
+            quiet_start_minute,
+            quiet_end_minute,
+            timezone_offset_minutes,
         };
         let resp = self
             .client

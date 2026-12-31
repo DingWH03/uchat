@@ -1,6 +1,6 @@
 # uchat-server
 
-## 版本: 1.0.4
+## 版本: 1.0.5
 
 ### /
 
@@ -605,6 +605,40 @@
     - `message`: string
     - `status`: boolean
 
+### /group/files
+
+- **方法**: DELETE
+- **标签**: request/group
+- **摘要**:
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `group_id`: integer
+    - `message_id`: integer
+- **响应**:
+  - **200**: 删除成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /group/info
 
 - **方法**: GET
@@ -1137,6 +1171,39 @@
 - **响应**:
   - **200**: 进程存活
 
+### /manager/audit-logs
+
+- **方法**: GET
+- **标签**: manager/audit
+- **摘要**:
+- **描述**:
+- **参数**:
+  - **limit** (query, ['integer', 'null'], optional):
+  - **offset** (query, ['integer', 'null'], optional):
+  - **action** (query, ['string', 'null'], optional):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /manager/message/group
 
 - **方法**: GET
@@ -1470,6 +1537,100 @@
     - `message`: string
     - `status`: boolean
 
+### /manager/push/dead-letters
+
+- **方法**: GET
+- **标签**: manager/push
+- **摘要**:
+- **描述**:
+- **参数**:
+  - **limit** (query, ['integer', 'null'], optional):
+  - **offset** (query, ['integer', 'null'], optional):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /manager/push/dead-letters
+
+- **方法**: DELETE
+- **标签**: manager/push
+- **摘要**:
+- **描述**:
+- **参数**:
+  - **id** (query, integer, required):
+- **响应**:
+  - **200**: 删除成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: integer
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /manager/push/dead-letters/retry
+
+- **方法**: POST
+- **标签**: manager/push
+- **摘要**:
+- **描述**:
+- **参数**:
+  - **id** (query, integer, required):
+- **响应**:
+  - **200**: 重新入队成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: integer
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /manager/user
 
 - **方法**: DELETE
@@ -1746,6 +1907,41 @@
     - `message`: string
     - `status`: boolean
   - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /message/export
+
+- **方法**: GET
+- **标签**: request/message
+- **摘要**:
+- **描述**:
+- **参数**:
+  - **peer_id** (query, integer, required):
+  - **is_group** (query, boolean, required):
+  - **before_ts** (query, ['integer', 'null'], optional):
+  - **before_id** (query, ['integer', 'null'], optional):
+  - **limit** (query, integer, optional):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 非群成员
     - **返回类型**: `application/json`
     - **返回结构**:
     - `code`: integer
@@ -2474,6 +2670,41 @@
     - `message`: string
     - `status`: boolean
 
+### /message/search/global
+
+- **方法**: GET
+- **标签**: request/message
+- **摘要**:
+- **描述**:
+- **参数**:
+  - **q** (query, string, required):
+  - **before_ts** (query, ['integer', 'null'], optional):
+  - **before_id** (query, ['integer', 'null'], optional):
+  - **before_group** (query, ['boolean', 'null'], optional):
+  - **limit** (query, integer, optional):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **400**: 关键字非法
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /message/user
 
 - **方法**: GET
@@ -2958,7 +3189,12 @@
     - `code`: integer
     - `data`: object
     - `dnd_until`: object
+    - `notify_group`: boolean
+    - `notify_private`: boolean
     - `push_enabled`: boolean
+    - `quiet_end_minute`: ['integer', 'null']
+    - `quiet_start_minute`: ['integer', 'null']
+    - `timezone_offset_minutes`: integer
     - `message`: string
     - `status`: boolean
   - **401**: 认证失败
@@ -2979,7 +3215,12 @@
   - **application/json**:
     - **字段**:
     - `dnd_until`: ['integer', 'null']
+    - `notify_group`: ['boolean', 'null']
+    - `notify_private`: ['boolean', 'null']
     - `push_enabled`: boolean
+    - `quiet_end_minute`: ['integer', 'null']
+    - `quiet_start_minute`: ['integer', 'null']
+    - `timezone_offset_minutes`: ['integer', 'null']
 - **响应**:
   - **200**: 保存成功
     - **返回类型**: `application/json`
@@ -2987,7 +3228,12 @@
     - `code`: integer
     - `data`: object
     - `dnd_until`: object
+    - `notify_group`: boolean
+    - `notify_private`: boolean
     - `push_enabled`: boolean
+    - `quiet_end_minute`: ['integer', 'null']
+    - `quiet_start_minute`: ['integer', 'null']
+    - `timezone_offset_minutes`: integer
     - `message`: string
     - `status`: boolean
   - **401**: 认证失败

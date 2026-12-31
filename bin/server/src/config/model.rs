@@ -14,6 +14,19 @@ pub struct AppConfig {
     pub push: PushConfig,
     #[serde(default)]
     pub log: LoggingConfig,
+    #[serde(default)]
+    pub archive: ArchiveConfig,
+}
+
+fn default_retention_days() -> u64 {
+    0
+}
+
+#[derive(Debug, Deserialize, Clone, Default)]
+pub struct ArchiveConfig {
+    /// 消息保留天数；0 表示不自动归档（默认）。
+    #[serde(default = "default_retention_days")]
+    pub retention_days: u64,
 }
 
 fn default_log_dir() -> String {

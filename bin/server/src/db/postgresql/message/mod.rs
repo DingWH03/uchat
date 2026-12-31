@@ -6,8 +6,8 @@ use async_trait::async_trait;
 use chrono::Utc;
 use std::collections::HashMap;
 use uchat_model::{
-    ConversationReadCursor, FavoriteMessage, IdMessagePair, MessageChange, MessageMeta,
-    MessageReactionUpdate, MessageType, ReactionGroup, SessionMessage,
+    ConversationReadCursor, FavoriteMessage, GlobalSearchHit, IdMessagePair, MessageChange,
+    MessageMeta, MessageReactionUpdate, MessageType, ReactionGroup, SessionMessage,
 };
 
 mod changes;
@@ -468,6 +468,42 @@ impl MessageDB for PgSqlDB {
             user_id, peer_id, is_group, query, before_ts, before_id, limit,
         )
         .await
+    }
+
+    async fn search_global_messages(
+        &self,
+        user_id: u32,
+        query: &str,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        before_group: Option<bool>,
+        limit: u32,
+    ) -> Result<Vec<GlobalSearchHit>, DBError> {
+        self.pg_search_global_messages(user_id, query, before_ts, before_id, before_group, limit)
+            .await
+    }
+
+    async fn export_conversation_messages(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        limit: u32,
+    ) -> Result<Vec<SessionMessage>, DBError> {
+        self.pg_export_conversation_messages(
+            user_id, peer_id, is_group, before_ts, before_id, limit,
+        )
+        .await
+    }
+
+    async fn archive_messages_before(
+        &self,
+        cutoff_ms: i64,
+        batch_size: u32,
+    ) -> Result<(u64, u64), DBError> {
+        self.pg_archive_messages_before(cutoff_ms, batch_size).await
     }
 
     async fn get_message_changes(

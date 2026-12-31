@@ -368,6 +368,26 @@ pub async fn search_server_messages(
     Ok(list.into_iter().map(ChatMessageDto::from).collect())
 }
 
+pub async fn search_global_messages_json(query: String, limit: u32) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let list = client
+        .search_global_messages(&query, None, None, None, limit)
+        .await?;
+    Ok(serde_json::to_string(&list)?)
+}
+
+pub async fn export_conversation_messages(
+    peer_id: u32,
+    is_group: bool,
+    limit: u32,
+) -> anyhow::Result<Vec<ChatMessageDto>> {
+    let client = get_client().await?;
+    let list = client
+        .export_conversation_messages(peer_id, is_group, None, None, limit)
+        .await?;
+    Ok(list.into_iter().map(ChatMessageDto::from).collect())
+}
+
 pub async fn get_notification_settings_json() -> anyhow::Result<String> {
     let client = get_client().await?;
     let settings = client.get_notification_settings().await?;
@@ -377,12 +397,30 @@ pub async fn get_notification_settings_json() -> anyhow::Result<String> {
 pub async fn update_notification_settings_json(
     push_enabled: bool,
     dnd_until: Option<i64>,
+    notify_private: Option<bool>,
+    notify_group: Option<bool>,
+    quiet_start_minute: Option<u32>,
+    quiet_end_minute: Option<u32>,
+    timezone_offset_minutes: Option<i32>,
 ) -> anyhow::Result<String> {
     let client = get_client().await?;
     let settings = client
-        .update_notification_settings(push_enabled, dnd_until)
+        .update_notification_settings_full(
+            push_enabled,
+            dnd_until,
+            notify_private,
+            notify_group,
+            quiet_start_minute,
+            quiet_end_minute,
+            timezone_offset_minutes,
+        )
         .await?;
     Ok(serde_json::to_string(&settings)?)
+}
+
+pub async fn delete_group_file_json(group_id: u32, message_id: u64) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.api.delete_group_file(group_id, message_id).await
 }
 
 pub async fn get_conversation_mute_json(peer_id: u32, is_group: bool) -> anyhow::Result<String> {

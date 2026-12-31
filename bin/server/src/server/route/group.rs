@@ -65,6 +65,7 @@ pub fn router() -> Router {
         )
         .route(
             "/files",
-            get(handler::request::group::manage::handle_group_files),
+            get(handler::request::group::manage::handle_group_files)
+                .delete(handler::request::group::manage::handle_delete_group_file),
         )
 }

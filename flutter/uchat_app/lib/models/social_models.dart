@@ -250,13 +250,32 @@ class UserSessionItem {
 class NotificationSettingsItem {
   final bool pushEnabled;
   final int? dndUntil;
+  final bool notifyPrivate;
+  final bool notifyGroup;
+  final int? quietStartMinute;
+  final int? quietEndMinute;
+  final int timezoneOffsetMinutes;
 
-  const NotificationSettingsItem({required this.pushEnabled, this.dndUntil});
+  const NotificationSettingsItem({
+    required this.pushEnabled,
+    this.dndUntil,
+    this.notifyPrivate = true,
+    this.notifyGroup = true,
+    this.quietStartMinute,
+    this.quietEndMinute,
+    this.timezoneOffsetMinutes = 0,
+  });
 
   factory NotificationSettingsItem.fromJson(Map<String, dynamic> json) =>
       NotificationSettingsItem(
         pushEnabled: json['push_enabled'] != false,
         dndUntil: (json['dnd_until'] as num?)?.toInt(),
+        notifyPrivate: json['notify_private'] != false,
+        notifyGroup: json['notify_group'] != false,
+        quietStartMinute: (json['quiet_start_minute'] as num?)?.toInt(),
+        quietEndMinute: (json['quiet_end_minute'] as num?)?.toInt(),
+        timezoneOffsetMinutes:
+            (json['timezone_offset_minutes'] as num?)?.toInt() ?? 0,
       );
 }
 
@@ -279,5 +298,24 @@ class ConversationMuteItem {
         isGroup: json['is_group'] == true,
         muted: json['muted'] == true,
         mutedUntil: (json['muted_until'] as num?)?.toInt(),
+      );
+}
+
+class GlobalSearchHitItem {
+  final int peerId;
+  final bool isGroup;
+  final ChatMessageDto message;
+  const GlobalSearchHitItem({
+    required this.peerId,
+    required this.isGroup,
+    required this.message,
+  });
+  factory GlobalSearchHitItem.fromJson(Map<String, dynamic> json) =>
+      GlobalSearchHitItem(
+        peerId: (json['peer_id'] as num).toInt(),
+        isGroup: json['is_group'] as bool? ?? false,
+        message: chatMessageFromJson(
+          json['message'] as Map<String, dynamic>? ?? const {},
+        ),
       );
 }

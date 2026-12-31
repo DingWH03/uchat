@@ -233,11 +233,15 @@ SELECT 'notif_table=' || to_regclass('user_notification_settings')::text;
 SELECT 'mute_table=' || to_regclass('conversation_mutes')::text;
 SELECT 'mute_all_false=' || (mute_all = FALSE)::text FROM ugroups WHERE id = 1;
 SELECT 'member_mute_null=' || COALESCE(muted_until::text, 'null') FROM group_members WHERE group_id = 1 AND user_id = 2;
+SELECT 'archive_private_table=' || to_regclass('messages_archive')::text;
+SELECT 'archive_group_table=' || to_regclass('ugroup_messages_archive')::text;
+SELECT 'trgm_ext=' || (EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'))::text;
+SELECT 'audit_table=' || to_regclass('audit_logs')::text;
 SQL
 )"
 echo "$VERIFY_OUTPUT"
 for expected in \
-  'migrations=1,2,3,4,5,6,7,8,9' \
+  'migrations=1,2,3,4,5,6,7,8,9,10,11,12' \
   'users=2' \
   'private_messages=2' \
   'group_messages=1' \
@@ -256,7 +260,11 @@ for expected in \
   'notif_table=user_notification_settings' \
   'mute_table=conversation_mutes' \
   'mute_all_false=true' \
-  'member_mute_null=null'; do
+  'member_mute_null=null' \
+  'archive_private_table=messages_archive' \
+  'archive_group_table=ugroup_messages_archive' \
+  'trgm_ext=true' \
+  'audit_table=audit_logs'; do
   if ! grep -Fxq "$expected" <<< "$VERIFY_OUTPUT"; then
     echo "error: verification expected line missing: $expected" >&2
     exit 1

@@ -4,7 +4,7 @@ use headers::Cookie;
 use uchat_model::{
     GroupAnnouncementUpdate, GroupJoinRequestReview, GroupMemberRemoval, GroupMuteAllRequest,
     GroupMuteMemberRequest, GroupNameUpdate, GroupRoleUpdate,
-    request::{GroupFilesQuery, GroupRequest, RequestResponse},
+    request::{GroupFileDeleteRequest, GroupFilesQuery, GroupRequest, RequestResponse},
 };
 
 use crate::{api::handler::auth::auth_with_session, server::AppState};
@@ -254,3 +254,26 @@ pub async fn handle_group_files(
 
 #[allow(dead_code)]
 fn _assert_response(_: RequestResponse<()>) {}
+
+#[utoipa::path(
+    delete,
+    path = "/group/files",
+    request_body = GroupFileDeleteRequest,
+    responses(
+        (status = 200, description = "删除成功", body = RequestResponse<uchat_model::Empty>),
+        (status = 401, description = "认证失败", body = RequestResponse<uchat_model::Empty>),
+        (status = 403, description = "权限不足", body = RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/group"
+)]
+pub async fn handle_delete_group_file(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+    axum::Json(payload): axum::Json<GroupFileDeleteRequest>,
+) -> impl IntoResponse {
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.delete_group_file(uid, payload.group_id, payload.message_id)
+            .await
+    })
+    .await
+}

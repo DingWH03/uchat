@@ -2,9 +2,9 @@ use axum::{Extension, Json, extract::Query, response::IntoResponse};
 use axum_extra::extract::TypedHeader;
 use headers::Cookie;
 use uchat_model::request::{
-    ConversationReactionsQuery, FavoriteMessageRequest, FavoritesQuery, ForwardMessagesRequest,
-    MessageReactionQuery, PinMessageRequest, PinnedMessagesQuery, RequestResponse,
-    ServerSearchQuery, SetReactionRequest,
+    ConversationReactionsQuery, ExportMessagesQuery, FavoriteMessageRequest, FavoritesQuery,
+    ForwardMessagesRequest, GlobalSearchQuery, MessageReactionQuery, PinMessageRequest,
+    PinnedMessagesQuery, RequestResponse, ServerSearchQuery, SetReactionRequest,
 };
 
 use crate::{api::handler::auth::auth_with_session, server::AppState};
@@ -207,6 +207,50 @@ pub async fn handle_search_conversation(
 ) -> impl IntoResponse {
     auth_with_session(&state, &cookies, move |req, uid| async move {
         req.search_conversation_messages(uid, &query).await
+    })
+    .await
+}
+
+#[utoipa::path(
+    get,
+    path = "/message/search/global",
+    params(GlobalSearchQuery),
+    responses(
+        (status = 200, description = "获取成功", body = RequestResponse<Vec<uchat_model::GlobalSearchHit>>),
+        (status = 400, description = "关键字非法", body = RequestResponse<uchat_model::Empty>),
+        (status = 401, description = "认证失败", body = RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/message"
+)]
+pub async fn handle_search_global_messages(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+    Query(query): Query<GlobalSearchQuery>,
+) -> impl IntoResponse {
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.search_global_messages(uid, &query).await
+    })
+    .await
+}
+
+#[utoipa::path(
+    get,
+    path = "/message/export",
+    params(ExportMessagesQuery),
+    responses(
+        (status = 200, description = "获取成功", body = RequestResponse<Vec<uchat_model::SessionMessage>>),
+        (status = 401, description = "认证失败", body = RequestResponse<uchat_model::Empty>),
+        (status = 403, description = "非群成员", body = RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/message"
+)]
+pub async fn handle_export_messages(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+    Query(query): Query<ExportMessagesQuery>,
+) -> impl IntoResponse {
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.export_conversation_messages(uid, &query).await
     })
     .await
 }

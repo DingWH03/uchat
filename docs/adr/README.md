@@ -11,6 +11,8 @@
 | [0003](0003-admin-panel-service.md) | 独立 Rust 管理面板服务与内部管理 API 监听 | Accepted | uchat-admin、内部管理端口、同源代理、CSRF/安全头 |
 | [0004](0004-shared-logging-and-workspace.md) | 统一 Workspace、共享日志与前后端诊断 | Accepted | uchat_logging、异步轮转日志、诊断脱敏、单 workspace |
 | [0005](0005-release-packaging.md) | 客户端与服务端发布产物形态 | Accepted | AppImage/deb/tarball、Windows portable/installer、Android APK、systemd/curl 服务端部署 |
+| [0006](0006-e2ee-threat-model.md) | 端到端加密威胁模型、密钥管理与设备迁移 | Proposed | X3DH/Double Ratchet、Sender Keys、设备迁移/吊销、服务端功能降级 |
+| [0007](0007-desktop-signing-and-updates.md) | Windows 代码签名与桌面端更新校验 | Accepted | Authenticode 可选签名、SHA256SUMS/GPG、手动更新提示 |
 
 ## 状态约定
 

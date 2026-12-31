@@ -123,6 +123,12 @@ fn default_files_limit() -> u32 {
     50
 }
 
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct GroupFileDeleteRequest {
+    pub group_id: u32,
+    pub message_id: u64,
+}
+
 #[derive(Debug, Serialize, Deserialize, IntoParams, ToSchema)]
 pub struct MessageReactionQuery {
     pub message_id: u64,
@@ -217,6 +223,16 @@ pub struct UpdateNotificationSettingsRequest {
     pub push_enabled: bool,
     #[serde(default)]
     pub dnd_until: Option<i64>,
+    #[serde(default)]
+    pub notify_private: Option<bool>,
+    #[serde(default)]
+    pub notify_group: Option<bool>,
+    #[serde(default)]
+    pub quiet_start_minute: Option<u32>,
+    #[serde(default)]
+    pub quiet_end_minute: Option<u32>,
+    #[serde(default)]
+    pub timezone_offset_minutes: Option<i32>,
 }
 
 #[derive(Debug, Serialize, Deserialize, ToSchema)]
@@ -247,4 +263,29 @@ pub struct MediaCommitRequest {
     pub is_group: bool,
     pub file_name: String,
     pub object_path: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, IntoParams, ToSchema)]
+pub struct GlobalSearchQuery {
+    pub q: String,
+    #[serde(default)]
+    pub before_ts: Option<i64>,
+    #[serde(default)]
+    pub before_id: Option<u64>,
+    #[serde(default)]
+    pub before_group: Option<bool>,
+    #[serde(default = "default_search_limit")]
+    pub limit: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize, IntoParams, ToSchema)]
+pub struct ExportMessagesQuery {
+    pub peer_id: u32,
+    pub is_group: bool,
+    #[serde(default)]
+    pub before_ts: Option<i64>,
+    #[serde(default)]
+    pub before_id: Option<u64>,
+    #[serde(default = "default_files_limit")]
+    pub limit: u32,
 }

@@ -63,6 +63,14 @@ pub fn router() -> Router {
             get(crate::api::handler::request::message::interactions::handle_search_conversation),
         )
         .route(
+            "/search/global",
+            get(crate::api::handler::request::message::interactions::handle_search_global_messages),
+        )
+        .route(
+            "/export",
+            get(crate::api::handler::request::message::interactions::handle_export_messages),
+        )
+        .route(
             "/mute",
             get(crate::api::handler::request::notification::handle_get_conversation_mute)
                 .post(crate::api::handler::request::notification::handle_set_conversation_mute),

@@ -22,10 +22,11 @@ pub struct PushOutboxEntry {
 
 use uchat_model::{
     ConversationMuteInfo, ConversationReadCursor, FavoriteMessage, FriendRequestInfo,
-    FullGroupMessage, FullPrivateMessage, GroupDetailedInfo, GroupFileInfo, GroupJoinRequestInfo,
-    GroupMemberInfo, GroupSimpleInfo, IdMessagePair, ManagerUserSimpleInfo, MessageChange,
-    MessageMeta, MessageReactionUpdate, MessageType, NotificationSettings, PreviewPrivateMessage,
-    ReactionGroup, RoleType, SessionMessage, UpdateTimestamps, UserDetailedInfo, UserSimpleInfo,
+    FullGroupMessage, FullPrivateMessage, GlobalSearchHit, GroupDetailedInfo, GroupFileInfo,
+    GroupJoinRequestInfo, GroupMemberInfo, GroupSimpleInfo, IdMessagePair, ManagerUserSimpleInfo,
+    MessageChange, MessageMeta, MessageReactionUpdate, MessageType, NotificationSettings,
+    PreviewPrivateMessage, ReactionGroup, RoleType, SessionMessage, UpdateTimestamps,
+    UserDetailedInfo, UserSimpleInfo,
     request::{PatchUserRequest, UpdateUserRequest},
 };
 
@@ -477,6 +478,38 @@ pub trait MessageDB: Send + Sync {
     ) -> Result<Vec<SessionMessage>, DBError> {
         Ok(Vec::new())
     }
+    /// 全局服务端搜索（当前用户可见的私聊 + 所在群聊）。
+    async fn search_global_messages(
+        &self,
+        _user_id: u32,
+        _query: &str,
+        _before_ts: Option<i64>,
+        _before_id: Option<u64>,
+        _before_group: Option<bool>,
+        _limit: u32,
+    ) -> Result<Vec<GlobalSearchHit>, DBError> {
+        Ok(Vec::new())
+    }
+    /// 会话消息导出（按时间倒序 keyset 分页）。
+    async fn export_conversation_messages(
+        &self,
+        _user_id: u32,
+        _peer_id: u32,
+        _is_group: bool,
+        _before_ts: Option<i64>,
+        _before_id: Option<u64>,
+        _limit: u32,
+    ) -> Result<Vec<SessionMessage>, DBError> {
+        Ok(Vec::new())
+    }
+    /// 按保留策略把早于 cutoff 的消息批量迁移到归档表，返回 (私聊归档数, 群聊归档数)。
+    async fn archive_messages_before(
+        &self,
+        _cutoff_ms: i64,
+        _batch_size: u32,
+    ) -> Result<(u64, u64), DBError> {
+        Ok((0, 0))
+    }
 }
 
 #[async_trait]
@@ -514,6 +547,25 @@ pub trait ManagerDB: Send + Sync {
     async fn get_group_message(&self, message_id: u64) -> Result<FullGroupMessage, DBError>;
     /// 删除群聊消息，返回受影响行数
     async fn delete_group_message(&self, message_id: u64) -> Result<u64, DBError>;
+    /// 写入敏感操作审计日志（默认无操作，兼容 MySQL）。
+    async fn log_audit_event(
+        &self,
+        _actor_id: Option<u32>,
+        _action: &str,
+        _target: &str,
+        _detail: &str,
+    ) -> Result<(), DBError> {
+        Ok(())
+    }
+    /// 查询审计日志（按时间倒序）。
+    async fn list_audit_logs(
+        &self,
+        _limit: u32,
+        _offset: u32,
+        _action: Option<&str>,
+    ) -> Result<Vec<uchat_model::AuditLogEntry>, DBError> {
+        Ok(Vec::new())
+    }
 }
 
 #[async_trait]
@@ -566,6 +618,22 @@ pub trait PushDB: Send + Sync {
     async fn count_dead_letter_pushes(&self) -> Result<u64, DBError> {
         Ok(0)
     }
+    /// 列出死信记录（按失败时间倒序）。
+    async fn list_dead_letter_pushes(
+        &self,
+        _limit: u32,
+        _offset: u32,
+    ) -> Result<Vec<uchat_model::PushDeadLetterInfo>, DBError> {
+        Ok(Vec::new())
+    }
+    /// 将死信重新入队（重置重试次数并删除死信记录）；返回是否找到。
+    async fn retry_dead_letter_push(&self, _id: u64, _now: i64) -> Result<bool, DBError> {
+        Ok(false)
+    }
+    /// 删除死信记录；返回是否找到。
+    async fn delete_dead_letter_push(&self, _id: u64) -> Result<bool, DBError> {
+        Ok(false)
+    }
     /// 获取通知设置。
     async fn get_notification_settings(
         &self,
@@ -577,8 +645,7 @@ pub trait PushDB: Send + Sync {
     async fn update_notification_settings(
         &self,
         _user_id: u32,
-        _push_enabled: bool,
-        _dnd_until: Option<i64>,
+        _settings: &NotificationSettings,
     ) -> Result<NotificationSettings, DBError> {
         Err(DBError::NotFound)
     }

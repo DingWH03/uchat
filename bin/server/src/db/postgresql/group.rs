@@ -395,7 +395,7 @@ impl GroupDB for PgSqlDB {
                     m.message, m.timestamp
              FROM ugroup_messages m
              JOIN users u ON u.id = m.sender_id
-             WHERE m.group_id = $1 AND m.message_type <> 'text'
+             WHERE m.group_id = $1 AND m.message_type <> 'text' AND NOT m.recalled
                AND ($2::bigint IS NULL OR m.timestamp < $2
                     OR (m.timestamp = $2 AND m.id < COALESCE($3::bigint, 9223372036854775807)))
              ORDER BY m.timestamp DESC, m.id DESC

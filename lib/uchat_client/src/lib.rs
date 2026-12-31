@@ -708,6 +708,10 @@ impl UchatClient {
             .await
     }
 
+    pub async fn delete_group_file(&self, group_id: u32, message_id: u64) -> anyhow::Result<()> {
+        self.api.delete_group_file(group_id, message_id).await
+    }
+
     pub async fn list_group_files(
         &self,
         group_id: u32,
@@ -842,6 +846,32 @@ impl UchatClient {
             .await
     }
 
+    pub async fn search_global_messages(
+        &self,
+        query: &str,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        before_group: Option<bool>,
+        limit: u32,
+    ) -> anyhow::Result<Vec<uchat_model::GlobalSearchHit>> {
+        self.api
+            .search_global_messages(query, before_ts, before_id, before_group, limit)
+            .await
+    }
+
+    pub async fn export_conversation_messages(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        limit: u32,
+    ) -> anyhow::Result<Vec<uchat_model::SessionMessage>> {
+        self.api
+            .export_conversation_messages(peer_id, is_group, before_ts, before_id, limit)
+            .await
+    }
+
     pub async fn get_notification_settings(
         &self,
     ) -> anyhow::Result<uchat_model::NotificationSettings> {
@@ -855,6 +885,30 @@ impl UchatClient {
     ) -> anyhow::Result<uchat_model::NotificationSettings> {
         self.api
             .update_notification_settings(push_enabled, dnd_until)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn update_notification_settings_full(
+        &self,
+        push_enabled: bool,
+        dnd_until: Option<i64>,
+        notify_private: Option<bool>,
+        notify_group: Option<bool>,
+        quiet_start_minute: Option<u32>,
+        quiet_end_minute: Option<u32>,
+        timezone_offset_minutes: Option<i32>,
+    ) -> anyhow::Result<uchat_model::NotificationSettings> {
+        self.api
+            .update_notification_settings_full(
+                push_enabled,
+                dnd_until,
+                notify_private,
+                notify_group,
+                quiet_start_minute,
+                quiet_end_minute,
+                timezone_offset_minutes,
+            )
             .await
     }
 

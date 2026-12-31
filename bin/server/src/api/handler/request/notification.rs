@@ -48,8 +48,7 @@ pub async fn handle_update_notification_settings(
     Json(payload): Json<UpdateNotificationSettingsRequest>,
 ) -> impl IntoResponse {
     auth_with_session(&state, &cookies, move |req, uid| async move {
-        req.update_notification_settings(uid, payload.push_enabled, payload.dnd_until)
-            .await
+        req.update_notification_settings(uid, &payload).await
     })
     .await
 }

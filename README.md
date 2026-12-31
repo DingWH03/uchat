@@ -8,12 +8,12 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 
 - REST 用户/好友/群组/消息接口：好友申请/同意/拒绝/删除、群主/管理员角色与改名/踢人、群成员详情
 - 媒体消息：图片/文件/视频/音频上传与发送（`/message/media`，25 MiB 上限、分块上传/进度/取消、缩略图与视频封面、孤儿媒体清理）；二进制 WebSocket 帧携带 `message_type`
-- 消息与群组：引用回复、群聊 @提及、消息转发/表情回应/收藏/置顶、会话内服务端搜索、本地消息搜索、群成员/角色、入群审批、群公告、群文件、成员/全员禁言
-- 多端与通知：设备会话列表与远程下线、推送开关、免打扰与按会话静音（推送入队前过滤）、媒体预签名直传（MinIO/S3，本地存储自动回退）
+- 消息与群组：引用回复、群聊 @提及、消息转发/表情回应/收藏/置顶、会话内与全局服务端搜索、消息导出与保留期归档、本地消息搜索、群成员/角色、入群审批、群公告、群文件（含删除）、成员/全员禁言
+- 多端与通知：设备会话列表与远程下线、推送开关/分类开关/静默时段/免打扰与按会话静音（推送入队前过滤）、推送死信管理 API、审计日志、媒体预签名直传（MinIO/S3，本地存储自动回退）
 - 消息可靠性：ACK/Error 回执、`(sender_id, client_id)` 服务端幂等、SQLite 文本与媒体离线 outbox 队列（重连自动补发）、消息编辑/撤回与 `/message/changes` 离线增量补偿、输入状态、持久化离线推送队列（设备 token + 指数退避重试，支持通用 Webhook 与极光 JPush 统一推送）与前台提醒
 - 服务端已读游标（`/message/read`）与跨实例事件/消息广播（Redis Pub/Sub）；在线状态区分登录会话与活跃 WebSocket 连接（`ws_online:*`）
 - WebSocket 统一二进制帧、rustls `ws/wss`、客户端自动重连与增量补偿；事件带 `actor_user_id` 并驱动在线状态
-- 数据层支持 PostgreSQL 或 MySQL（Cargo feature 选择）；启动自动执行版本化迁移（PostgreSQL v1~v9 / MySQL 冻结在 v1~v7，含消息幂等/变更、推送 outbox/多实例租约、回复/提及/群公告字段），当前仅维护 PostgreSQL 并已验证；历史 MySQL 8.4 验证保留
+- 数据层支持 PostgreSQL 或 MySQL（Cargo feature 选择）；启动自动执行版本化迁移（PostgreSQL v1~v12 / MySQL 冻结在 v1~v7，含消息幂等/变更、推送 outbox/多实例租约、回复/提及/群公告字段），当前仅维护 PostgreSQL 并已验证；历史 MySQL 8.4 验证保留
 - 会话与缓存支持 Redis 或内存实现；登录失败限速支持 Redis 共享计数（多实例）或内存降级；对象存储支持 MinIO/S3 或本地文件存储
 - Rust 客户端核心：启动自动登录、HTTP/WS、AES-256-GCM 加密会话文件（旧 SQLite 明文会话自动迁移）、SQLite `user_version` 迁移（v5：媒体 outbox、消息变更游标、回复/提及元数据、本地表情回应）、消息编辑/撤回离线补偿、异步阻塞隔离、头像安全缓存
 - Flutter 应用（`material_ui` + 中英文 i18n）：登录/注册、自动登录、会话、通讯录（好友/群组/好友申请/群管理）、聊天（文本/媒体/编辑撤回/输入状态/错误提示/群成员名/原生文件选择器）、个人页（头像/资料/改密）、重连状态横幅、服务器设置与语言切换；关键路径 widget 测试覆盖登录、聊天发送/输入状态与消息气泡
@@ -146,6 +146,7 @@ flutter run -d linux    # 或目标平台
 - v1.0.3 真机/打包检查清单：[docs/real-device-checklist.md](docs/real-device-checklist.md)
 - v1.0.3 迭代记录：[docs/v1.0.3-plan.md](docs/v1.0.3-plan.md)
 - v1.0.4 迭代记录：[docs/v1.0.4-plan.md](docs/v1.0.4-plan.md)
+- v1.0.5 迭代记录：[docs/v1.0.5-plan.md](docs/v1.0.5-plan.md)
 - 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
 
 欢迎提 PR、Issue！

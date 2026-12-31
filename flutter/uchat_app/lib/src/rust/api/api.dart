@@ -274,15 +274,51 @@ Future<List<ChatMessageDto>> searchServerMessages({
   limit: limit,
 );
 
+Future<String> searchGlobalMessagesJson({
+  required String query,
+  required int limit,
+}) => RustLib.instance.api.crateApiSearchGlobalMessagesJson(
+  query: query,
+  limit: limit,
+);
+
+Future<List<ChatMessageDto>> exportConversationMessages({
+  required int peerId,
+  required bool isGroup,
+  required int limit,
+}) => RustLib.instance.api.crateApiExportConversationMessages(
+  peerId: peerId,
+  isGroup: isGroup,
+  limit: limit,
+);
+
 Future<String> getNotificationSettingsJson() =>
     RustLib.instance.api.crateApiGetNotificationSettingsJson();
 
 Future<String> updateNotificationSettingsJson({
   required bool pushEnabled,
   PlatformInt64? dndUntil,
+  bool? notifyPrivate,
+  bool? notifyGroup,
+  int? quietStartMinute,
+  int? quietEndMinute,
+  int? timezoneOffsetMinutes,
 }) => RustLib.instance.api.crateApiUpdateNotificationSettingsJson(
   pushEnabled: pushEnabled,
   dndUntil: dndUntil,
+  notifyPrivate: notifyPrivate,
+  notifyGroup: notifyGroup,
+  quietStartMinute: quietStartMinute,
+  quietEndMinute: quietEndMinute,
+  timezoneOffsetMinutes: timezoneOffsetMinutes,
+);
+
+Future<void> deleteGroupFileJson({
+  required int groupId,
+  required BigInt messageId,
+}) => RustLib.instance.api.crateApiDeleteGroupFileJson(
+  groupId: groupId,
+  messageId: messageId,
 );
 
 Future<String> getConversationMuteJson({

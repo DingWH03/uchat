@@ -4,6 +4,7 @@
 //! the server implementation; `src/main.rs` only wires process startup/logging.
 
 pub mod api;
+mod archive;
 mod cache;
 pub mod config;
 mod db;

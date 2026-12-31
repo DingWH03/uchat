@@ -14,6 +14,29 @@ All notable changes to this project will be documented in this file.
 
 _暂无未发布变更。_
 
+## [1.0.5] - 2026-12-31
+
+### Search & Archive (Priority A)
+- **全局服务端搜索**：新增 `GET /message/search/global`，覆盖当前用户可见私聊与所在群聊，支持时间/ID/会话类型 keyset 分页，参数化 ILIKE 转义。
+- **搜索索引**：PostgreSQL 迁移 v10 启用 `pg_trgm` 并为私聊/群消息正文建立 GIN 三元组索引。
+- **消息导出**：新增 `GET /message/export` 导出会话历史；Flutter 聊天页新增导出对话框并支持复制；Flutter 首页新增全局搜索页面。
+- **消息归档**：迁移 v10 新增 `messages_archive`/`ugroup_messages_archive`；新增 `[archive].retention_days` 配置与后台每日归档任务（分批迁移并清理关联互动数据），新增 `uchat_archived_messages_total` 指标。
+
+### Group & Notification Depth (Priority C)
+- **群文件删除**：新增 `DELETE /group/files`（发送者本人或群主/管理员），撤回消息并从群文件列表隐藏；Flutter 群文件弹窗支持删除。
+- **通知精细偏好**：迁移 v11 为通知设置增加私聊/群聊分类开关、静默时段起止分钟和用户时区偏移；推送入队前统一过滤全局关闭、免打扰、分类关闭、静默时段与按会话静音（@提及绕过会话静音）；Flutter 个人页可配置。
+- **推送死信管理 API**：新增管理员接口 `GET /manager/push/dead-letters`、`POST /manager/push/dead-letters/retry`、`DELETE /manager/push/dead-letters`，支持查看、重新入队与删除死信。
+
+### Desktop & Release (Priority B)
+- **Windows 可选 Authenticode 签名**：发布流水线增加可选签名步骤（需配置 `WINDOWS_SIGN_PFX_BASE64`/`WINDOWS_SIGN_PFX_PASSWORD`），未配置时自动跳过并提示；新增 ADR-0007 记录签名与更新校验策略。
+
+### Security (Priority D)
+- **审计日志**：迁移 v12 新增 `audit_logs`；登录/注销/远程下线/群禁言/全员禁言/群文件删除等敏感操作写入审计记录；新增管理员查询接口 `GET /manager/audit-logs`。
+- **E2EE 设计基线**：新增 ADR-0006 明确端到端加密威胁模型、X3DH/Double Ratchet 与群 Sender Keys 密钥体系、设备迁移/吊销、服务端搜索/推送/转发的降级策略与分阶段落地计划（当前仅设计，未实现加密协议）。
+
+### Tests / Docs
+- `tools/upgrade_drill.sh` 升级到 PostgreSQL v1~v12 并校验归档/审计/搜索扩展与偏好字段；本地 Docker live E2E 覆盖全局搜索、导出、群文件删除、通知精细偏好等；OpenAPI、架构/运维/发布/真机检查与演进计划文档同步更新。
+
 ## [1.0.4] - 2026-12-31
 
 ### Message Interactions

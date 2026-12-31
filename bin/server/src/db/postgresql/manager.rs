@@ -249,4 +249,59 @@ impl ManagerDB for PgSqlDB {
             .await?;
         Ok(result.rows_affected())
     }
+
+    async fn log_audit_event(
+        &self,
+        actor_id: Option<u32>,
+        action: &str,
+        target: &str,
+        detail: &str,
+    ) -> Result<(), DBError> {
+        sqlx::query(
+            "INSERT INTO audit_logs (actor_id, action, target, detail, created_at)
+             VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind(actor_id.map(|id| id as i32))
+        .bind(action)
+        .bind(target)
+        .bind(detail)
+        .bind(chrono::Utc::now().timestamp_millis())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn list_audit_logs(
+        &self,
+        limit: u32,
+        offset: u32,
+        action: Option<&str>,
+    ) -> Result<Vec<uchat_model::AuditLogEntry>, DBError> {
+        use sqlx::Row;
+        let rows = sqlx::query(
+            "SELECT id, actor_id, action, target, detail, created_at
+             FROM audit_logs
+             WHERE ($1::text IS NULL OR action = $1)
+             ORDER BY created_at DESC, id DESC
+             LIMIT $2 OFFSET $3",
+        )
+        .bind(action)
+        .bind(limit.clamp(1, 200) as i64)
+        .bind(offset as i64)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| uchat_model::AuditLogEntry {
+                id: r.get::<i64, _>(0).max(0) as u64,
+                actor_id: r
+                    .get::<Option<i32>, _>(1)
+                    .and_then(|v| u32::try_from(v).ok()),
+                action: r.get::<String, _>(2),
+                target: r.get::<String, _>(3),
+                detail: r.get::<String, _>(4),
+                created_at: r.get::<i64, _>(5),
+            })
+            .collect())
+    }
 }

@@ -508,7 +508,20 @@ impl Request {
             .set_group_member_mute(group_id, target_id, muted_until)
             .await
         {
-            Ok(()) => RequestResponse::ok("设置成功", ()),
+            Ok(()) => {
+                self.audit(
+                    Some(requester_id),
+                    if muted_until.is_some() {
+                        "group.member_mute"
+                    } else {
+                        "group.member_unmute"
+                    },
+                    &format!("group:{group_id} user:{target_id}"),
+                    &format!("muted_until={muted_until:?}"),
+                )
+                .await;
+                RequestResponse::ok("设置成功", ())
+            }
             Err(e) => {
                 error!("设置群成员禁言失败: {}", e);
                 RequestResponse::err("服务器内部错误")
@@ -530,7 +543,20 @@ impl Request {
             return RequestResponse::forbidden();
         }
         match self.db.set_group_mute_all(group_id, muted).await {
-            Ok(()) => RequestResponse::ok("设置成功", ()),
+            Ok(()) => {
+                self.audit(
+                    Some(requester_id),
+                    if muted {
+                        "group.mute_all_on"
+                    } else {
+                        "group.mute_all_off"
+                    },
+                    &format!("group:{group_id}"),
+                    "",
+                )
+                .await;
+                RequestResponse::ok("设置成功", ())
+            }
             Err(crate::db::error::DBError::NotFound) => RequestResponse::not_found(),
             Err(e) => {
                 error!("设置全员禁言失败: {}", e);
@@ -559,6 +585,51 @@ impl Request {
             Ok(list) => RequestResponse::ok("获取成功", list),
             Err(e) => {
                 error!("获取群文件列表失败: {}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
+    }
+
+    /// 删除群文件/媒体消息：发送者本人或群主/管理员可删除（标记撤回并从群文件列表隐藏）。
+    pub async fn delete_group_file(
+        &self,
+        user_id: u32,
+        group_id: u32,
+        message_id: u64,
+    ) -> RequestResponse<()> {
+        let role = match self.db.get_group_member_role(group_id, user_id).await {
+            Ok(Some(role)) => role,
+            Ok(None) => return RequestResponse::forbidden(),
+            Err(e) => {
+                error!("检查群成员角色失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        };
+        let meta = match self.db.get_message_meta(message_id, true).await {
+            Ok(Some(meta)) if meta.peer_id == group_id => meta,
+            Ok(_) => return RequestResponse::not_found(),
+            Err(e) => {
+                error!("读取群消息元信息失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        };
+        let is_manager = role == "owner" || role == "admin";
+        if meta.sender_id != user_id && !is_manager {
+            return RequestResponse::forbidden();
+        }
+        match self
+            .db
+            .update_message_content(
+                message_id,
+                true,
+                uchat_model::message::RECALLED_MESSAGE_TEXT,
+                true,
+            )
+            .await
+        {
+            Ok(_) => RequestResponse::ok("删除成功", ()),
+            Err(e) => {
+                error!("删除群文件消息失败: {}", e);
                 RequestResponse::err("服务器内部错误")
             }
         }

@@ -14,7 +14,8 @@
 | `uchat_broadcasts_total` / `uchat_broadcast_recipients_total` / `uchat_broadcast_duration_ms_sum/count` | 广播次数/收件人数/耗时 |
 | `uchat_push_outbox_pending` / `uchat_push_enqueued_total` / `uchat_push_delivered_total` / `uchat_push_failed_total` / `uchat_push_skipped_total` | 推送队列与投递 |
 | `uchat_push_dead_letter_total` | 超过最大重试次数转入死信表的数量 |
-| `uchat_push_suppressed_total` | 因全局关闭/免打扰/会话静音被抑制的推送数量 |
+| `uchat_push_suppressed_total` | 因全局关闭/免打扰/静默时段/分类关闭/会话静音被抑制的推送数量 |
+| `uchat_archived_messages_total` | 保留策略归档迁移的消息总数 |
 | `uchat_media_uploads_total` / `uchat_media_upload_bytes_total` / `uchat_media_upload_rejected_total` | 媒体上传 |
 | `uchat_media_thumbnails_total` | 缩略图生成成功数 |
 | `uchat_media_cleanup_deleted_total` | 孤儿媒体清理删除数 |
@@ -71,3 +72,12 @@ LIMIT 20;
 - 客户端 SQLite schema 升至 v5，新增 `message_reactions` 本地缓存。
 - 媒体预签名直传（MinIO/S3）需要客户端能访问 `[minio].base_url`/预签名 endpoint；若对象存储仅内网可达，客户端自动回退到服务端 multipart 上传。直传未提交对象由孤儿清理任务在 24 小时后回收。
 - 协议当前为 v5；旧版帧返回 426 升级提示。
+
+## 7. v1.0.5 新增数据与运维
+
+- PostgreSQL 迁移 v10：启用 `pg_trgm`，为 `messages.message`/`ugroup_messages.message` 增加 GIN 三元组索引，新增 `messages_archive`/`ugroup_messages_archive` 归档表；升级需要数据库账号具备 `CREATE EXTENSION pg_trgm` 权限（PostgreSQL 官方镜像默认允许超级用户/数据库 owner 执行）。
+- 消息保留策略：`config.toml` 中 `[archive] retention_days = 30` 启用后台每日归档（默认 0 禁用）；归档任务每批 500 条，最多 200 批/次，清理对应表情回应/收藏/置顶记录；原始历史仍可通过 `*_archive` 表查询，备份恢复脚本整库导出会包含归档表。
+- PostgreSQL 迁移 v11：通知设置新增 `notify_private`、`notify_group`、`quiet_start_minute`、`quiet_end_minute`、`timezone_offset_minutes`。静默时段按用户提供的分钟偏移换算本地时间，支持跨午夜（如 22:00-07:00）。
+- PostgreSQL 迁移 v12：新增只追加审计表 `audit_logs`（登录/注销/远程下线/禁言/群文件删除等），管理员通过 `GET /manager/audit-logs?limit=&offset=&action=` 查询。
+- 管理员推送死信管理：`GET /manager/push/dead-letters` 查看、`POST /manager/push/dead-letters/retry?id=` 重新入队、`DELETE /manager/push/dead-letters?id=` 删除。
+- Windows 发布流水线支持可选 Authenticode 签名：配置 `WINDOWS_SIGN_PFX_BASE64`、`WINDOWS_SIGN_PFX_PASSWORD`、可选 `WINDOWS_SIGN_TIMESTAMP_URL`；未配置则构建未签名产物并输出 warning。

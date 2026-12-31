@@ -162,6 +162,7 @@ impl Server {
                 error!("对象存储初始化失败: {}", e);
                 anyhow::anyhow!("对象存储初始化失败: {}", e)
             })?;
+        crate::archive::spawn_archive_task(db.clone(), config.archive.retention_days);
         crate::media_maintenance::spawn_media_cleanup(db.clone(), storage.clone());
         let sessions = create_session_manager(session_config).await;
         let cache = create_cache_manager(cache_config).await;

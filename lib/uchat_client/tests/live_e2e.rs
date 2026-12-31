@@ -799,6 +799,22 @@ async fn live_interactions_group_controls_notifications_sessions_and_direct_uplo
         .unwrap();
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].message_id, target_msg.message_id);
+    let global = c1
+        .search_global_messages("interaction", None, None, None, 20)
+        .await
+        .unwrap();
+    assert!(global.iter().any(|h| h.is_group
+        && h.peer_id == group_id
+        && h.message.message_id == target_msg.message_id));
+    let exported = c1
+        .export_conversation_messages(group_id, true, None, None, 50)
+        .await
+        .unwrap();
+    assert!(
+        exported
+            .iter()
+            .any(|m| m.message_id == target_msg.message_id)
+    );
 
     let forwarded = c1
         .forward_messages(vec![(target_msg.message_id, true)], vec![(id2, false)])
@@ -870,7 +886,16 @@ async fn live_interactions_group_controls_notifications_sessions_and_direct_uplo
         .unwrap();
     assert!(!queued);
     let files = c1.list_group_files(group_id, None, None, 20).await.unwrap();
-    assert!(files.iter().any(|f| f.file_name.ends_with(".png")));
+    let uploaded = files
+        .iter()
+        .find(|f| f.file_name.ends_with(".png"))
+        .unwrap()
+        .clone();
+    c1.delete_group_file(group_id, uploaded.message_id)
+        .await
+        .unwrap();
+    let files = c1.list_group_files(group_id, None, None, 20).await.unwrap();
+    assert!(!files.iter().any(|f| f.message_id == uploaded.message_id));
 
     // 预签名直传路径（MinIO/S3 环境会返回 direct=true；本地存储环境走 multipart 回退）
     let ticket = c1
@@ -921,7 +946,28 @@ async fn live_interactions_group_controls_notifications_sessions_and_direct_uplo
         .unwrap();
     assert!(!updated.push_enabled);
     assert!(updated.dnd_until.is_some());
-    c2.update_notification_settings(true, None).await.unwrap();
+    let updated = c2
+        .update_notification_settings_full(
+            true,
+            None,
+            Some(false),
+            Some(true),
+            Some(1320),
+            Some(420),
+            Some(480),
+        )
+        .await
+        .unwrap();
+    assert!(!updated.notify_private);
+    assert!(updated.notify_group);
+    assert_eq!(updated.quiet_start_minute, Some(1320));
+    assert_eq!(updated.quiet_end_minute, Some(420));
+    assert_eq!(updated.timezone_offset_minutes, 480);
+    let restored = c2
+        .update_notification_settings_full(true, None, Some(true), Some(true), None, None, Some(0))
+        .await
+        .unwrap();
+    assert!(restored.notify_private);
     let mute = c2
         .set_conversation_mute(group_id, true, true, None)
         .await

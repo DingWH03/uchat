@@ -21,14 +21,51 @@ impl Request {
     pub async fn update_notification_settings(
         &self,
         user_id: u32,
-        push_enabled: bool,
-        dnd_until: Option<i64>,
+        req: &uchat_model::request::UpdateNotificationSettingsRequest,
     ) -> RequestResponse<NotificationSettings> {
         let now = chrono::Utc::now().timestamp_millis();
-        let dnd_until = dnd_until.filter(|until| *until > now);
+        let dnd_until = req.dnd_until.filter(|until| *until > now);
+        for minute in [req.quiet_start_minute, req.quiet_end_minute]
+            .into_iter()
+            .flatten()
+        {
+            if minute >= 1440 {
+                return RequestResponse::bad_request("静默时段分钟数非法");
+            }
+        }
+        if req
+            .timezone_offset_minutes
+            .is_some_and(|v| !(-840..=840).contains(&v))
+        {
+            return RequestResponse::bad_request("时区偏移非法");
+        }
+        let current = self
+            .db
+            .get_notification_settings(user_id)
+            .await
+            .unwrap_or_default();
+        let settings = NotificationSettings {
+            push_enabled: req.push_enabled,
+            dnd_until,
+            notify_private: req.notify_private.unwrap_or(current.notify_private),
+            notify_group: req.notify_group.unwrap_or(current.notify_group),
+            quiet_start_minute: if req.quiet_start_minute.is_some() {
+                req.quiet_start_minute
+            } else {
+                current.quiet_start_minute
+            },
+            quiet_end_minute: if req.quiet_end_minute.is_some() {
+                req.quiet_end_minute
+            } else {
+                current.quiet_end_minute
+            },
+            timezone_offset_minutes: req
+                .timezone_offset_minutes
+                .unwrap_or(current.timezone_offset_minutes),
+        };
         match self
             .db
-            .update_notification_settings(user_id, push_enabled, dnd_until)
+            .update_notification_settings(user_id, &settings)
             .await
         {
             Ok(settings) => RequestResponse::ok("设置已保存", settings),

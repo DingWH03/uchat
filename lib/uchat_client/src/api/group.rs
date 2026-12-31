@@ -3,7 +3,7 @@ use uchat_model::{
     GroupAnnouncementUpdate, GroupDetailedInfo, GroupFileInfo, GroupJoinRequestInfo,
     GroupJoinRequestReview, GroupMemberInfo, GroupMemberRemoval, GroupMuteAllRequest,
     GroupMuteMemberRequest, GroupNameUpdate, GroupRoleUpdate, GroupSimpleInfo, UserSimpleInfo,
-    request::{CreateGroupRequest, GroupFilesQuery, GroupRequest},
+    request::{CreateGroupRequest, GroupFileDeleteRequest, GroupFilesQuery, GroupRequest},
 };
 
 impl ApiClient {
@@ -228,5 +228,18 @@ impl ApiClient {
             .send()
             .await?;
         self.handle_response(resp).await
+    }
+
+    pub async fn delete_group_file(&self, group_id: u32, message_id: u64) -> anyhow::Result<()> {
+        let resp = self
+            .client
+            .delete(self.url("/group/files"))
+            .json(&GroupFileDeleteRequest {
+                group_id,
+                message_id,
+            })
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
     }
 }

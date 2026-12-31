@@ -48,6 +48,21 @@ const POSTGRES_MIGRATIONS: &[(i32, &str, &str)] = &[
         "interactions_preferences",
         include_str!("../../migrations/postgres/0009_interactions_preferences.sql"),
     ),
+    (
+        10,
+        "search_archive",
+        include_str!("../../migrations/postgres/0010_search_archive.sql"),
+    ),
+    (
+        11,
+        "notification_preferences",
+        include_str!("../../migrations/postgres/0011_notification_preferences.sql"),
+    ),
+    (
+        12,
+        "audit_logs",
+        include_str!("../../migrations/postgres/0012_audit_logs.sql"),
+    ),
 ];
 
 #[cfg_attr(not(feature = "mysql"), allow(dead_code))]

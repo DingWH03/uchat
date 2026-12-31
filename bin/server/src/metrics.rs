@@ -42,6 +42,7 @@ pub struct Metrics {
     media_thumbnails_total: AtomicU64,
     media_cleanup_deleted_total: AtomicU64,
     push_dead_letter_total: AtomicU64,
+    archived_messages_total: AtomicU64,
 }
 
 pub static METRICS: Lazy<Metrics> = Lazy::new(Metrics::default);
@@ -78,6 +79,7 @@ impl Default for Metrics {
             media_thumbnails_total: AtomicU64::new(0),
             media_cleanup_deleted_total: AtomicU64::new(0),
             push_dead_letter_total: AtomicU64::new(0),
+            archived_messages_total: AtomicU64::new(0),
         }
     }
 }
@@ -195,6 +197,11 @@ impl Metrics {
 
     pub fn push_dead_lettered(&self) {
         self.push_dead_letter_total.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn messages_archived(&self, count: u64) {
+        self.archived_messages_total
+            .fetch_add(count, Ordering::Relaxed);
     }
 
     pub fn render_prometheus(&self) -> String {
@@ -382,6 +389,12 @@ impl Metrics {
             out,
             "uchat_push_dead_letter_total {}",
             self.push_dead_letter_total.load(Ordering::Relaxed)
+        );
+        let _ = writeln!(out, "# TYPE uchat_archived_messages_total counter");
+        let _ = writeln!(
+            out,
+            "uchat_archived_messages_total {}",
+            self.archived_messages_total.load(Ordering::Relaxed)
         );
         out
     }

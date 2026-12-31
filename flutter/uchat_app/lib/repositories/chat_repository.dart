@@ -277,6 +277,9 @@ class ChatRepository {
         .toList();
   }
 
+  Future<void> deleteGroupFile(int groupId, BigInt messageId) =>
+      rust_api.deleteGroupFileJson(groupId: groupId, messageId: messageId);
+
   Future<void> setGroupMemberMute(int groupId, int userId, int? muteSeconds) =>
       rust_api.setGroupMemberMute(
         groupId: groupId,
@@ -408,6 +411,32 @@ class ChatRepository {
     limit: limit,
   );
 
+  Future<List<GlobalSearchHitItem>> searchGlobalMessages({
+    required String query,
+    int? beforeTs,
+    BigInt? beforeId,
+    bool? beforeGroup,
+    int limit = 50,
+  }) async {
+    final raw = await rust_api.searchGlobalMessagesJson(
+      query: query,
+      limit: limit,
+    );
+    return (jsonDecode(raw) as List)
+        .map((e) => GlobalSearchHitItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<List<ChatMessageDto>> exportConversationMessages({
+    required int peerId,
+    required bool isGroup,
+    int limit = 200,
+  }) => rust_api.exportConversationMessages(
+    peerId: peerId,
+    isGroup: isGroup,
+    limit: limit,
+  );
+
   Future<NotificationSettingsItem> getNotificationSettings() async {
     final raw = await rust_api.getNotificationSettingsJson();
     return NotificationSettingsItem.fromJson(
@@ -418,10 +447,20 @@ class ChatRepository {
   Future<NotificationSettingsItem> updateNotificationSettings({
     required bool pushEnabled,
     int? dndUntil,
+    bool? notifyPrivate,
+    bool? notifyGroup,
+    int? quietStartMinute,
+    int? quietEndMinute,
+    int? timezoneOffsetMinutes,
   }) async {
     final raw = await rust_api.updateNotificationSettingsJson(
       pushEnabled: pushEnabled,
       dndUntil: dndUntil,
+      notifyPrivate: notifyPrivate,
+      notifyGroup: notifyGroup,
+      quietStartMinute: quietStartMinute,
+      quietEndMinute: quietEndMinute,
+      timezoneOffsetMinutes: timezoneOffsetMinutes,
     );
     return NotificationSettingsItem.fromJson(
       jsonDecode(raw) as Map<String, dynamic>,

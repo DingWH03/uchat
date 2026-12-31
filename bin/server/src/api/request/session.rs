@@ -3,6 +3,23 @@ use axum::extract::ws::Message;
 use uchat_model::{RoleType, UserSessionInfo, request::RequestResponse};
 
 impl Request {
+    /// 记录敏感操作审计日志（失败只记录服务端日志，不影响主流程）。
+    pub(crate) async fn audit(
+        &self,
+        actor_id: Option<u32>,
+        action: &str,
+        target: &str,
+        detail: &str,
+    ) {
+        if let Err(e) = self
+            .db
+            .log_audit_event(actor_id, action, target, detail)
+            .await
+        {
+            log::warn!("写入审计日志失败 action={}: {}", action, e);
+        }
+    }
+
     /// 检查session_id是否存在，返回user_id
     pub async fn check_session(&self, session_id: &str) -> Option<u32> {
         self.sessions.check_session(session_id).await
@@ -81,6 +98,13 @@ impl Request {
         for (session_id, _info) in self.sessions.get_user_sessions(user_id).await {
             if crate::utils::session_fingerprint(&session_id) == session_key {
                 self.sessions.delete_session(&session_id).await;
+                self.audit(
+                    Some(user_id),
+                    "auth.session_revoke",
+                    &format!("session:{session_key}"),
+                    "",
+                )
+                .await;
                 return RequestResponse::ok("已下线该设备", ());
             }
         }

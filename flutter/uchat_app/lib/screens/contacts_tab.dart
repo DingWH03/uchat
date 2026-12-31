@@ -607,6 +607,29 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                                                   context,
                                                 ).textTheme.bodySmall,
                                               ),
+                                              trailing: IconButton(
+                                                tooltip: context.tr('删除'),
+                                                icon: const Icon(
+                                                  Icons.delete_outline,
+                                                ),                                                onPressed: () async {
+                                                  final dialogContext = context;
+                                                  final outerContext = this.context;
+                                                  final messenger = ScaffoldMessenger.of(outerContext);
+                                                  final okLabel = outerContext.tr('已删除群文件');
+                                                  final failTitle = outerContext.tr('删除失败');
+                                                  try {
+                                                    await repo.deleteGroupFile(group.groupId, file.messageId);
+                                                    if (dialogContext.mounted) {
+                                                      Navigator.pop(dialogContext);
+                                                    }
+                                                    messenger.showSnackBar(SnackBar(content: Text(okLabel)));
+                                                  } catch (e) {
+                                                    if (outerContext.mounted) {
+                                                      AppToast.error(outerContext, failTitle, detail: e.toString());
+                                                    }
+                                                  }
+                                                },
+                                              ),
                                             );
                                           },
                                         ),

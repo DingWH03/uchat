@@ -2,6 +2,7 @@
 
 use crate::api::handler::__path_handle_request;
 use crate::api::handler::__path_ping;
+use crate::api::handler::manager::audit::__path_handle_list_audit_logs;
 use crate::api::handler::manager::message::group::{
     __path_handle_manager_delete_group_message, __path_handle_manager_get_group_message,
     __path_handle_manager_get_recent_group_messages,
@@ -12,6 +13,10 @@ use crate::api::handler::manager::message::privite::__path_handle_get_recent_mes
 use crate::api::handler::manager::message::privite::__path_handle_get_user_recent_messages;
 use crate::api::handler::manager::online::session::__path_handle_delete_session;
 use crate::api::handler::manager::online::tree::__path_handle_tree_online;
+use crate::api::handler::manager::push::{
+    __path_handle_delete_dead_letter, __path_handle_list_dead_letters,
+    __path_handle_retry_dead_letter,
+};
 use crate::api::handler::manager::user::count::__path_handle_user_get_count;
 use crate::api::handler::manager::user::delete::__path_handle_delete_user;
 use crate::api::handler::manager::user::detail::__path_handle_get_userinfo;
@@ -42,7 +47,7 @@ use crate::api::handler::request::group::join_group::__path_handle_join_group;
 use crate::api::handler::request::group::leave_group::__path_handle_leave_group;
 use crate::api::handler::request::group::list_group::__path_handle_list_group;
 use crate::api::handler::request::group::manage::{
-    __path_handle_group_files, __path_handle_group_join_requests,
+    __path_handle_delete_group_file, __path_handle_group_files, __path_handle_group_join_requests,
     __path_handle_group_members_detail, __path_handle_remove_group_member,
     __path_handle_review_group_join_request, __path_handle_set_group_member_mute,
     __path_handle_set_group_mute_all, __path_handle_set_group_role,
@@ -56,10 +61,11 @@ use crate::api::handler::request::message::group::__path_handle_get_latest_times
 use crate::api::handler::request::message::group::__path_handle_get_latest_timestamp_of_group;
 use crate::api::handler::request::message::group::__path_handle_get_latest_timestamps_of_all_groups;
 use crate::api::handler::request::message::interactions::{
-    __path_handle_forward_messages, __path_handle_get_reactions,
+    __path_handle_export_messages, __path_handle_forward_messages, __path_handle_get_reactions,
     __path_handle_list_conversation_reactions, __path_handle_list_favorites,
-    __path_handle_list_pins, __path_handle_search_conversation, __path_handle_set_favorite,
-    __path_handle_set_pin, __path_handle_set_reaction,
+    __path_handle_list_pins, __path_handle_search_conversation,
+    __path_handle_search_global_messages, __path_handle_set_favorite, __path_handle_set_pin,
+    __path_handle_set_reaction,
 };
 use crate::api::handler::request::message::media::{
     __path_handle_media_commit, __path_handle_media_ticket, __path_handle_send_media,
@@ -106,7 +112,8 @@ use utoipa::OpenApi;
         handle_get_friend_requests, handle_accept_friend_request, handle_reject_friend_request, handle_delete_friend,
         handle_group_members_detail, handle_update_group_name, handle_update_group_announcement,
         handle_group_join_requests, handle_review_group_join_request,
-        handle_group_files, handle_set_group_member_mute, handle_set_group_mute_all,
+        handle_group_files, handle_delete_group_file, handle_set_group_member_mute,
+        handle_set_group_mute_all,
         handle_remove_group_member, handle_set_group_role,
         handle_list_sessions, handle_revoke_session,
         handle_get_notification_settings, handle_update_notification_settings,
@@ -114,7 +121,10 @@ use utoipa::OpenApi;
         handle_send_media, handle_media_ticket, handle_media_commit, handle_mark_read, handle_get_read, handle_get_message_changes, handle_register_push_token, handle_unregister_push_token, handle_healthz, handle_readyz,
         handle_set_reaction, handle_get_reactions, handle_list_conversation_reactions,
         handle_set_favorite, handle_list_favorites, handle_set_pin, handle_list_pins,
-        handle_forward_messages, handle_search_conversation,
+        handle_forward_messages, handle_search_conversation, handle_search_global_messages,
+        handle_export_messages,
+        handle_list_dead_letters, handle_retry_dead_letter, handle_delete_dead_letter,
+        handle_list_audit_logs,
         // 下面都是manager接口，即必须管理员权限才能访问的api
         // ----------------message----------------
         handle_get_group_message, handle_get_session_message,
@@ -156,6 +166,9 @@ use utoipa::OpenApi;
             uchat_model::ReactionGroup,
             uchat_model::MessageReactionUpdate,
             uchat_model::FavoriteMessage,
+            uchat_model::GlobalSearchHit,
+            uchat_model::PushDeadLetterInfo,
+            uchat_model::AuditLogEntry,
             uchat_model::UserSessionInfo,
             uchat_model::NotificationSettings,
             uchat_model::ConversationMuteInfo,

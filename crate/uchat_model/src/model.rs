@@ -5,7 +5,7 @@ use std::{
     fmt::{self},
     str::FromStr,
 };
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 pub type UserId = u32;
 pub type GroupId = u32;
@@ -382,6 +382,23 @@ pub struct NotificationSettings {
     pub push_enabled: bool,
     #[serde(default)]
     pub dnd_until: Option<Timestamp>,
+    #[serde(default = "default_true")]
+    pub notify_private: bool,
+    #[serde(default = "default_true")]
+    pub notify_group: bool,
+    /// 静默时段开始（本地时间当天分钟数 0..1440）
+    #[serde(default)]
+    pub quiet_start_minute: Option<u32>,
+    /// 静默时段结束（本地时间当天分钟数 0..1440，支持跨午夜）
+    #[serde(default)]
+    pub quiet_end_minute: Option<u32>,
+    /// 用户所在时区相对 UTC 的分钟偏移（东八区 = 480）
+    #[serde(default)]
+    pub timezone_offset_minutes: i32,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for NotificationSettings {
@@ -389,6 +406,11 @@ impl Default for NotificationSettings {
         Self {
             push_enabled: true,
             dnd_until: None,
+            notify_private: true,
+            notify_group: true,
+            quiet_start_minute: None,
+            quiet_end_minute: None,
+            timezone_offset_minutes: 0,
         }
     }
 }
@@ -481,4 +503,55 @@ pub struct MediaUploadTicket {
     pub object_path: String,
     pub public_url: String,
     pub content_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct GlobalSearchHit {
+    pub peer_id: u32,
+    pub is_group: bool,
+    pub message: SessionMessage,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PushDeadLetterInfo {
+    pub id: u64,
+    pub original_id: u64,
+    pub user_id: u32,
+    pub payload: String,
+    pub attempts: u32,
+    pub last_error: Option<String>,
+    pub failed_at: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize, IntoParams, ToSchema)]
+pub struct DeadLetterQuery {
+    #[serde(default)]
+    pub limit: Option<u32>,
+    #[serde(default)]
+    pub offset: Option<u32>,
+}
+
+#[derive(Debug, Serialize, Deserialize, IntoParams, ToSchema)]
+pub struct DeadLetterIdQuery {
+    pub id: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct AuditLogEntry {
+    pub id: u64,
+    pub actor_id: Option<u32>,
+    pub action: String,
+    pub target: String,
+    pub detail: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize, IntoParams, ToSchema)]
+pub struct AuditLogQuery {
+    #[serde(default)]
+    pub limit: Option<u32>,
+    #[serde(default)]
+    pub offset: Option<u32>,
+    #[serde(default)]
+    pub action: Option<String>,
 }

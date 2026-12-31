@@ -184,6 +184,13 @@ impl Request {
             .await;
 
         info!("用户 {} 登录成功: ip={}", id, ip);
+        self.audit(
+            Some(id),
+            "auth.login",
+            &format!("user:{id}"),
+            &format!("ip={ip}"),
+        )
+        .await;
         // 多会话登录仅在用户首次上线时广播，避免其他客户端误判下线。
         if !was_online {
             let ev = Event {
@@ -237,6 +244,8 @@ impl Request {
                 "会话 {} 已注销",
                 crate::utils::session_fingerprint(session_id)
             );
+            self.audit(Some(user_id), "auth.logout", &format!("user:{user_id}"), "")
+                .await;
             RequestResponse::ok("注销成功", ())
         } else {
             warn!(

@@ -10,7 +10,7 @@
     "license": {
       "name": ""
     },
-    "version": "1.0.4"
+    "version": "1.0.5"
   },
   "paths": {
     "/": {
@@ -936,6 +936,54 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "request/group"
+        ],
+        "operationId": "handle_delete_group_file",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupFileDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/group/info": {
@@ -1740,6 +1788,85 @@
         }
       }
     },
+    "/manager/audit-logs": {
+      "get": {
+        "tags": [
+          "manager/audit"
+        ],
+        "operationId": "handle_list_audit_logs",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerResponse_Vec_AuditLogEntry"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerResponse_Empty"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/manager/message/group": {
       "get": {
         "tags": [
@@ -2288,6 +2415,176 @@
         }
       }
     },
+    "/manager/push/dead-letters": {
+      "get": {
+        "tags": [
+          "manager/push"
+        ],
+        "operationId": "handle_list_dead_letters",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerResponse_Vec_PushDeadLetterInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerResponse_Empty"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "manager/push"
+        ],
+        "operationId": "handle_delete_dead_letter",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "删除成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerResponse_u64"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerResponse_Empty"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/manager/push/dead-letters/retry": {
+      "post": {
+        "tags": [
+          "manager/push"
+        ],
+        "operationId": "handle_retry_dead_letter",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "重新入队成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerResponse_u64"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerResponse_Empty"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagerResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/manager/user": {
       "delete": {
         "tags": [
@@ -2757,6 +3054,101 @@
           },
           "401": {
             "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/message/export": {
+      "get": {
+        "tags": [
+          "request/message"
+        ],
+        "operationId": "handle_export_messages",
+        "parameters": [
+          {
+            "name": "peer_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "is_group",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "before_ts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Vec_SessionMessage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "非群成员",
             "content": {
               "application/json": {
                 "schema": {
@@ -3997,6 +4389,102 @@
         }
       }
     },
+    "/message/search/global": {
+      "get": {
+        "tags": [
+          "request/message"
+        ],
+        "operationId": "handle_search_global_messages",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before_ts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "before_group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Vec_GlobalSearchHit"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "关键字非法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/message/user": {
       "get": {
         "tags": [
@@ -4822,6 +5310,44 @@
   },
   "components": {
     "schemas": {
+      "AuditLogEntry": {
+        "type": "object",
+        "required": [
+          "id",
+          "action",
+          "target",
+          "detail",
+          "created_at"
+        ],
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "actor_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "target": {
+            "type": "string"
+          }
+        }
+      },
       "ChangeRoleRequest": {
         "type": "object",
         "required": [
@@ -5194,6 +5720,27 @@
           }
         }
       },
+      "GlobalSearchHit": {
+        "type": "object",
+        "required": [
+          "peer_id",
+          "is_group",
+          "message"
+        ],
+        "properties": {
+          "is_group": {
+            "type": "boolean"
+          },
+          "message": {
+            "$ref": "#/components/schemas/SessionMessage"
+          },
+          "peer_id": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "GroupAnnouncementUpdate": {
         "type": "object",
         "required": [
@@ -5227,6 +5774,25 @@
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "GroupFileDeleteRequest": {
+        "type": "object",
+        "required": [
+          "group_id",
+          "message_id"
+        ],
+        "properties": {
+          "group_id": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "message_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           }
         }
       },
@@ -5728,6 +6294,68 @@
           }
         }
       },
+      "ManagerResponse_Vec_AuditLogEntry": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "action",
+                "target",
+                "detail",
+                "created_at"
+              ],
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "actor_id": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int32",
+                  "minimum": 0
+                },
+                "created_at": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "target": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
       "ManagerResponse_Vec_ManagerUserSimpleInfo": {
         "type": "object",
         "required": [
@@ -5886,6 +6514,76 @@
                 },
                 "timestamp": {
                   "$ref": "#/components/schemas/i64"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ManagerResponse_Vec_PushDeadLetterInfo": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "original_id",
+                "user_id",
+                "payload",
+                "attempts",
+                "failed_at"
+              ],
+              "properties": {
+                "attempts": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                },
+                "failed_at": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "id": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "last_error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "original_id": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "payload": {
+                  "type": "string"
+                },
+                "user_id": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
                 }
               }
             }
@@ -6251,8 +6949,37 @@
               }
             ]
           },
+          "notify_group": {
+            "type": "boolean"
+          },
+          "notify_private": {
+            "type": "boolean"
+          },
           "push_enabled": {
             "type": "boolean"
+          },
+          "quiet_end_minute": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "静默时段结束（本地时间当天分钟数 0..1440，支持跨午夜）",
+            "minimum": 0
+          },
+          "quiet_start_minute": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "静默时段开始（本地时间当天分钟数 0..1440）",
+            "minimum": 0
+          },
+          "timezone_offset_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "用户所在时区相对 UTC 的分钟偏移（东八区 = 480）"
           }
         }
       },
@@ -6407,6 +7134,52 @@
           },
           "timestamp": {
             "$ref": "#/components/schemas/i64"
+          }
+        }
+      },
+      "PushDeadLetterInfo": {
+        "type": "object",
+        "required": [
+          "id",
+          "original_id",
+          "user_id",
+          "payload",
+          "attempts",
+          "failed_at"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "failed_at": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "original_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "payload": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },
@@ -6751,8 +7524,37 @@
                   }
                 ]
               },
+              "notify_group": {
+                "type": "boolean"
+              },
+              "notify_private": {
+                "type": "boolean"
+              },
               "push_enabled": {
                 "type": "boolean"
+              },
+              "quiet_end_minute": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "静默时段结束（本地时间当天分钟数 0..1440，支持跨午夜）",
+                "minimum": 0
+              },
+              "quiet_start_minute": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "description": "静默时段开始（本地时间当天分钟数 0..1440）",
+                "minimum": 0
+              },
+              "timezone_offset_minutes": {
+                "type": "integer",
+                "format": "int32",
+                "description": "用户所在时区相对 UTC 的分钟偏移（东八区 = 480）"
               }
             }
           },
@@ -7170,6 +7972,51 @@
                 },
                 "username": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RequestResponse_Vec_GlobalSearchHit": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "peer_id",
+                "is_group",
+                "message"
+              ],
+              "properties": {
+                "is_group": {
+                  "type": "boolean"
+                },
+                "message": {
+                  "$ref": "#/components/schemas/SessionMessage"
+                },
+                "peer_id": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
                 }
               }
             }
@@ -7941,8 +8788,43 @@
             ],
             "format": "int64"
           },
+          "notify_group": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "notify_private": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "push_enabled": {
             "type": "boolean"
+          },
+          "quiet_end_minute": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "quiet_start_minute": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "timezone_offset_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
           }
         }
       },

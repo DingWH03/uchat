@@ -1,12 +1,12 @@
 //! 消息互动：表情回应、收藏、置顶、转发与会话内服务端搜索。
 use log::error;
 use uchat_model::{
-    MessageMeta, MessageType, ReactionGroup, SessionMessage,
+    GlobalSearchHit, MessageMeta, MessageType, ReactionGroup, SessionMessage,
     frame::FrameCodec,
     message::ServerMessage,
     request::{
-        FavoritesQuery, ForwardMessagesRequest, ForwardTarget, PinnedMessagesQuery,
-        ServerSearchQuery, clamp_search_limit,
+        ExportMessagesQuery, FavoritesQuery, ForwardMessagesRequest, ForwardTarget,
+        GlobalSearchQuery, PinnedMessagesQuery, ServerSearchQuery, clamp_search_limit,
     },
 };
 
@@ -515,5 +515,65 @@ impl Request {
             }
         }
         RequestResponse::ok("转发成功", created)
+    }
+
+    pub async fn search_global_messages(
+        &self,
+        user_id: u32,
+        query: &GlobalSearchQuery,
+    ) -> RequestResponse<Vec<GlobalSearchHit>> {
+        let keyword = query.q.trim();
+        if keyword.is_empty() {
+            return RequestResponse::bad_request("搜索关键字不能为空");
+        }
+        if keyword.chars().count() > 100 {
+            return RequestResponse::bad_request("搜索关键字过长");
+        }
+        match self
+            .db
+            .search_global_messages(
+                user_id,
+                keyword,
+                query.before_ts,
+                query.before_id,
+                query.before_group,
+                clamp_search_limit(query.limit),
+            )
+            .await
+        {
+            Ok(list) => RequestResponse::ok("获取成功", list),
+            Err(e) => {
+                error!("全局服务端搜索失败: {}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
+    }
+
+    pub async fn export_conversation_messages(
+        &self,
+        user_id: u32,
+        query: &ExportMessagesQuery,
+    ) -> RequestResponse<Vec<SessionMessage>> {
+        if query.is_group && !self.is_group_member(query.peer_id, user_id).await {
+            return RequestResponse::forbidden();
+        }
+        match self
+            .db
+            .export_conversation_messages(
+                user_id,
+                query.peer_id,
+                query.is_group,
+                query.before_ts,
+                query.before_id,
+                query.limit.clamp(1, 500),
+            )
+            .await
+        {
+            Ok(list) => RequestResponse::ok("获取成功", list),
+            Err(e) => {
+                error!("导出会话消息失败: {}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
     }
 }

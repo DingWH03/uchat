@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -816,6 +818,60 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
+  Future<void> _exportMessages() async {
+    try {
+      final list = await ref
+          .read(chatRepositoryProvider)
+          .exportConversationMessages(
+            peerId: widget.peerId,
+            isGroup: widget.isGroup,
+            limit: 200,
+          );
+      if (!mounted) return;
+      final lines = [
+        for (final m in list.reversed)
+          '#${m.messageId} ${m.senderId} ${
+              DateTime.fromMillisecondsSinceEpoch(
+                m.timestamp.toInt(),
+              ).toIso8601String()
+            } [${m.messageType}] ${m.message}',
+      ];
+      final text = lines.join('\n');
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(context.tr('消息导出')),
+          content: SizedBox(
+            width: 520,
+            height: 360,
+            child: SingleChildScrollView(
+              child: SelectableText(lines.isEmpty ? '无消息' : text),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: text));
+                if (context.mounted) {
+                  AppToast.success(context, context.tr('已复制到剪贴板'));
+                }
+              },
+              child: Text(context.tr('复制')),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(context.tr('关闭')),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, context.tr('导出失败'), detail: e.toString());
+      }
+    }
+  }
+
   Future<void> _openServerSearch() async {
     await Navigator.of(context).push(
       MaterialPageRoute(
@@ -1115,6 +1171,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   tooltip: context.tr('搜索当前会话'),
                   icon: const Icon(Icons.search),
                   onPressed: _openServerSearch,
+                ),
+                IconButton(
+                  tooltip: context.tr('导出消息'),
+                  icon: const Icon(Icons.file_download_outlined),
+                  onPressed: _exportMessages,
                 ),
                 IconButton(
                   tooltip: context.tr('消息免打扰'),
