@@ -38,7 +38,7 @@ fn main() {
     let content = fs::read_to_string(manifest_path).expect("无法读取 Cargo.toml");
 
     // 解析 toml
-    let parsed: Value = content.parse().expect("解析 Cargo.toml 失败");
+    let parsed: Value = toml::from_str(&content).expect("解析 Cargo.toml 失败");
 
     let package = &parsed["package"];
     let name = package["name"].as_str().unwrap_or("Unknown");

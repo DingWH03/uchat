@@ -7,7 +7,7 @@ build = "build.rs"
 
 [build-dependencies]
 chrono = { version = "0.4.41", features = ["serde"] }
-toml="0.8.23"
+toml="0.9.0"
 
 [dependencies]
 uchat_model = { path="../../crate/uchat_model", default-features = false }
@@ -30,8 +30,8 @@ tokio = { version = "1.45.1", features = ["rt-multi-thread", "signal", "process"
 uuid = { version = "1.17.0", features = ["v7", "v4"] }
 utoipa = { version = "5.4.0", features = ["axum_extras"] }
 utoipa-swagger-ui = { version = "9.0.2", features = ["axum"], optional = true }
-redis = { version = "0.32.2", features = ["aio", "tokio-comp", "safe_iterators"], optional = true}
-bb8-redis = { version = "0.24.0", optional = true }
+redis = { version = "1.6.0", features = ["aio", "tokio-comp"], optional = true}
+bb8-redis = { version = "0.26.0", optional = true }
 bb8 = { version = "0.9.0", optional = true }
 dashmap = { version = "6.1.0", features = ["serde"] }
 bytes = "1.10.1"

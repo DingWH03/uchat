@@ -49,13 +49,13 @@ impl SecureSessionStore {
         let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| anyhow!("初始化加密器失败"))?;
         let mut nonce_bytes = [0u8; 12];
         OsRng.fill_bytes(&mut nonce_bytes);
-        let nonce = Nonce::from_slice(&nonce_bytes);
+        let nonce = Nonce::from(nonce_bytes);
         let plaintext = serde_json::to_vec(&serde_json::json!({
             "user_id": user_id,
             "session_id": session_id,
         }))?;
         let ciphertext = cipher
-            .encrypt(nonce, plaintext.as_ref())
+            .encrypt(&nonce, plaintext.as_slice())
             .map_err(|_| anyhow!("会话加密失败"))?;
         let mut blob = Vec::with_capacity(12 + ciphertext.len());
         blob.extend_from_slice(&nonce_bytes);
@@ -77,9 +77,9 @@ impl SecureSessionStore {
         }
         let (nonce_bytes, ciphertext) = blob.split_at(12);
         let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| anyhow!("初始化加密器失败"))?;
-        let nonce = Nonce::from_slice(nonce_bytes);
+        let nonce = Nonce::try_from(nonce_bytes).map_err(|_| anyhow!("初始化 nonce 失败"))?;
         let plaintext = cipher
-            .decrypt(nonce, ciphertext)
+            .decrypt(&nonce, ciphertext)
             .map_err(|_| anyhow!("会话解密失败（密钥不匹配或数据被篡改）"))?;
         let value: serde_json::Value = serde_json::from_slice(&plaintext)?;
         let user_id = value

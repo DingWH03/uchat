@@ -23,7 +23,7 @@ impl RedisClient {
     /// 从连接池获取一个 Redis 连接
     async fn get_conn(&self) -> RedisResult<PooledConnection<'_, RedisConnectionManager>> {
         self.pool.get().await.map_err(|e| {
-            redis::RedisError::from((redis::ErrorKind::IoError, "pool error", e.to_string()))
+            redis::RedisError::from((redis::ErrorKind::Io, "pool error", e.to_string()))
         })
     }
 
@@ -72,7 +72,7 @@ impl RedisClient {
     /// 批量获取多个 key 的值，返回每个 key 对应的 Option<String>
     pub async fn mget(&self, keys: &[String]) -> RedisResult<Vec<Option<String>>> {
         let mut conn = self.get_conn().await?;
-        conn.get(keys).await
+        conn.mget(keys).await
     }
 
     /// 扫描 Redis 中匹配模式的所有 key，非阻塞，优于 KEYS 命令
