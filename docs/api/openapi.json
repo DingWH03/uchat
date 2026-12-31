@@ -10,7 +10,7 @@
     "license": {
       "name": ""
     },
-    "version": "1.0.3"
+    "version": "1.0.4"
   },
   "paths": {
     "/": {
@@ -258,6 +258,78 @@
           },
           "500": {
             "description": "服务器内部错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/sessions": {
+      "get": {
+        "tags": [
+          "request/auth"
+        ],
+        "summary": "列出当前用户登录设备/会话",
+        "operationId": "handle_list_sessions",
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Vec_UserSessionInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/sessions/revoke": {
+      "post": {
+        "tags": [
+          "request/auth"
+        ],
+        "summary": "下线指定其他设备会话",
+        "operationId": "handle_revoke_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionRevokeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "已下线",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
             "content": {
               "application/json": {
                 "schema": {
@@ -767,6 +839,94 @@
           },
           "403": {
             "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/group/files": {
+      "get": {
+        "tags": [
+          "request/group"
+        ],
+        "summary": "群文件/媒体列表",
+        "operationId": "handle_group_files",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "before_ts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Vec_GroupFileInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "非群成员",
             "content": {
               "application/json": {
                 "schema": {
@@ -1343,6 +1503,108 @@
           },
           "403": {
             "description": "非群成员",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/group/mute/all": {
+      "post": {
+        "tags": [
+          "request/group"
+        ],
+        "summary": "设置群全员禁言（群主/管理员）",
+        "operationId": "handle_set_group_mute_all",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupMuteAllRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "设置成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/group/mute/member": {
+      "post": {
+        "tags": [
+          "request/group"
+        ],
+        "summary": "设置群成员禁言（群主/管理员）",
+        "operationId": "handle_set_group_member_mute",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupMuteMemberRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "设置成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
             "content": {
               "application/json": {
                 "schema": {
@@ -2506,6 +2768,163 @@
         }
       }
     },
+    "/message/favorite": {
+      "post": {
+        "tags": [
+          "request/message"
+        ],
+        "operationId": "handle_set_favorite",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavoriteMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/message/favorites": {
+      "get": {
+        "tags": [
+          "request/message"
+        ],
+        "operationId": "handle_list_favorites",
+        "parameters": [
+          {
+            "name": "before_ts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Vec_FavoriteMessage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/message/forward": {
+      "post": {
+        "tags": [
+          "request/message"
+        ],
+        "operationId": "handle_forward_messages",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForwardMessagesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "转发成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Vec_SessionMessage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数非法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/message/group": {
       "get": {
         "tags": [
@@ -2957,6 +3376,424 @@
         }
       }
     },
+    "/message/media/commit": {
+      "post": {
+        "tags": [
+          "request/message"
+        ],
+        "summary": "提交媒体直传结果并广播消息",
+        "operationId": "handle_media_commit",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaCommitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "发送成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_SessionMessage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "对象非法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/message/media/ticket": {
+      "post": {
+        "tags": [
+          "request/message"
+        ],
+        "summary": "创建媒体直传票据（预签名 PUT 或指示回退服务端上传）",
+        "operationId": "handle_media_ticket",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaUploadTicketRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_MediaUploadTicket"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "参数非法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/message/mute": {
+      "get": {
+        "tags": [
+          "request/message"
+        ],
+        "operationId": "handle_get_conversation_mute",
+        "parameters": [
+          {
+            "name": "peer_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "is_group",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_ConversationMuteInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "request/message"
+        ],
+        "operationId": "handle_set_conversation_mute",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConversationMuteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "保存成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_ConversationMuteInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/message/pin": {
+      "post": {
+        "tags": [
+          "request/message"
+        ],
+        "operationId": "handle_set_pin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/message/pins": {
+      "get": {
+        "tags": [
+          "request/message"
+        ],
+        "operationId": "handle_list_pins",
+        "parameters": [
+          {
+            "name": "peer_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "is_group",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Vec_SessionMessage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/message/reaction": {
+      "get": {
+        "tags": [
+          "request/message"
+        ],
+        "operationId": "handle_get_reactions",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "is_group",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Vec_ReactionGroup"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "request/message"
+        ],
+        "operationId": "handle_set_reaction",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetReactionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "操作成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Vec_ReactionGroup"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/message/reactions": {
+      "get": {
+        "tags": [
+          "request/message"
+        ],
+        "operationId": "handle_list_conversation_reactions",
+        "parameters": [
+          {
+            "name": "peer_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "is_group",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Vec_MessageReactionUpdate"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/message/read": {
       "get": {
         "tags": [
@@ -3046,6 +3883,109 @@
           },
           "403": {
             "description": "非群成员",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/message/search": {
+      "get": {
+        "tags": [
+          "request/message"
+        ],
+        "operationId": "handle_search_conversation",
+        "parameters": [
+          {
+            "name": "peer_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "is_group",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before_ts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64"
+            }
+          },
+          {
+            "name": "before_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Vec_SessionMessage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "关键字非法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
             "content": {
               "application/json": {
                 "schema": {
@@ -3810,6 +4750,74 @@
           }
         }
       }
+    },
+    "/user/notification-settings": {
+      "get": {
+        "tags": [
+          "request/user"
+        ],
+        "operationId": "handle_get_notification_settings",
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_NotificationSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "request/user"
+        ],
+        "operationId": "handle_update_notification_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNotificationSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "保存成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_NotificationSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3868,6 +4876,65 @@
           }
         }
       },
+      "ConversationMuteInfo": {
+        "type": "object",
+        "required": [
+          "peer_id",
+          "is_group",
+          "muted"
+        ],
+        "properties": {
+          "is_group": {
+            "type": "boolean"
+          },
+          "muted": {
+            "type": "boolean"
+          },
+          "muted_until": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/i64"
+              }
+            ]
+          },
+          "peer_id": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "ConversationMuteRequest": {
+        "type": "object",
+        "required": [
+          "peer_id",
+          "is_group",
+          "muted"
+        ],
+        "properties": {
+          "is_group": {
+            "type": "boolean"
+          },
+          "muted": {
+            "type": "boolean"
+          },
+          "muted_until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "peer_id": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "ConversationReadCursor": {
         "type": "object",
         "required": [
@@ -3915,6 +4982,107 @@
       },
       "Empty": {
         "default": null
+      },
+      "FavoriteMessage": {
+        "type": "object",
+        "required": [
+          "message",
+          "peer_id",
+          "is_group",
+          "favorited_at"
+        ],
+        "properties": {
+          "favorited_at": {
+            "$ref": "#/components/schemas/i64"
+          },
+          "is_group": {
+            "type": "boolean"
+          },
+          "message": {
+            "$ref": "#/components/schemas/SessionMessage"
+          },
+          "peer_id": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "FavoriteMessageRequest": {
+        "type": "object",
+        "required": [
+          "message_id",
+          "is_group",
+          "favorite"
+        ],
+        "properties": {
+          "favorite": {
+            "type": "boolean"
+          },
+          "is_group": {
+            "type": "boolean"
+          },
+          "message_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ForwardMessageItem": {
+        "type": "object",
+        "required": [
+          "message_id",
+          "is_group"
+        ],
+        "properties": {
+          "is_group": {
+            "type": "boolean"
+          },
+          "message_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "ForwardMessagesRequest": {
+        "type": "object",
+        "required": [
+          "messages",
+          "targets"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ForwardMessageItem"
+            }
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ForwardTarget"
+            }
+          }
+        }
+      },
+      "ForwardTarget": {
+        "type": "object",
+        "required": [
+          "peer_id",
+          "is_group"
+        ],
+        "properties": {
+          "is_group": {
+            "type": "boolean"
+          },
+          "peer_id": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
       },
       "FriendRequest": {
         "type": "object",
@@ -4054,7 +5222,49 @@
           "group_id": {
             "$ref": "#/components/schemas/u32"
           },
+          "mute_all": {
+            "type": "boolean"
+          },
           "title": {
+            "type": "string"
+          }
+        }
+      },
+      "GroupFileInfo": {
+        "type": "object",
+        "required": [
+          "message_id",
+          "group_id",
+          "sender_id",
+          "sender_username",
+          "message_type",
+          "url",
+          "file_name",
+          "timestamp"
+        ],
+        "properties": {
+          "file_name": {
+            "type": "string"
+          },
+          "group_id": {
+            "$ref": "#/components/schemas/u32"
+          },
+          "message_id": {
+            "$ref": "#/components/schemas/u64"
+          },
+          "message_type": {
+            "$ref": "#/components/schemas/MessageType"
+          },
+          "sender_id": {
+            "$ref": "#/components/schemas/u32"
+          },
+          "sender_username": {
+            "type": "string"
+          },
+          "timestamp": {
+            "$ref": "#/components/schemas/i64"
+          },
+          "url": {
             "type": "string"
           }
         }
@@ -4113,6 +5323,17 @@
           "avatar_url": {
             "type": "string"
           },
+          "muted_until": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/i64",
+                "description": "被禁言截止时间（毫秒时间戳）；None 表示未被禁言。"
+              }
+            ]
+          },
           "role": {
             "type": "string"
           },
@@ -4133,6 +5354,45 @@
         "properties": {
           "group_id": {
             "$ref": "#/components/schemas/u32"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/u32"
+          }
+        }
+      },
+      "GroupMuteAllRequest": {
+        "type": "object",
+        "required": [
+          "group_id",
+          "muted"
+        ],
+        "properties": {
+          "group_id": {
+            "$ref": "#/components/schemas/u32"
+          },
+          "muted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GroupMuteMemberRequest": {
+        "type": "object",
+        "required": [
+          "group_id",
+          "user_id"
+        ],
+        "properties": {
+          "group_id": {
+            "$ref": "#/components/schemas/u32"
+          },
+          "mute_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "禁言秒数；None 或 0 表示解除禁言",
+            "minimum": 0
           },
           "user_id": {
             "$ref": "#/components/schemas/u32"
@@ -4777,6 +6037,114 @@
           }
         }
       },
+      "MediaCommitRequest": {
+        "type": "object",
+        "required": [
+          "peer_id",
+          "is_group",
+          "file_name",
+          "object_path"
+        ],
+        "properties": {
+          "file_name": {
+            "type": "string"
+          },
+          "is_group": {
+            "type": "boolean"
+          },
+          "object_path": {
+            "type": "string"
+          },
+          "peer_id": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "MediaUploadHeader": {
+        "type": "object",
+        "required": [
+          "name",
+          "value"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "MediaUploadTicket": {
+        "type": "object",
+        "required": [
+          "direct",
+          "object_path",
+          "public_url",
+          "content_type"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string"
+          },
+          "direct": {
+            "type": "boolean"
+          },
+          "headers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaUploadHeader"
+            }
+          },
+          "method": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "object_path": {
+            "type": "string"
+          },
+          "public_url": {
+            "type": "string"
+          },
+          "upload_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "MediaUploadTicketRequest": {
+        "type": "object",
+        "required": [
+          "peer_id",
+          "is_group",
+          "file_name",
+          "size"
+        ],
+        "properties": {
+          "file_name": {
+            "type": "string"
+          },
+          "is_group": {
+            "type": "boolean"
+          },
+          "peer_id": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "MessageChange": {
         "type": "object",
         "description": "离线变更同步项：包含被编辑/撤回或新写入的消息变更，用于客户端增量补偿。",
@@ -4835,6 +6203,28 @@
           }
         }
       },
+      "MessageReactionUpdate": {
+        "type": "object",
+        "required": [
+          "message_id",
+          "is_group",
+          "reactions"
+        ],
+        "properties": {
+          "is_group": {
+            "type": "boolean"
+          },
+          "message_id": {
+            "$ref": "#/components/schemas/u64"
+          },
+          "reactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReactionGroup"
+            }
+          }
+        }
+      },
       "MessageType": {
         "type": "string",
         "enum": [
@@ -4844,6 +6234,27 @@
           "video",
           "audio"
         ]
+      },
+      "NotificationSettings": {
+        "type": "object",
+        "required": [
+          "push_enabled"
+        ],
+        "properties": {
+          "dnd_until": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/i64"
+              }
+            ]
+          },
+          "push_enabled": {
+            "type": "boolean"
+          }
+        }
       },
       "OnlineUserTree": {
         "type": "object",
@@ -4896,6 +6307,27 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "PinMessageRequest": {
+        "type": "object",
+        "required": [
+          "message_id",
+          "is_group",
+          "pinned"
+        ],
+        "properties": {
+          "is_group": {
+            "type": "boolean"
+          },
+          "message_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pinned": {
+            "type": "boolean"
           }
         }
       },
@@ -5002,6 +6434,24 @@
           }
         }
       },
+      "ReactionGroup": {
+        "type": "object",
+        "required": [
+          "emoji",
+          "user_ids"
+        ],
+        "properties": {
+          "emoji": {
+            "type": "string"
+          },
+          "user_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/u32"
+            }
+          }
+        }
+      },
       "RegisterRequest": {
         "type": "object",
         "required": [
@@ -5048,6 +6498,58 @@
                 "items": {
                   "$ref": "#/components/schemas/GroupSimpleInfo"
                 }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RequestResponse_ConversationMuteInfo": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "peer_id",
+              "is_group",
+              "muted"
+            ],
+            "properties": {
+              "is_group": {
+                "type": "boolean"
+              },
+              "muted": {
+                "type": "boolean"
+              },
+              "muted_until": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/i64"
+                  }
+                ]
+              },
+              "peer_id": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
               }
             }
           },
@@ -5109,6 +6611,9 @@
               "group_id": {
                 "$ref": "#/components/schemas/u32"
               },
+              "mute_all": {
+                "type": "boolean"
+              },
               "title": {
                 "type": "string"
               }
@@ -5145,6 +6650,110 @@
               "type": "integer",
               "format": "int32",
               "minimum": 0
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RequestResponse_MediaUploadTicket": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "direct",
+              "object_path",
+              "public_url",
+              "content_type"
+            ],
+            "properties": {
+              "content_type": {
+                "type": "string"
+              },
+              "direct": {
+                "type": "boolean"
+              },
+              "headers": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MediaUploadHeader"
+                }
+              },
+              "method": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "object_path": {
+                "type": "string"
+              },
+              "public_url": {
+                "type": "string"
+              },
+              "upload_url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RequestResponse_NotificationSettings": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "object",
+            "required": [
+              "push_enabled"
+            ],
+            "properties": {
+              "dnd_until": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/i64"
+                  }
+                ]
+              },
+              "push_enabled": {
+                "type": "boolean"
+              }
             }
           },
           "message": {
@@ -5481,6 +7090,55 @@
           }
         }
       },
+      "RequestResponse_Vec_FavoriteMessage": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "message",
+                "peer_id",
+                "is_group",
+                "favorited_at"
+              ],
+              "properties": {
+                "favorited_at": {
+                  "$ref": "#/components/schemas/i64"
+                },
+                "is_group": {
+                  "type": "boolean"
+                },
+                "message": {
+                  "$ref": "#/components/schemas/SessionMessage"
+                },
+                "peer_id": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
       "RequestResponse_Vec_FriendRequestInfo": {
         "type": "object",
         "required": [
@@ -5511,6 +7169,69 @@
                   "$ref": "#/components/schemas/u32"
                 },
                 "username": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RequestResponse_Vec_GroupFileInfo": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "message_id",
+                "group_id",
+                "sender_id",
+                "sender_username",
+                "message_type",
+                "url",
+                "file_name",
+                "timestamp"
+              ],
+              "properties": {
+                "file_name": {
+                  "type": "string"
+                },
+                "group_id": {
+                  "$ref": "#/components/schemas/u32"
+                },
+                "message_id": {
+                  "$ref": "#/components/schemas/u64"
+                },
+                "message_type": {
+                  "$ref": "#/components/schemas/MessageType"
+                },
+                "sender_id": {
+                  "$ref": "#/components/schemas/u32"
+                },
+                "sender_username": {
+                  "type": "string"
+                },
+                "timestamp": {
+                  "$ref": "#/components/schemas/i64"
+                },
+                "url": {
                   "type": "string"
                 }
               }
@@ -5597,6 +7318,17 @@
               "properties": {
                 "avatar_url": {
                   "type": "string"
+                },
+                "muted_until": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/i64",
+                      "description": "被禁言截止时间（毫秒时间戳）；None 表示未被禁言。"
+                    }
+                  ]
                 },
                 "role": {
                   "type": "string"
@@ -5748,6 +7480,94 @@
           }
         }
       },
+      "RequestResponse_Vec_MessageReactionUpdate": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "message_id",
+                "is_group",
+                "reactions"
+              ],
+              "properties": {
+                "is_group": {
+                  "type": "boolean"
+                },
+                "message_id": {
+                  "$ref": "#/components/schemas/u64"
+                },
+                "reactions": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReactionGroup"
+                  }
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RequestResponse_Vec_ReactionGroup": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "emoji",
+                "user_ids"
+              ],
+              "properties": {
+                "emoji": {
+                  "type": "string"
+                },
+                "user_ids": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/u32"
+                  }
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
       "RequestResponse_Vec_SessionMessage": {
         "type": "object",
         "required": [
@@ -5805,6 +7625,61 @@
                 },
                 "timestamp": {
                   "$ref": "#/components/schemas/i64"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RequestResponse_Vec_UserSessionInfo": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "session_key",
+                "created_at",
+                "current"
+              ],
+              "properties": {
+                "created_at": {
+                  "$ref": "#/components/schemas/i64"
+                },
+                "current": {
+                  "type": "boolean"
+                },
+                "device": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ip": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "session_key": {
+                  "type": "string"
                 }
               }
             }
@@ -6014,6 +7889,60 @@
           },
           "timestamp": {
             "$ref": "#/components/schemas/i64"
+          }
+        }
+      },
+      "SessionRevokeRequest": {
+        "type": "object",
+        "required": [
+          "session_key"
+        ],
+        "properties": {
+          "session_key": {
+            "type": "string"
+          }
+        }
+      },
+      "SetReactionRequest": {
+        "type": "object",
+        "required": [
+          "message_id",
+          "is_group",
+          "emoji",
+          "enabled"
+        ],
+        "properties": {
+          "emoji": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "is_group": {
+            "type": "boolean"
+          },
+          "message_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "UpdateNotificationSettingsRequest": {
+        "type": "object",
+        "required": [
+          "push_enabled"
+        ],
+        "properties": {
+          "dnd_until": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "push_enabled": {
+            "type": "boolean"
           }
         }
       },

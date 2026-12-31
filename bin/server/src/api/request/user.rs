@@ -115,7 +115,13 @@ impl Request {
     /// 返回 'Ok(Some(session_cookie))' 如果登陆成功
     /// 返回 'Ok(None)' 如果用户不存在或密码错误
     /// 可以重复登陆，会分发不同的cookie
-    pub async fn login(&self, id: u32, password: &str, ip: IpAddr) -> RequestResponse<String> {
+    pub async fn login(
+        &self,
+        id: u32,
+        password: &str,
+        ip: IpAddr,
+        device: Option<String>,
+    ) -> RequestResponse<String> {
         if self.login_limiter.is_limited(ip).await {
             warn!("登录被限速: userid={} ip={}", id, ip);
             return RequestResponse::too_many_requests();
@@ -174,7 +180,7 @@ impl Request {
 
         // 插入会话
         self.sessions
-            .insert_session(id, session_cookie.clone(), Some(ip), role)
+            .insert_session(id, session_cookie.clone(), Some(ip), role, device)
             .await;
 
         info!("用户 {} 登录成功: ip={}", id, ip);

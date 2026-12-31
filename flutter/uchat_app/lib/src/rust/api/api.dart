@@ -164,6 +164,153 @@ Future<void> updateGroupAnnouncement({
   announcement: announcement,
 );
 
+Future<String> getGroupFilesJson({
+  required int groupId,
+  PlatformInt64? beforeTs,
+  BigInt? beforeId,
+  required int limit,
+}) => RustLib.instance.api.crateApiGetGroupFilesJson(
+  groupId: groupId,
+  beforeTs: beforeTs,
+  beforeId: beforeId,
+  limit: limit,
+);
+
+Future<void> setGroupMemberMute({
+  required int groupId,
+  required int userId,
+  BigInt? muteSeconds,
+}) => RustLib.instance.api.crateApiSetGroupMemberMute(
+  groupId: groupId,
+  userId: userId,
+  muteSeconds: muteSeconds,
+);
+
+Future<void> setGroupMuteAll({required int groupId, required bool muted}) =>
+    RustLib.instance.api.crateApiSetGroupMuteAll(
+      groupId: groupId,
+      muted: muted,
+    );
+
+Future<String> listConversationReactionsJson({
+  required int peerId,
+  required bool isGroup,
+}) => RustLib.instance.api.crateApiListConversationReactionsJson(
+  peerId: peerId,
+  isGroup: isGroup,
+);
+
+Future<String> setMessageReactionJson({
+  required BigInt messageId,
+  required bool isGroup,
+  required String emoji,
+  required bool enabled,
+}) => RustLib.instance.api.crateApiSetMessageReactionJson(
+  messageId: messageId,
+  isGroup: isGroup,
+  emoji: emoji,
+  enabled: enabled,
+);
+
+Future<void> setMessageFavorite({
+  required BigInt messageId,
+  required bool isGroup,
+  required bool favorite,
+}) => RustLib.instance.api.crateApiSetMessageFavorite(
+  messageId: messageId,
+  isGroup: isGroup,
+  favorite: favorite,
+);
+
+Future<String> listFavoritesJson({
+  PlatformInt64? beforeTs,
+  BigInt? beforeId,
+  required int limit,
+}) => RustLib.instance.api.crateApiListFavoritesJson(
+  beforeTs: beforeTs,
+  beforeId: beforeId,
+  limit: limit,
+);
+
+Future<void> setMessagePin({
+  required BigInt messageId,
+  required bool isGroup,
+  required bool pinned,
+}) => RustLib.instance.api.crateApiSetMessagePin(
+  messageId: messageId,
+  isGroup: isGroup,
+  pinned: pinned,
+);
+
+Future<String> listPinnedMessagesJson({
+  required int peerId,
+  required bool isGroup,
+}) => RustLib.instance.api.crateApiListPinnedMessagesJson(
+  peerId: peerId,
+  isGroup: isGroup,
+);
+
+Future<String> forwardMessagesJson({
+  required String messagesJson,
+  required String targetsJson,
+}) => RustLib.instance.api.crateApiForwardMessagesJson(
+  messagesJson: messagesJson,
+  targetsJson: targetsJson,
+);
+
+Future<List<ChatMessageDto>> searchServerMessages({
+  required int peerId,
+  required bool isGroup,
+  required String query,
+  PlatformInt64? beforeTs,
+  BigInt? beforeId,
+  required int limit,
+}) => RustLib.instance.api.crateApiSearchServerMessages(
+  peerId: peerId,
+  isGroup: isGroup,
+  query: query,
+  beforeTs: beforeTs,
+  beforeId: beforeId,
+  limit: limit,
+);
+
+Future<String> getNotificationSettingsJson() =>
+    RustLib.instance.api.crateApiGetNotificationSettingsJson();
+
+Future<String> updateNotificationSettingsJson({
+  required bool pushEnabled,
+  PlatformInt64? dndUntil,
+}) => RustLib.instance.api.crateApiUpdateNotificationSettingsJson(
+  pushEnabled: pushEnabled,
+  dndUntil: dndUntil,
+);
+
+Future<String> getConversationMuteJson({
+  required int peerId,
+  required bool isGroup,
+}) => RustLib.instance.api.crateApiGetConversationMuteJson(
+  peerId: peerId,
+  isGroup: isGroup,
+);
+
+Future<String> setConversationMuteJson({
+  required int peerId,
+  required bool isGroup,
+  required bool muted,
+  PlatformInt64? mutedUntil,
+}) => RustLib.instance.api.crateApiSetConversationMuteJson(
+  peerId: peerId,
+  isGroup: isGroup,
+  muted: muted,
+  mutedUntil: mutedUntil,
+);
+
+Future<String> listSessionsJson() =>
+    RustLib.instance.api.crateApiListSessionsJson();
+
+Future<void> revokeSession({required String sessionKey}) =>
+    RustLib.instance.api.crateApiRevokeSession(sessionKey: sessionKey);
+
 Future<List<ConversationDto>> getConversations() =>
     RustLib.instance.api.crateApiGetConversations();
 

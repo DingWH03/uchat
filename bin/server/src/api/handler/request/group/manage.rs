@@ -2,9 +2,9 @@ use axum::{Extension, Json, response::IntoResponse};
 use axum_extra::extract::TypedHeader;
 use headers::Cookie;
 use uchat_model::{
-    GroupAnnouncementUpdate, GroupJoinRequestReview, GroupMemberRemoval, GroupNameUpdate,
-    GroupRoleUpdate,
-    request::{GroupRequest, RequestResponse},
+    GroupAnnouncementUpdate, GroupJoinRequestReview, GroupMemberRemoval, GroupMuteAllRequest,
+    GroupMuteMemberRequest, GroupNameUpdate, GroupRoleUpdate,
+    request::{GroupFilesQuery, GroupRequest, RequestResponse},
 };
 
 use crate::{api::handler::auth::auth_with_session, server::AppState};
@@ -175,6 +175,78 @@ pub async fn handle_update_group_announcement(
 ) -> impl IntoResponse {
     auth_with_session(&state, &cookies, move |req, uid| async move {
         req.update_group_announcement(uid, payload.group_id, &payload.announcement)
+            .await
+    })
+    .await
+}
+
+/// 设置群成员禁言（群主/管理员）
+#[utoipa::path(
+    post,
+    path = "/group/mute/member",
+    request_body = GroupMuteMemberRequest,
+    responses(
+        (status = 200, description = "设置成功", body = RequestResponse<uchat_model::Empty>),
+        (status = 401, description = "认证失败", body = RequestResponse<uchat_model::Empty>),
+        (status = 403, description = "权限不足", body = RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/group"
+)]
+pub async fn handle_set_group_member_mute(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+    Json(payload): Json<GroupMuteMemberRequest>,
+) -> impl IntoResponse {
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.set_group_member_mute(uid, payload.group_id, payload.user_id, payload.mute_seconds)
+            .await
+    })
+    .await
+}
+
+/// 设置群全员禁言（群主/管理员）
+#[utoipa::path(
+    post,
+    path = "/group/mute/all",
+    request_body = GroupMuteAllRequest,
+    responses(
+        (status = 200, description = "设置成功", body = RequestResponse<uchat_model::Empty>),
+        (status = 401, description = "认证失败", body = RequestResponse<uchat_model::Empty>),
+        (status = 403, description = "权限不足", body = RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/group"
+)]
+pub async fn handle_set_group_mute_all(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+    Json(payload): Json<GroupMuteAllRequest>,
+) -> impl IntoResponse {
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.set_group_mute_all(uid, payload.group_id, payload.muted)
+            .await
+    })
+    .await
+}
+
+/// 群文件/媒体列表
+#[utoipa::path(
+    get,
+    path = "/group/files",
+    params(GroupFilesQuery),
+    responses(
+        (status = 200, description = "获取成功", body = RequestResponse<Vec<uchat_model::GroupFileInfo>>),
+        (status = 401, description = "认证失败", body = RequestResponse<uchat_model::Empty>),
+        (status = 403, description = "非群成员", body = RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/group"
+)]
+pub async fn handle_group_files(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+    axum::extract::Query(query): axum::extract::Query<GroupFilesQuery>,
+) -> impl IntoResponse {
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_group_files(uid, query.id, query.before_ts, query.before_id, query.limit)
             .await
     })
     .await

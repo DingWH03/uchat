@@ -6,12 +6,14 @@ use async_trait::async_trait;
 use chrono::Utc;
 use std::collections::HashMap;
 use uchat_model::{
-    ConversationReadCursor, IdMessagePair, MessageChange, MessageMeta, MessageType, SessionMessage,
+    ConversationReadCursor, FavoriteMessage, IdMessagePair, MessageChange, MessageMeta,
+    MessageReactionUpdate, MessageType, ReactionGroup, SessionMessage,
 };
 
 mod changes;
 mod history;
 mod idempotency;
+mod interactions;
 mod read;
 
 #[derive(sqlx::FromRow)]
@@ -373,6 +375,99 @@ impl MessageDB for PgSqlDB {
 
     async fn list_media_urls(&self) -> Result<std::collections::HashSet<String>, DBError> {
         self.pg_list_media_urls().await
+    }
+
+    async fn set_message_reaction(
+        &self,
+        user_id: u32,
+        message_id: u64,
+        is_group: bool,
+        emoji: &str,
+        enabled: bool,
+    ) -> Result<Vec<ReactionGroup>, DBError> {
+        self.pg_set_message_reaction(user_id, message_id, is_group, emoji, enabled)
+            .await
+    }
+
+    async fn get_message_reactions(
+        &self,
+        message_id: u64,
+        is_group: bool,
+    ) -> Result<Vec<ReactionGroup>, DBError> {
+        self.pg_get_message_reactions(message_id, is_group).await
+    }
+
+    async fn list_conversation_reactions(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+    ) -> Result<Vec<MessageReactionUpdate>, DBError> {
+        self.pg_list_conversation_reactions(user_id, peer_id, is_group)
+            .await
+    }
+
+    async fn set_message_favorite(
+        &self,
+        user_id: u32,
+        message_id: u64,
+        is_group: bool,
+        peer_id: u32,
+        favorite: bool,
+        now: i64,
+    ) -> Result<(), DBError> {
+        self.pg_set_message_favorite(user_id, message_id, is_group, peer_id, favorite, now)
+            .await
+    }
+
+    async fn list_message_favorites(
+        &self,
+        user_id: u32,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        limit: u32,
+    ) -> Result<Vec<FavoriteMessage>, DBError> {
+        self.pg_list_message_favorites(user_id, before_ts, before_id, limit)
+            .await
+    }
+
+    async fn set_message_pin(
+        &self,
+        user_id: u32,
+        message_id: u64,
+        is_group: bool,
+        peer_id: u32,
+        pinned: bool,
+        now: i64,
+    ) -> Result<(), DBError> {
+        self.pg_set_message_pin(user_id, message_id, is_group, peer_id, pinned, now)
+            .await
+    }
+
+    async fn list_pinned_messages(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+    ) -> Result<Vec<SessionMessage>, DBError> {
+        self.pg_list_pinned_messages(user_id, peer_id, is_group)
+            .await
+    }
+
+    async fn search_conversation_messages(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+        query: &str,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        limit: u32,
+    ) -> Result<Vec<SessionMessage>, DBError> {
+        self.pg_search_conversation_messages(
+            user_id, peer_id, is_group, query, before_ts, before_id, limit,
+        )
+        .await
     }
 
     async fn get_message_changes(

@@ -6,6 +6,8 @@ use axum::{
     http::{StatusCode, header},
     response::IntoResponse,
 };
+use axum_extra::extract::TypedHeader;
+use headers::UserAgent;
 use log::debug;
 use uchat_model::{
     Empty,
@@ -30,6 +32,7 @@ use crate::server::AppState;
 pub async fn handle_login(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Extension(state): Extension<AppState>,
+    user_agent: Option<TypedHeader<UserAgent>>,
     Json(payload): Json<LoginRequest>,
 ) -> impl IntoResponse {
     debug!(
@@ -38,9 +41,18 @@ pub async fn handle_login(
         addr.ip()
     );
 
+    let device = user_agent
+        .map(|TypedHeader(ua)| ua.to_string())
+        .map(|ua| {
+            ua.chars()
+                .filter(|c| !c.is_control())
+                .take(200)
+                .collect::<String>()
+        })
+        .filter(|ua| !ua.trim().is_empty());
     let request = state.request.clone();
     let resp = request
-        .login(payload.userid, &payload.password, addr.ip())
+        .login(payload.userid, &payload.password, addr.ip(), device)
         .await;
 
     // 后续鉴权都依赖 Cookie `session_id`；登录成功时必须写入 Set-Cookie

@@ -19,6 +19,7 @@ impl GroupDB for MysqlDB {
             group_id: r.get::<u32, _>(0),
             title: r.get::<String, _>(1),
             announcement: String::new(),
+            mute_all: false,
         }))
     }
 
@@ -186,6 +187,7 @@ impl GroupDB for MysqlDB {
                 username: r.get::<String, _>(1),
                 avatar_url: r.get::<String, _>(2),
                 role: r.get::<String, _>(3),
+                muted_until: None,
             })
             .collect())
     }

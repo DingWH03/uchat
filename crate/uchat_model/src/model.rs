@@ -54,6 +54,8 @@ pub struct GroupDetailedInfo {
     pub title: String,
     #[serde(default)]
     pub announcement: String,
+    #[serde(default)]
+    pub mute_all: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -273,6 +275,9 @@ pub struct GroupMemberInfo {
     pub username: String,
     pub avatar_url: String,
     pub role: String,
+    /// 被禁言截止时间（毫秒时间戳）；None 表示未被禁言。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub muted_until: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -313,6 +318,88 @@ pub struct GroupJoinRequestReview {
     pub group_id: GroupId,
     pub user_id: UserId,
     pub approve: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct GroupMuteMemberRequest {
+    pub group_id: GroupId,
+    pub user_id: UserId,
+    /// 禁言秒数；None 或 0 表示解除禁言
+    #[serde(default)]
+    pub mute_seconds: Option<u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct GroupMuteAllRequest {
+    pub group_id: GroupId,
+    pub muted: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct GroupFileInfo {
+    pub message_id: MessageId,
+    pub group_id: GroupId,
+    pub sender_id: UserId,
+    pub sender_username: String,
+    pub message_type: MessageType,
+    pub url: String,
+    pub file_name: String,
+    pub timestamp: Timestamp,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ReactionGroup {
+    pub emoji: String,
+    pub user_ids: Vec<UserId>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct MessageReactionUpdate {
+    pub message_id: MessageId,
+    pub is_group: bool,
+    pub reactions: Vec<ReactionGroup>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct FavoriteMessage {
+    pub message: SessionMessage,
+    pub peer_id: u32,
+    pub is_group: bool,
+    pub favorited_at: Timestamp,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct UserSessionInfo {
+    pub session_key: String,
+    pub created_at: Timestamp,
+    pub ip: Option<String>,
+    pub device: Option<String>,
+    pub current: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct NotificationSettings {
+    pub push_enabled: bool,
+    #[serde(default)]
+    pub dnd_until: Option<Timestamp>,
+}
+
+impl Default for NotificationSettings {
+    fn default() -> Self {
+        Self {
+            push_enabled: true,
+            dnd_until: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ConversationMuteInfo {
+    pub peer_id: u32,
+    pub is_group: bool,
+    pub muted: bool,
+    #[serde(default)]
+    pub muted_until: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -363,6 +450,8 @@ pub struct MessageMeta {
     pub peer_id: u32,
     pub message_type: MessageType,
     pub timestamp: Timestamp,
+    #[serde(default)]
+    pub message: String,
 }
 
 /// 离线变更同步项：包含被编辑/撤回或新写入的消息变更，用于客户端增量补偿。
@@ -372,4 +461,24 @@ pub struct MessageChange {
     pub is_group: bool,
     pub updated_at: Timestamp,
     pub message: SessionMessage,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct MediaUploadHeader {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct MediaUploadTicket {
+    pub direct: bool,
+    #[serde(default)]
+    pub upload_url: Option<String>,
+    #[serde(default)]
+    pub method: Option<String>,
+    #[serde(default)]
+    pub headers: Vec<MediaUploadHeader>,
+    pub object_path: String,
+    pub public_url: String,
+    pub content_type: String,
 }

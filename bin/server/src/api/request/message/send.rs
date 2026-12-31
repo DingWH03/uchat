@@ -289,6 +289,11 @@ impl Request {
                 return;
             }
         };
+        if let Some(reason) = self.group_send_denied_reason(group_id, sender_id).await {
+            self.send_ws_error(sender_session_id, client_id, 403, reason)
+                .await;
+            return;
+        }
         // 仅保留当前群成员，去重并限制数量。
         let mentions = sanitize_mentions(mentions, &member_ids);
         if let Some(reply_id) = reply_to_message_id {

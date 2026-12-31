@@ -107,3 +107,144 @@ pub struct PushTokenRequest {
     #[serde(default)]
     pub provider: Option<String>,
 }
+
+#[derive(Debug, Serialize, Deserialize, IntoParams, ToSchema)]
+pub struct GroupFilesQuery {
+    pub id: u32,
+    #[serde(default)]
+    pub before_ts: Option<i64>,
+    #[serde(default)]
+    pub before_id: Option<u64>,
+    #[serde(default = "default_files_limit")]
+    pub limit: u32,
+}
+
+fn default_files_limit() -> u32 {
+    50
+}
+
+#[derive(Debug, Serialize, Deserialize, IntoParams, ToSchema)]
+pub struct MessageReactionQuery {
+    pub message_id: u64,
+    pub is_group: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct SetReactionRequest {
+    pub message_id: u64,
+    pub is_group: bool,
+    pub emoji: String,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, IntoParams, ToSchema)]
+pub struct ConversationReactionsQuery {
+    pub peer_id: u32,
+    pub is_group: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct FavoriteMessageRequest {
+    pub message_id: u64,
+    pub is_group: bool,
+    pub favorite: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, IntoParams, ToSchema)]
+pub struct FavoritesQuery {
+    #[serde(default)]
+    pub before_ts: Option<i64>,
+    #[serde(default)]
+    pub before_id: Option<u64>,
+    #[serde(default = "default_files_limit")]
+    pub limit: u32,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct PinMessageRequest {
+    pub message_id: u64,
+    pub is_group: bool,
+    pub pinned: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, IntoParams, ToSchema)]
+pub struct PinnedMessagesQuery {
+    pub peer_id: u32,
+    pub is_group: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ForwardTarget {
+    pub peer_id: u32,
+    pub is_group: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ForwardMessageItem {
+    pub message_id: u64,
+    pub is_group: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct ForwardMessagesRequest {
+    pub messages: Vec<ForwardMessageItem>,
+    pub targets: Vec<ForwardTarget>,
+}
+
+#[derive(Debug, Serialize, Deserialize, IntoParams, ToSchema)]
+pub struct ServerSearchQuery {
+    pub peer_id: u32,
+    pub is_group: bool,
+    pub q: String,
+    #[serde(default)]
+    pub before_ts: Option<i64>,
+    #[serde(default)]
+    pub before_id: Option<u64>,
+    #[serde(default = "default_search_limit")]
+    pub limit: u32,
+}
+
+fn default_search_limit() -> u32 {
+    50
+}
+
+pub fn clamp_search_limit(limit: u32) -> u32 {
+    limit.clamp(1, 100)
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct UpdateNotificationSettingsRequest {
+    pub push_enabled: bool,
+    #[serde(default)]
+    pub dnd_until: Option<i64>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct ConversationMuteRequest {
+    pub peer_id: u32,
+    pub is_group: bool,
+    pub muted: bool,
+    #[serde(default)]
+    pub muted_until: Option<i64>,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct SessionRevokeRequest {
+    pub session_key: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct MediaUploadTicketRequest {
+    pub peer_id: u32,
+    pub is_group: bool,
+    pub file_name: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct MediaCommitRequest {
+    pub peer_id: u32,
+    pub is_group: bool,
+    pub file_name: String,
+    pub object_path: String,
+}

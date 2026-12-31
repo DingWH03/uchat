@@ -38,6 +38,7 @@ impl SessionManagerTrait for RedisSessionManager {
         session_id: String,
         ip: Option<IpAddr>,
         role: RoleType,
+        device: Option<String>,
     ) {
         let session = SessionInfo {
             user_id,
@@ -45,6 +46,7 @@ impl SessionManagerTrait for RedisSessionManager {
             created_at_nsecs: Utc::now().timestamp_subsec_nanos(),
             ip,
             role,
+            device,
         };
         let session_json = serde_json::to_string(&session).unwrap();
         let _ = self
@@ -110,6 +112,34 @@ impl SessionManagerTrait for RedisSessionManager {
         } else {
             Some(valid_sessions)
         }
+    }
+
+    async fn get_user_sessions(&self, user_id: u32) -> Vec<(String, SessionInfo)> {
+        let Ok(session_ids) = self
+            .redis
+            .smembers(&format!("user_sessions:{}", user_id))
+            .await
+        else {
+            return Vec::new();
+        };
+        if session_ids.is_empty() {
+            return Vec::new();
+        }
+        let keys: Vec<String> = session_ids
+            .iter()
+            .map(|id| format!("session:{}", id))
+            .collect();
+        let Ok(values) = self.redis.mget(&keys).await else {
+            return Vec::new();
+        };
+        session_ids
+            .into_iter()
+            .zip(values)
+            .filter_map(|(id, val)| {
+                let info = serde_json::from_str::<SessionInfo>(&val?).ok()?;
+                Some((id, info))
+            })
+            .collect()
     }
 
     async fn get_online_user_ids(&self, user_ids: &[u32]) -> std::collections::HashSet<u32> {

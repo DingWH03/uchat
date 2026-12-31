@@ -1,5 +1,8 @@
 use super::ApiClient;
-use uchat_model::{RoleType, request::LoginRequest};
+use uchat_model::{
+    RoleType, UserSessionInfo,
+    request::{LoginRequest, SessionRevokeRequest},
+};
 
 impl ApiClient {
     pub async fn login(&self, userid: u32, password: &str) -> anyhow::Result<String> {
@@ -87,5 +90,23 @@ impl ApiClient {
         }
         let role: RoleType = self.handle_response(resp).await?;
         Ok(Some(role))
+    }
+
+    pub async fn list_sessions(&self) -> anyhow::Result<Vec<UserSessionInfo>> {
+        let resp = self.client.get(self.url("/auth/sessions")).send().await?;
+        self.handle_response(resp).await
+    }
+
+    pub async fn revoke_session(&self, session_key: &str) -> anyhow::Result<()> {
+        let body = SessionRevokeRequest {
+            session_key: session_key.to_string(),
+        };
+        let resp = self
+            .client
+            .post(self.url("/auth/sessions/revoke"))
+            .json(&body)
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
     }
 }

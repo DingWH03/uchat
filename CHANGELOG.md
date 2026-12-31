@@ -14,6 +14,24 @@ All notable changes to this project will be documented in this file.
 
 _暂无未发布变更。_
 
+## [1.0.4] - 2026-12-31
+
+### Message Interactions
+- **消息转发**：新增 `POST /message/forward`，支持一次多选多条消息转发到多个好友/群会话（服务端校验源消息访问权限、目标会话成员与群禁言状态，保持消息类型并广播 WS 事件）；Flutter 聊天页支持长按多选、选择好友/群目标转发。
+- **表情回应**：迁移 v9 新增 `message_reactions` 表；新增 `POST/GET /message/reaction`、`GET /message/reactions`；协议升级 **v5** 新增 `MessageReactionsUpdated` 帧实时广播；Flutter 气泡展示回应聚合与数量、点击切换，长按选择常用表情；客户端 SQLite schema 升至 v5 持久化回应并在 WS 事件中实时更新。
+- **消息收藏/置顶**：新增 `message_favorites` 与 `pinned_messages` 表及 `/message/favorite(s)`、`/message/pin(s)` 接口；Flutter 收藏夹页面支持查看/取消收藏/跳转会话，聊天页显示置顶消息栏与置顶弹窗。
+- **会话内服务端搜索**：新增 `GET /message/search`（群成员校验、关键词转义、时间倒序 keyset 分页）；Flutter 聊天页新增服务端搜索页面，可查看完整匹配消息。
+
+### Group & Multi-device Controls
+- **群禁言/全员禁言**：迁移 v9 为 `group_members` 增加 `muted_until`、`ugroups` 增加 `mute_all`；新增 `/group/mute/member`、`/group/mute/all`，群主/管理员可设置成员禁言时长或全员禁言，普通成员被禁言/全员禁言时发送与转发消息被拒绝（管理员/群主豁免）；Flutter 群管理支持开关与成员禁言操作。
+- **群文件**：新增 `GET /group/files` 聚合群内非文本消息并按时间倒序分页；Flutter 群管理可查看群文件列表。
+- **设备与会话管理**：登录捕获 User-Agent 设备信息；新增 `GET /auth/sessions` 与 `POST /auth/sessions/revoke`（仅返回会话指纹标识，当前设备不可远程下线）；Flutter 个人页新增设备管理，可查看设备/IP/登录时间并下线其他设备。
+- **通知偏好/免打扰/会话静音**：迁移 v9 新增 `user_notification_settings` 与 `conversation_mutes`；新增 `/user/notification-settings` 与 `/message/mute` 接口；推送入队前按全局关闭、免打扰和会话静音过滤（@提及可绕过会话静音），新增 `uchat_push_suppressed_total` 指标；Flutter 个人页可设置推送开关/免打扰，聊天页可设置会话免打扰时长或永久静音。
+- **媒体预签名直传**：新增 `POST /message/media/ticket` 与 `/message/media/commit`，MinIO/S3 返回预签名 PUT URL 与必需请求头，客户端流式直传并带进度/取消，提交时异步生成缩略图；本地存储返回 `direct=false` 自动回退 multipart 上传；live E2E 覆盖直传提交路径。
+
+### Docs / Compatibility
+- 协议版本升至 v5（旧版帧返回 426 升级提示）；PostgreSQL 迁移升至 v9；OpenAPI 与架构/发布/升级演练文档同步更新；本地 Docker 全链路 live E2E 3 项与 Flutter analyze/test 通过。
+
 ## [1.0.3] - 2026-12-31
 
 ### Performance / Observability (2026-12-31)

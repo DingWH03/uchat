@@ -18,6 +18,7 @@
 | 了解后续前后端/工程改进方向 | [improvement-directions.md](improvement-directions.md) |
 | 查看下一轮 A（性能）+ B（功能）迭代计划 | [next-iteration-plan.md](next-iteration-plan.md) |
 | 查看 v1.0.3 发布硬化与媒体/运维迭代计划 | [v1.0.3-plan.md](v1.0.3-plan.md) |
+| 查看 v1.0.4 消息互动与群/多端增强计划 | [v1.0.4-plan.md](v1.0.4-plan.md) |
 | 运维监控、推送死信与升级说明 | [operations.md](operations.md) |
 | 备份与恢复手册 | [backup-restore.md](backup-restore.md) |
 | 发布前真机 / 打包冒烟清单 | [real-device-checklist.md](real-device-checklist.md) |
@@ -37,6 +38,7 @@
 - [backup-restore.md](backup-restore.md)：PostgreSQL + 本地存储备份/恢复脚本与演练手册。
 - [real-device-checklist.md](real-device-checklist.md)：Android/Linux/Windows 打包与真机、JPush 真机验证清单。
 - [v1.0.3-plan.md](v1.0.3-plan.md)：v1.0.3 发布硬化、媒体体验包与运维可靠性迭代记录。
+- [v1.0.4-plan.md](v1.0.4-plan.md)：v1.0.4 消息互动包、群/多端增强与媒体预签名直传迭代记录。
 - [iteration-plan.md](iteration-plan.md)：活跃问题唯一登记入口，包含优先级/状态/编号规则、问题总表、建议执行批次与验收标准。
 - [feature-roadmap.md](feature-roadmap.md)：新功能候选池与产品路线想法，不混入活跃缺陷表。
 - [adr/README.md](adr/README.md)：架构决策记录索引、模板与状态约定。

@@ -21,10 +21,11 @@ pub struct PushOutboxEntry {
 }
 
 use uchat_model::{
-    ConversationReadCursor, FriendRequestInfo, FullGroupMessage, FullPrivateMessage,
-    GroupDetailedInfo, GroupJoinRequestInfo, GroupMemberInfo, GroupSimpleInfo, IdMessagePair,
-    ManagerUserSimpleInfo, MessageChange, MessageMeta, MessageType, PreviewPrivateMessage,
-    RoleType, SessionMessage, UpdateTimestamps, UserDetailedInfo, UserSimpleInfo,
+    ConversationMuteInfo, ConversationReadCursor, FavoriteMessage, FriendRequestInfo,
+    FullGroupMessage, FullPrivateMessage, GroupDetailedInfo, GroupFileInfo, GroupJoinRequestInfo,
+    GroupMemberInfo, GroupSimpleInfo, IdMessagePair, ManagerUserSimpleInfo, MessageChange,
+    MessageMeta, MessageReactionUpdate, MessageType, NotificationSettings, PreviewPrivateMessage,
+    ReactionGroup, RoleType, SessionMessage, UpdateTimestamps, UserDetailedInfo, UserSimpleInfo,
     request::{PatchUserRequest, UpdateUserRequest},
 };
 
@@ -173,6 +174,37 @@ pub trait GroupDB: Send + Sync {
         user_id: u32,
         role: &str,
     ) -> Result<(), DBError>;
+    /// 设置全员禁言
+    async fn set_group_mute_all(&self, _group_id: u32, _muted: bool) -> Result<(), DBError> {
+        Err(DBError::NotFound)
+    }
+    /// 设置群成员禁言截止时间（None 或 0 表示解除禁言）
+    async fn set_group_member_mute(
+        &self,
+        _group_id: u32,
+        _user_id: u32,
+        _muted_until: Option<i64>,
+    ) -> Result<(), DBError> {
+        Err(DBError::NotFound)
+    }
+    /// 查询群成员禁言截止时间；外层 None 表示不是群成员
+    async fn get_group_member_mute(
+        &self,
+        _group_id: u32,
+        _user_id: u32,
+    ) -> Result<Option<Option<i64>>, DBError> {
+        Ok(None)
+    }
+    /// 群文件/媒体列表（按消息时间倒序 keyset 分页）
+    async fn get_group_files(
+        &self,
+        _group_id: u32,
+        _before_ts: Option<i64>,
+        _before_id: Option<u64>,
+        _limit: u32,
+    ) -> Result<Vec<GroupFileInfo>, DBError> {
+        Ok(Vec::new())
+    }
 }
 
 #[async_trait]
@@ -360,6 +392,91 @@ pub trait MessageDB: Send + Sync {
         after_group: bool,
         limit: u32,
     ) -> Result<Vec<MessageChange>, DBError>;
+
+    /// 设置/取消消息表情回应，返回该消息最新聚合后的 reactions。
+    async fn set_message_reaction(
+        &self,
+        _user_id: u32,
+        _message_id: u64,
+        _is_group: bool,
+        _emoji: &str,
+        _enabled: bool,
+    ) -> Result<Vec<ReactionGroup>, DBError> {
+        Ok(Vec::new())
+    }
+    /// 获取单条消息的表情回应聚合。
+    async fn get_message_reactions(
+        &self,
+        _message_id: u64,
+        _is_group: bool,
+    ) -> Result<Vec<ReactionGroup>, DBError> {
+        Ok(Vec::new())
+    }
+    /// 列出会话内所有消息的表情回应（用于客户端首次加载/离线展示）。
+    async fn list_conversation_reactions(
+        &self,
+        _user_id: u32,
+        _peer_id: u32,
+        _is_group: bool,
+    ) -> Result<Vec<MessageReactionUpdate>, DBError> {
+        Ok(Vec::new())
+    }
+    /// 收藏/取消收藏消息。
+    async fn set_message_favorite(
+        &self,
+        _user_id: u32,
+        _message_id: u64,
+        _is_group: bool,
+        _peer_id: u32,
+        _favorite: bool,
+        _now: i64,
+    ) -> Result<(), DBError> {
+        Err(DBError::NotFound)
+    }
+    /// 收藏列表（按收藏时间倒序 keyset 分页）。
+    async fn list_message_favorites(
+        &self,
+        _user_id: u32,
+        _before_ts: Option<i64>,
+        _before_id: Option<u64>,
+        _limit: u32,
+    ) -> Result<Vec<FavoriteMessage>, DBError> {
+        Ok(Vec::new())
+    }
+    /// 置顶/取消置顶会话内消息（每用户）。
+    async fn set_message_pin(
+        &self,
+        _user_id: u32,
+        _message_id: u64,
+        _is_group: bool,
+        _peer_id: u32,
+        _pinned: bool,
+        _now: i64,
+    ) -> Result<(), DBError> {
+        Err(DBError::NotFound)
+    }
+    /// 查询会话内置顶消息。
+    async fn list_pinned_messages(
+        &self,
+        _user_id: u32,
+        _peer_id: u32,
+        _is_group: bool,
+    ) -> Result<Vec<SessionMessage>, DBError> {
+        Ok(Vec::new())
+    }
+    /// 会话内服务端关键字搜索（按时间倒序 keyset 分页）。
+    async fn search_conversation_messages(
+        &self,
+        _user_id: u32,
+        _peer_id: u32,
+        _is_group: bool,
+        _query: &str,
+        _before_ts: Option<i64>,
+        _before_id: Option<u64>,
+        _limit: u32,
+    ) -> Result<Vec<SessionMessage>, DBError> {
+        Ok(Vec::new())
+    }
 }
 
 #[async_trait]
@@ -448,6 +565,58 @@ pub trait PushDB: Send + Sync {
     /// 查询死信数量（用于监控/排查）。
     async fn count_dead_letter_pushes(&self) -> Result<u64, DBError> {
         Ok(0)
+    }
+    /// 获取通知设置。
+    async fn get_notification_settings(
+        &self,
+        _user_id: u32,
+    ) -> Result<NotificationSettings, DBError> {
+        Ok(NotificationSettings::default())
+    }
+    /// 更新通知设置。
+    async fn update_notification_settings(
+        &self,
+        _user_id: u32,
+        _push_enabled: bool,
+        _dnd_until: Option<i64>,
+    ) -> Result<NotificationSettings, DBError> {
+        Err(DBError::NotFound)
+    }
+    /// 设置按会话静音。
+    async fn set_conversation_mute(
+        &self,
+        _user_id: u32,
+        _peer_id: u32,
+        _is_group: bool,
+        _muted: bool,
+        _muted_until: Option<i64>,
+    ) -> Result<ConversationMuteInfo, DBError> {
+        Err(DBError::NotFound)
+    }
+    /// 获取按会话静音设置。
+    async fn get_conversation_mute(
+        &self,
+        _user_id: u32,
+        _peer_id: u32,
+        _is_group: bool,
+    ) -> Result<ConversationMuteInfo, DBError> {
+        Ok(ConversationMuteInfo {
+            peer_id: _peer_id,
+            is_group: _is_group,
+            muted: false,
+            muted_until: None,
+        })
+    }
+    /// 判断推送是否应被全局 DND/会话静音抑制（@提及可绕过会话静音）。
+    async fn is_push_suppressed(
+        &self,
+        _user_id: u32,
+        _peer_id: u32,
+        _is_group: bool,
+        _is_mention: bool,
+        _now: i64,
+    ) -> Result<bool, DBError> {
+        Ok(false)
     }
 }
 

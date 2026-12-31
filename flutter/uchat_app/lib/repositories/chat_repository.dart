@@ -259,6 +259,216 @@ class ChatRepository {
         announcement: announcement,
       );
 
+  Future<List<GroupFileItem>> getGroupFiles({
+    required int groupId,
+    int? beforeTs,
+    BigInt? beforeId,
+    int limit = 50,
+  }) async {
+    final raw = await rust_api.getGroupFilesJson(
+      groupId: groupId,
+      beforeTs: beforeTs,
+      beforeId: beforeId,
+      limit: limit,
+    );
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => GroupFileItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> setGroupMemberMute(int groupId, int userId, int? muteSeconds) =>
+      rust_api.setGroupMemberMute(
+        groupId: groupId,
+        userId: userId,
+        muteSeconds: muteSeconds == null ? null : BigInt.from(muteSeconds),
+      );
+
+  Future<void> setGroupMuteAll(int groupId, bool muted) =>
+      rust_api.setGroupMuteAll(groupId: groupId, muted: muted);
+
+  Future<Map<BigInt, List<ReactionGroupItem>>> listConversationReactions(
+    int peerId,
+    bool isGroup,
+  ) async {
+    final raw = await rust_api.listConversationReactionsJson(
+      peerId: peerId,
+      isGroup: isGroup,
+    );
+    return parseReactionUpdates(raw);
+  }
+
+  Map<BigInt, List<ReactionGroupItem>> parseReactionUpdates(String raw) {
+    final list = jsonDecode(raw) as List<dynamic>;
+    final map = <BigInt, List<ReactionGroupItem>>{};
+    for (final item in list) {
+      final update = ConversationReactionItem.fromJson(
+        item as Map<String, dynamic>,
+      );
+      map[update.messageId] = update.reactions;
+    }
+    return map;
+  }
+
+  Future<List<ReactionGroupItem>> setMessageReaction(
+    BigInt messageId,
+    bool isGroup,
+    String emoji,
+    bool enabled,
+  ) async {
+    final raw = await rust_api.setMessageReactionJson(
+      messageId: messageId,
+      isGroup: isGroup,
+      emoji: emoji,
+      enabled: enabled,
+    );
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => ReactionGroupItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> setMessageFavorite(
+    BigInt messageId,
+    bool isGroup,
+    bool favorite,
+  ) => rust_api.setMessageFavorite(
+    messageId: messageId,
+    isGroup: isGroup,
+    favorite: favorite,
+  );
+
+  Future<List<FavoriteMessageItem>> listFavorites({
+    int? beforeTs,
+    BigInt? beforeId,
+    int limit = 50,
+  }) async {
+    final raw = await rust_api.listFavoritesJson(
+      beforeTs: beforeTs,
+      beforeId: beforeId,
+      limit: limit,
+    );
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => FavoriteMessageItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> setMessagePin(BigInt messageId, bool isGroup, bool pinned) =>
+      rust_api.setMessagePin(
+        messageId: messageId,
+        isGroup: isGroup,
+        pinned: pinned,
+      );
+
+  Future<List<ChatMessageDto>> listPinnedMessages(
+    int peerId,
+    bool isGroup,
+  ) async {
+    final raw = await rust_api.listPinnedMessagesJson(
+      peerId: peerId,
+      isGroup: isGroup,
+    );
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => chatMessageFromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> forwardMessages({
+    required List<({BigInt messageId, bool isGroup})> messages,
+    required List<({int peerId, bool isGroup})> targets,
+  }) async {
+    final messagesJson = jsonEncode([
+      for (final m in messages)
+        {'message_id': m.messageId.toInt(), 'is_group': m.isGroup},
+    ]);
+    final targetsJson = jsonEncode([
+      for (final t in targets) {'peer_id': t.peerId, 'is_group': t.isGroup},
+    ]);
+    await rust_api.forwardMessagesJson(
+      messagesJson: messagesJson,
+      targetsJson: targetsJson,
+    );
+  }
+
+  Future<List<ChatMessageDto>> searchServerMessages({
+    required int peerId,
+    required bool isGroup,
+    required String query,
+    int? beforeTs,
+    BigInt? beforeId,
+    int limit = 50,
+  }) => rust_api.searchServerMessages(
+    peerId: peerId,
+    isGroup: isGroup,
+    query: query,
+    beforeTs: beforeTs,
+    beforeId: beforeId,
+    limit: limit,
+  );
+
+  Future<NotificationSettingsItem> getNotificationSettings() async {
+    final raw = await rust_api.getNotificationSettingsJson();
+    return NotificationSettingsItem.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  Future<NotificationSettingsItem> updateNotificationSettings({
+    required bool pushEnabled,
+    int? dndUntil,
+  }) async {
+    final raw = await rust_api.updateNotificationSettingsJson(
+      pushEnabled: pushEnabled,
+      dndUntil: dndUntil,
+    );
+    return NotificationSettingsItem.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  Future<ConversationMuteItem> getConversationMute(
+    int peerId,
+    bool isGroup,
+  ) async {
+    final raw = await rust_api.getConversationMuteJson(
+      peerId: peerId,
+      isGroup: isGroup,
+    );
+    return ConversationMuteItem.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  Future<ConversationMuteItem> setConversationMute({
+    required int peerId,
+    required bool isGroup,
+    required bool muted,
+    int? mutedUntil,
+  }) async {
+    final raw = await rust_api.setConversationMuteJson(
+      peerId: peerId,
+      isGroup: isGroup,
+      muted: muted,
+      mutedUntil: mutedUntil,
+    );
+    return ConversationMuteItem.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  }
+
+  Future<List<UserSessionItem>> listSessions() async {
+    final raw = await rust_api.listSessionsJson();
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => UserSessionItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> revokeSession(String sessionKey) =>
+      rust_api.revokeSession(sessionKey: sessionKey);
+
   ChatMessageDto? parseEventMessage(ClientEventDto event) {
     if (event.messageJson == null) return null;
     final json = jsonDecode(event.messageJson!) as Map<String, dynamic>;

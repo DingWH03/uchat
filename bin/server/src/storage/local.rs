@@ -113,6 +113,11 @@ impl ObjectStorage for LocalStorage {
         Ok(tokio::fs::read(path).await?)
     }
 
+    async fn object_exists(&self, object_path: &str) -> Result<bool> {
+        let path = self.safe_path(object_path)?;
+        Ok(tokio::fs::metadata(path).await.is_ok())
+    }
+
     async fn list_prefix(&self, prefix: &str) -> Result<Vec<StorageObject>> {
         let root = self.root.clone();
         let prefix_owned = prefix.trim_matches('/').to_string();

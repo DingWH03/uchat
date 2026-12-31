@@ -43,6 +43,11 @@ const POSTGRES_MIGRATIONS: &[(i32, &str, &str)] = &[
         "dead_letters",
         include_str!("../../migrations/postgres/0008_dead_letters.sql"),
     ),
+    (
+        9,
+        "interactions_preferences",
+        include_str!("../../migrations/postgres/0009_interactions_preferences.sql"),
+    ),
 ];
 
 #[cfg_attr(not(feature = "mysql"), allow(dead_code))]

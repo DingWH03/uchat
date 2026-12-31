@@ -30,4 +30,12 @@ pub fn router() -> Router {
             "/check_session",
             get(handler::request::authentication::session::handle_check_session),
         )
+        .route(
+            "/sessions",
+            get(handler::request::authentication::session::handle_list_sessions),
+        )
+        .route(
+            "/sessions/revoke",
+            post(handler::request::authentication::session::handle_revoke_session),
+        )
 }

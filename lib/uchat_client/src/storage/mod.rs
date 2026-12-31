@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, params};
 use uchat_model::{
-    ContactList, GroupSimpleInfo, MessageChange, MessageType, SessionMessage, UserSimpleInfo,
+    ContactList, GroupSimpleInfo, MessageChange, MessageReactionUpdate, MessageType, ReactionGroup,
+    SessionMessage, UserSimpleInfo,
 };
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -45,7 +46,7 @@ pub struct Storage {
     conn: Arc<Mutex<Connection>>,
 }
 
-const SCHEMA_VERSION: i32 = 4;
+const SCHEMA_VERSION: i32 = 5;
 const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
 const MAX_AVATAR_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -156,6 +157,19 @@ impl Storage {
                  ALTER TABLE outbox ADD COLUMN mentions TEXT NOT NULL DEFAULT '[]';",
             )?;
             conn.pragma_update(None, "user_version", 4)?;
+            version = 4;
+        }
+        if version < 5 {
+            conn.execute_batch(
+                "CREATE TABLE IF NOT EXISTS message_reactions (
+                    is_group INTEGER NOT NULL,
+                    message_id INTEGER NOT NULL,
+                    emoji TEXT NOT NULL,
+                    user_ids TEXT NOT NULL,
+                    PRIMARY KEY (is_group, message_id, emoji)
+                );",
+            )?;
+            conn.pragma_update(None, "user_version", 5)?;
         }
         Ok(())
     }
@@ -1080,6 +1094,89 @@ impl Storage {
         .await
     }
 
+    /// 用服务器/WS 推送的最新聚合覆盖本地某条消息的表情回应。
+    pub async fn replace_message_reactions(
+        &self,
+        message_id: u64,
+        is_group: bool,
+        reactions: &[ReactionGroup],
+    ) -> anyhow::Result<()> {
+        let reactions = reactions.to_vec();
+        self.run_blocking(move |conn| {
+            let tx = conn.unchecked_transaction()?;
+            ReplaceReactionsTx::exec(&tx, message_id, is_group, &reactions)?;
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn apply_reaction_updates(
+        &self,
+        updates: &[MessageReactionUpdate],
+    ) -> anyhow::Result<()> {
+        let updates = updates.to_vec();
+        self.run_blocking(move |conn| {
+            let tx = conn.unchecked_transaction()?;
+            for update in &updates {
+                ReplaceReactionsTx::exec(
+                    &tx,
+                    update.message_id,
+                    update.is_group,
+                    &update.reactions,
+                )?;
+            }
+            tx.commit()?;
+            Ok(())
+        })
+        .await
+    }
+
+    pub async fn load_conversation_reactions(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+    ) -> anyhow::Result<Vec<MessageReactionUpdate>> {
+        self.run_blocking(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT r.message_id, r.emoji, r.user_ids
+                 FROM message_reactions r
+                 JOIN messages m
+                   ON m.message_id = r.message_id AND m.is_group = r.is_group
+                 WHERE m.peer_id = ?1 AND m.is_group = ?2
+                 ORDER BY r.message_id, r.emoji",
+            )?;
+            let rows = stmt.query_map(params![peer_id, is_group as i32], |row| {
+                Ok((
+                    row.get::<_, i64>(0)? as u64,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })?;
+            let mut map: std::collections::HashMap<u64, Vec<ReactionGroup>> =
+                std::collections::HashMap::new();
+            for row in rows {
+                let (message_id, emoji, users_json) = row?;
+                let users: Vec<u32> = serde_json::from_str(&users_json).unwrap_or_default();
+                map.entry(message_id).or_default().push(ReactionGroup {
+                    emoji,
+                    user_ids: users,
+                });
+            }
+            let mut list: Vec<MessageReactionUpdate> = map
+                .into_iter()
+                .map(|(message_id, reactions)| MessageReactionUpdate {
+                    message_id,
+                    is_group,
+                    reactions,
+                })
+                .collect();
+            list.sort_by_key(|u| u.message_id);
+            Ok(list)
+        })
+        .await
+    }
+
     // --- legacy JSON migration (runs once) ---
 
     fn migrate_json_once(conn: &Connection, data_dir: &Path) -> anyhow::Result<()> {
@@ -1174,6 +1271,35 @@ impl Storage {
             [],
         )?;
         tx.commit()?;
+        Ok(())
+    }
+}
+
+struct ReplaceReactionsTx;
+
+impl ReplaceReactionsTx {
+    fn exec(
+        conn: &rusqlite::Connection,
+        message_id: u64,
+        is_group: bool,
+        reactions: &[ReactionGroup],
+    ) -> anyhow::Result<()> {
+        conn.execute(
+            "DELETE FROM message_reactions WHERE message_id = ?1 AND is_group = ?2",
+            params![message_id as i64, is_group as i32],
+        )?;
+        for group in reactions {
+            if group.emoji.trim().is_empty() || group.user_ids.is_empty() {
+                continue;
+            }
+            let users_json = serde_json::to_string(&group.user_ids)?;
+            conn.execute(
+                "INSERT OR REPLACE INTO message_reactions
+                    (is_group, message_id, emoji, user_ids)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![is_group as i32, message_id as i64, group.emoji, users_json],
+            )?;
+        }
         Ok(())
     }
 }
@@ -1744,6 +1870,50 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].reply_to_message_id, Some(12));
         assert_eq!(list[0].mentions, vec![3, 4]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn message_reactions_roundtrip_and_schema_v5() {
+        let (storage, dir) = temp_storage().await;
+        let version = storage
+            .run_blocking(|conn| {
+                Ok(conn.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))?)
+            })
+            .await
+            .unwrap();
+        assert_eq!(version, 5);
+        storage
+            .upsert_messages(7, true, &[msg(1, 1000, "hi")])
+            .await
+            .unwrap();
+        storage
+            .replace_message_reactions(
+                1,
+                true,
+                &[ReactionGroup {
+                    emoji: "👍".to_string(),
+                    user_ids: vec![2, 3],
+                }],
+            )
+            .await
+            .unwrap();
+        let loaded = storage.load_conversation_reactions(7, true).await.unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded[0].message_id, 1);
+        assert_eq!(loaded[0].reactions[0].emoji, "👍");
+        assert_eq!(loaded[0].reactions[0].user_ids, vec![2, 3]);
+        storage
+            .replace_message_reactions(1, true, &[])
+            .await
+            .unwrap();
+        assert!(
+            storage
+                .load_conversation_reactions(7, true)
+                .await
+                .unwrap()
+                .is_empty()
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

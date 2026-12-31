@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_strings.dart';
 import 'package:intl/intl.dart';
 
+import '../models/social_models.dart';
 import '../src/rust/api/api.dart';
 import 'avatar_widget.dart';
 
@@ -13,6 +14,8 @@ class MessageBubble extends StatelessWidget {
   final String? senderName;
   final String? replyPreview;
   final bool mentionedMe;
+  final List<ReactionGroupItem> reactions;
+  final void Function(String emoji)? onReactionTap;
 
   const MessageBubble({
     super.key,
@@ -22,6 +25,8 @@ class MessageBubble extends StatelessWidget {
     this.senderName,
     this.replyPreview,
     this.mentionedMe = false,
+    this.reactions = const [],
+    this.onReactionTap,
   });
 
   @override
@@ -112,6 +117,42 @@ class MessageBubble extends StatelessWidget {
                         ),
                       ],
                       _buildContent(context, colorScheme),
+                      if (reactions.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Wrap(
+                            spacing: 4,
+                            runSpacing: 4,
+                            children: [
+                              for (final reaction in reactions)
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(12),
+                                  onTap: onReactionTap == null
+                                      ? null
+                                      : () => onReactionTap!(reaction.emoji),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: colorScheme.surface,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: colorScheme.outlineVariant,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '${reaction.emoji} ${reaction.userIds.length}',
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.labelSmall,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
                       const SizedBox(height: 4),
                       Text(
                         timeStr,

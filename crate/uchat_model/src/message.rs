@@ -1,5 +1,5 @@
 use crate::{
-    MessageId, Timestamp, UserId,
+    MessageId, ReactionGroup, Timestamp, UserId,
     event::content::public::PublicEvent,
     frame::{Direction, FrameCodec, FrameError, ensure_consumed, ensure_remaining},
 };
@@ -9,6 +9,10 @@ use std::io::{Cursor, Read};
 
 /// 单条消息允许携带的最大 @提及数量。
 pub const MAX_MENTIONS: usize = 512;
+/// 单条消息允许的最大表情回应种类与用户数。
+pub const MAX_REACTIONS: usize = 32;
+const MAX_REACTION_USERS: usize = 512;
+const MAX_EMOJI_BYTES: usize = 128;
 
 fn write_opt_u64(out: &mut Vec<u8>, value: Option<u64>) {
     match value {
@@ -46,6 +50,43 @@ fn read_u32_list(c: &mut Cursor<&[u8]>) -> Result<Vec<u32>, FrameError> {
         values.push(c.read_u32::<BigEndian>()?);
     }
     Ok(values)
+}
+
+fn write_reactions(out: &mut Vec<u8>, reactions: &[ReactionGroup]) {
+    out.write_u32::<BigEndian>(reactions.len() as u32).unwrap();
+    for group in reactions {
+        let emoji = group.emoji.as_bytes();
+        out.write_u32::<BigEndian>(emoji.len() as u32).unwrap();
+        out.extend_from_slice(emoji);
+        write_u32_list(out, &group.user_ids);
+    }
+}
+
+fn read_reactions(c: &mut Cursor<&[u8]>) -> Result<Vec<ReactionGroup>, FrameError> {
+    let count = c.read_u32::<BigEndian>()? as usize;
+    if count > MAX_REACTIONS {
+        return Err(FrameError::PayloadTooLarge(count));
+    }
+    let mut reactions = Vec::with_capacity(count);
+    for _ in 0..count {
+        let len = c.read_u32::<BigEndian>()? as usize;
+        if len == 0 || len > MAX_EMOJI_BYTES {
+            return Err(FrameError::PayloadTooLarge(len));
+        }
+        ensure_remaining(c, len)?;
+        let mut buf = vec![0u8; len];
+        c.read_exact(&mut buf)?;
+        let emoji = String::from_utf8(buf)?;
+        let users = read_u32_list(c)?;
+        if users.len() > MAX_REACTION_USERS {
+            return Err(FrameError::PayloadTooLarge(users.len()));
+        }
+        reactions.push(ReactionGroup {
+            emoji,
+            user_ids: users,
+        });
+    }
+    Ok(reactions)
 }
 
 /// 单条聊天消息内容上限（UTF-8 字节数）。
@@ -154,6 +195,12 @@ pub enum ServerMessage {
         client_id: u64,
         code: u16,
         message: String,
+    },
+    /// 消息表情回应更新广播。
+    MessageReactionsUpdated {
+        message_id: MessageId,
+        is_group: bool,
+        reactions: Vec<ReactionGroup>,
     },
     Event(PublicEvent),
 }
@@ -337,6 +384,7 @@ impl ServerMessage {
             ServerMessage::MessageUpdated { .. } => 6,
             ServerMessage::Typing { .. } => 7,
             ServerMessage::Error { .. } => 8,
+            ServerMessage::MessageReactionsUpdated { .. } => 9,
         }
     }
 
@@ -461,6 +509,15 @@ impl ServerMessage {
                 let m = message.as_bytes();
                 out.write_u32::<BigEndian>(m.len() as u32).unwrap();
                 out.extend_from_slice(m);
+            }
+            ServerMessage::MessageReactionsUpdated {
+                message_id,
+                is_group,
+                reactions,
+            } => {
+                out.write_u64::<BigEndian>(*message_id).unwrap();
+                out.write_u8(*is_group as u8).unwrap();
+                write_reactions(out, reactions);
             }
             ServerMessage::Event(ev) => {
                 let bytes = ev.to_bytes();
@@ -636,6 +693,21 @@ impl ServerMessage {
                     client_id,
                     code,
                     message,
+                })
+            }
+            9 => {
+                let message_id = c.read_u64::<BigEndian>()?;
+                let is_group = match c.read_u8()? {
+                    0 => false,
+                    1 => true,
+                    x => return Err(FrameError::InvalidKind(x)),
+                };
+                let reactions = read_reactions(&mut c)?;
+                ensure_consumed(&c)?;
+                Ok(ServerMessage::MessageReactionsUpdated {
+                    message_id,
+                    is_group,
+                    reactions,
                 })
             }
             2 => {

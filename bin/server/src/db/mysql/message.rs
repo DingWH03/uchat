@@ -592,7 +592,7 @@ impl MessageDB for MysqlDB {
     ) -> Result<Option<MessageMeta>, DBError> {
         if is_group {
             let row = sqlx::query(
-                "SELECT id, sender_id, group_id, message_type, timestamp
+                "SELECT id, sender_id, group_id, message_type, timestamp, message
                  FROM ugroup_messages WHERE id = ?",
             )
             .bind(message_id)
@@ -606,11 +606,12 @@ impl MessageDB for MysqlDB {
                     peer_id: r.get::<u32, _>(2),
                     message_type: type_str.parse().unwrap_or(MessageType::Text),
                     timestamp: r.get::<i64, _>(4),
+                    message: r.get::<String, _>(5),
                 }
             }))
         } else {
             let row = sqlx::query(
-                "SELECT id, sender_id, receiver_id, message_type, timestamp
+                "SELECT id, sender_id, receiver_id, message_type, timestamp, message
                  FROM messages WHERE id = ?",
             )
             .bind(message_id)
@@ -624,6 +625,7 @@ impl MessageDB for MysqlDB {
                     peer_id: r.get::<u32, _>(2),
                     message_type: type_str.parse().unwrap_or(MessageType::Text),
                     timestamp: r.get::<i64, _>(4),
+                    message: r.get::<String, _>(5),
                 }
             }))
         }

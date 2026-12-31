@@ -55,4 +55,16 @@ pub fn router() -> Router {
             "/announcement",
             axum::routing::patch(handler::request::group::manage::handle_update_group_announcement),
         )
+        .route(
+            "/mute/member",
+            post(handler::request::group::manage::handle_set_group_member_mute),
+        )
+        .route(
+            "/mute/all",
+            post(handler::request::group::manage::handle_set_group_mute_all),
+        )
+        .route(
+            "/files",
+            get(handler::request::group::manage::handle_group_files),
+        )
 }

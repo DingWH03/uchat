@@ -521,10 +521,12 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
         'member';
     final isManager = myRole == 'owner' || myRole == 'admin';
     String announcement = '';
+    bool muteAll = false;
     List<GroupJoinRequestItem> requests = [];
     try {
       final info = await repo.getGroupInfo(group.groupId);
       announcement = info.announcement;
+      muteAll = info.muteAll;
       if (isManager) {
         requests = await repo.getGroupJoinRequests(group.groupId);
       }
@@ -541,9 +543,11 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
             final fresh = await repo.getGroupMembersDetail(group.groupId);
             var freshRequests = requests;
             String freshAnnouncement = announcement;
+            var freshMuteAll = muteAll;
             try {
               final info = await repo.getGroupInfo(group.groupId);
               freshAnnouncement = info.announcement;
+              freshMuteAll = info.muteAll;
               if (isManager) {
                 freshRequests = await repo.getGroupJoinRequests(group.groupId);
               }
@@ -552,6 +556,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
               members = fresh;
               requests = freshRequests;
               announcement = freshAnnouncement;
+              muteAll = freshMuteAll;
             });
             ref.invalidate(contactsProvider);
           }
@@ -567,6 +572,64 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                     children: [
                       Text('${context.tr('我的角色')}: $myRole'),
                       const Spacer(),
+                      TextButton.icon(
+                        icon: const Icon(Icons.folder_outlined, size: 18),
+                        label: Text(context.tr('群文件')),
+                        onPressed: () async {
+                          try {
+                            final files = await repo.getGroupFiles(
+                              groupId: group.groupId,
+                            );
+                            if (!context.mounted) return;
+                            await showDialog<void>(
+                              context: context,
+                              builder: (context) => AlertDialog(
+                                title: Text(context.tr('群文件')),
+                                content: SizedBox(
+                                  width: 420,
+                                  height: 360,
+                                  child: files.isEmpty
+                                      ? Center(child: Text(context.tr('暂无群文件')))
+                                      : ListView.builder(
+                                          itemCount: files.length,
+                                          itemBuilder: (context, index) {
+                                            final file = files[index];
+                                            return ListTile(
+                                              dense: true,
+                                              leading: const Icon(
+                                                Icons
+                                                    .insert_drive_file_outlined,
+                                              ),
+                                              title: Text(file.fileName),
+                                              subtitle: SelectableText(
+                                                '${file.senderUsername} · ${file.messageType}\n${file.url}',
+                                                style: Theme.of(
+                                                  context,
+                                                ).textTheme.bodySmall,
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(context),
+                                    child: Text(context.tr('关闭')),
+                                  ),
+                                ],
+                              ),
+                            );
+                          } catch (e) {
+                            if (context.mounted) {
+                              AppToast.error(
+                                context,
+                                context.tr('加载失败'),
+                                detail: e.toString(),
+                              );
+                            }
+                          }
+                        },
+                      ),
                       if (isManager)
                         TextButton.icon(
                           icon: const Icon(Icons.campaign_outlined, size: 18),
@@ -687,6 +750,27 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
+                  if (isManager)
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(context.tr('全员禁言')),
+                      value: muteAll,
+                      onChanged: (value) async {
+                        try {
+                          await repo.setGroupMuteAll(group.groupId, value);
+                          await reload();
+                        } catch (e) {
+                          if (context.mounted) {
+                            AppToast.error(
+                              context,
+                              context.tr('操作失败'),
+                              detail: e.toString(),
+                            );
+                          }
+                        }
+                      },
+                    ),
                   if (isManager && requests.isNotEmpty) ...[
                     Align(
                       alignment: Alignment.centerLeft,
@@ -775,16 +859,101 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                                   (myRole == 'owner' ||
                                       (myRole == 'admin' &&
                                           member.role == 'member'));
+                              final canMute =
+                                  isManager &&
+                                  member.userId != myId &&
+                                  member.role != 'owner' &&
+                                  !(myRole == 'admin' &&
+                                      member.role == 'admin');
                               return ListTile(
                                 dense: true,
                                 leading: AvatarWidget(label: member.username),
                                 title: Text(member.username),
                                 subtitle: Text(
-                                  'ID: ${member.userId} · ${member.role}',
+                                  'ID: ${member.userId} · ${member.role}'
+                                  '${member.isMuted ? ' · ${context.tr('禁言')}' : ''}',
                                 ),
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    if (canMute)
+                                      IconButton(
+                                        tooltip: member.isMuted
+                                            ? context.tr('解除禁言')
+                                            : context.tr('禁言'),
+                                        icon: Icon(
+                                          member.isMuted
+                                              ? Icons.volume_off
+                                              : Icons.volume_mute_outlined,
+                                        ),
+                                        onPressed: () async {
+                                          final seconds =
+                                              await showModalBottomSheet<int>(
+                                                context: context,
+                                                builder: (context) => SafeArea(
+                                                  child: Column(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      if (member.isMuted)
+                                                        ListTile(
+                                                          leading: const Icon(
+                                                            Icons.volume_up,
+                                                          ),
+                                                          title: Text(
+                                                            context.tr('解除禁言'),
+                                                          ),
+                                                          onTap: () =>
+                                                              Navigator.pop(
+                                                                context,
+                                                                0,
+                                                              ),
+                                                        ),
+                                                      for (final entry
+                                                          in const [
+                                                            ('1小时', 3600),
+                                                            ('24小时', 86400),
+                                                            ('7天', 604800),
+                                                          ])
+                                                        ListTile(
+                                                          leading: const Icon(
+                                                            Icons
+                                                                .timer_outlined,
+                                                          ),
+                                                          title: Text(
+                                                            context.tr(
+                                                              entry.$1,
+                                                            ),
+                                                          ),
+                                                          onTap: () =>
+                                                              Navigator.pop(
+                                                                context,
+                                                                entry.$2,
+                                                              ),
+                                                        ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              );
+                                          if (seconds == null) return;
+                                          try {
+                                            await repo.setGroupMemberMute(
+                                              group.groupId,
+                                              member.userId,
+                                              seconds == 0 ? null : seconds,
+                                            );
+                                            await reload();
+                                          } catch (e) {
+                                            if (context.mounted) {
+                                              AppToast.error(
+                                                context,
+                                                context.tr('操作失败'),
+                                                detail: e.toString(),
+                                              );
+                                            }
+                                          }
+                                        },
+                                      ),
                                     if (myRole == 'owner' &&
                                         member.userId != myId &&
                                         member.role != 'owner')

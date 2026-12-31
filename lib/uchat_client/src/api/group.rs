@@ -1,9 +1,9 @@
 use super::ApiClient;
 use uchat_model::{
-    GroupAnnouncementUpdate, GroupDetailedInfo, GroupJoinRequestInfo, GroupJoinRequestReview,
-    GroupMemberInfo, GroupMemberRemoval, GroupNameUpdate, GroupRoleUpdate, GroupSimpleInfo,
-    UserSimpleInfo,
-    request::{CreateGroupRequest, GroupRequest},
+    GroupAnnouncementUpdate, GroupDetailedInfo, GroupFileInfo, GroupJoinRequestInfo,
+    GroupJoinRequestReview, GroupMemberInfo, GroupMemberRemoval, GroupMuteAllRequest,
+    GroupMuteMemberRequest, GroupNameUpdate, GroupRoleUpdate, GroupSimpleInfo, UserSimpleInfo,
+    request::{CreateGroupRequest, GroupFilesQuery, GroupRequest},
 };
 
 impl ApiClient {
@@ -176,5 +176,57 @@ impl ApiClient {
             .send()
             .await?;
         self.handle_empty_response(resp).await
+    }
+
+    pub async fn set_group_member_mute(
+        &self,
+        group_id: u32,
+        user_id: u32,
+        mute_seconds: Option<u64>,
+    ) -> anyhow::Result<()> {
+        let body = GroupMuteMemberRequest {
+            group_id,
+            user_id,
+            mute_seconds,
+        };
+        let resp = self
+            .client
+            .post(self.url("/group/mute/member"))
+            .json(&body)
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
+    }
+
+    pub async fn set_group_mute_all(&self, group_id: u32, muted: bool) -> anyhow::Result<()> {
+        let body = GroupMuteAllRequest { group_id, muted };
+        let resp = self
+            .client
+            .post(self.url("/group/mute/all"))
+            .json(&body)
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
+    }
+
+    pub async fn get_group_files(
+        &self,
+        group_id: u32,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        limit: u32,
+    ) -> anyhow::Result<Vec<GroupFileInfo>> {
+        let resp = self
+            .client
+            .get(self.url("/group/files"))
+            .query(&GroupFilesQuery {
+                id: group_id,
+                before_ts,
+                before_id,
+                limit,
+            })
+            .send()
+            .await?;
+        self.handle_response(resp).await
     }
 }

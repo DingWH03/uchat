@@ -1,3 +1,4 @@
+use uchat_model::ReactionGroup;
 use uchat_model::event::ActorKind;
 use uchat_model::event::content::private::ProfileInfo;
 use uchat_model::event::content::public::{PublicEvent, PublicEventContent, PublicLoginStatus};
@@ -315,6 +316,28 @@ fn server_message_roundtrip_and_limits() {
             is_group: true
         }
     ));
+    let reactions = ServerMessage::MessageReactionsUpdated {
+        message_id: 123,
+        is_group: true,
+        reactions: vec![ReactionGroup {
+            emoji: "👍".to_string(),
+            user_ids: vec![1, 2],
+        }],
+    };
+    match ServerMessage::from_frame(&reactions.to_frame().unwrap()).unwrap() {
+        ServerMessage::MessageReactionsUpdated {
+            message_id,
+            is_group,
+            reactions,
+        } => {
+            assert_eq!(message_id, 123);
+            assert!(is_group);
+            assert_eq!(reactions.len(), 1);
+            assert_eq!(reactions[0].emoji, "👍");
+            assert_eq!(reactions[0].user_ids, vec![1, 2]);
+        }
+        other => panic!("unexpected reactions message: {other:?}"),
+    }
     let error = ServerMessage::Error {
         client_id: 5,
         code: 400,

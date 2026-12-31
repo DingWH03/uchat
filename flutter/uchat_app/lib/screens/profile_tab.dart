@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/app_providers.dart';
 import '../widgets/app_toast.dart';
+import '../models/social_models.dart';
 import '../widgets/avatar_widget.dart';
 import 'login_screen.dart';
 
@@ -212,6 +213,190 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     );
   }
 
+  Future<void> _showDevices() async {
+    final repo = ref.read(chatRepositoryProvider);
+    List<UserSessionItem> sessions;
+    try {
+      sessions = await repo.listSessions();
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, context.tr('加载失败'), detail: e.toString());
+      }
+      return;
+    }
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          Future<void> reload() async {
+            try {
+              final fresh = await repo.listSessions();
+              setDialogState(() => sessions = fresh);
+            } catch (_) {}
+          }
+
+          return AlertDialog(
+            title: Text(context.tr('设备管理')),
+            content: SizedBox(
+              width: 440,
+              height: 380,
+              child: sessions.isEmpty
+                  ? Center(child: Text(context.tr('暂无数据')))
+                  : ListView.builder(
+                      itemCount: sessions.length,
+                      itemBuilder: (context, index) {
+                        final s = sessions[index];
+                        final time = DateTime.fromMillisecondsSinceEpoch(
+                          s.createdAt,
+                        ).toString();
+                        return ListTile(
+                          dense: true,
+                          leading: Icon(
+                            s.current
+                                ? Icons.devices
+                                : Icons.phone_android_outlined,
+                          ),
+                          title: Text(
+                            s.device?.isNotEmpty == true
+                                ? s.device!
+                                : 'ID ${s.sessionKey}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            '${s.current ? context.tr('当前设备') : ''} '
+                            '${s.ip ?? ''} · $time',
+                          ),
+                          trailing: s.current
+                              ? null
+                              : IconButton(
+                                  tooltip: context.tr('下线'),
+                                  icon: const Icon(Icons.logout),
+                                  onPressed: () async {
+                                    try {
+                                      await repo.revokeSession(s.sessionKey);
+                                      await reload();
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        AppToast.error(
+                                          context,
+                                          context.tr('操作失败'),
+                                          detail: e.toString(),
+                                        );
+                                      }
+                                    }
+                                  },
+                                ),
+                        );
+                      },
+                    ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(context.tr('关闭')),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showNotificationSettings() async {
+    final repo = ref.read(chatRepositoryProvider);
+    NotificationSettingsItem settings;
+    try {
+      settings = await repo.getNotificationSettings();
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, context.tr('加载失败'), detail: e.toString());
+      }
+      return;
+    }
+    if (!mounted) return;
+    var pushEnabled = settings.pushEnabled;
+    var dndHours = 0;
+    final until = settings.dndUntil;
+    if (until != null && until > DateTime.now().millisecondsSinceEpoch) {
+      final remain = until - DateTime.now().millisecondsSinceEpoch;
+      if (remain <= 3600 * 1000) {
+        dndHours = 1;
+      } else if (remain <= 8 * 3600 * 1000) {
+        dndHours = 8;
+      } else {
+        dndHours = 24;
+      }
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(context.tr('通知设置')),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.tr('推送通知')),
+                value: pushEnabled,
+                onChanged: (v) => setDialogState(() => pushEnabled = v),
+              ),
+              DropdownButtonFormField<int>(
+                initialValue: dndHours,
+                decoration: InputDecoration(
+                  labelText: context.tr('免打扰'),
+                  border: const OutlineInputBorder(),
+                ),
+                items: [
+                  DropdownMenuItem(value: 0, child: Text(context.tr('关闭'))),
+                  DropdownMenuItem(value: 1, child: Text(context.tr('1小时'))),
+                  DropdownMenuItem(value: 8, child: Text(context.tr('8小时'))),
+                  DropdownMenuItem(value: 24, child: Text(context.tr('24小时'))),
+                ],
+                onChanged: (v) => setDialogState(() => dndHours = v ?? 0),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(context.tr('取消')),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final dndUntil = dndHours == 0
+                    ? null
+                    : DateTime.now().millisecondsSinceEpoch +
+                          dndHours * 3600 * 1000;
+                try {
+                  await repo.updateNotificationSettings(
+                    pushEnabled: pushEnabled,
+                    dndUntil: dndUntil,
+                  );
+                  if (dialogContext.mounted) {
+                    Navigator.pop(dialogContext);
+                    AppToast.success(context, context.tr('设置已保存'));
+                  }
+                } catch (e) {
+                  if (dialogContext.mounted) {
+                    AppToast.error(
+                      context,
+                      context.tr('操作失败'),
+                      detail: e.toString(),
+                    );
+                  }
+                }
+              },
+              child: Text(context.tr('保存设置')),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _logout() async {
     await ref.read(pushServiceProvider).onLoggedOut();
     await ref.read(chatRepositoryProvider).logout();
@@ -275,6 +460,16 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                   title: Text(context.tr('修改密码')),
                   onTap: () => _changePassword(state.userId!),
                 ),
+              ListTile(
+                leading: const Icon(Icons.devices),
+                title: Text(context.tr('设备管理')),
+                onTap: _showDevices,
+              ),
+              ListTile(
+                leading: const Icon(Icons.notifications_active_outlined),
+                title: Text(context.tr('通知设置')),
+                onTap: _showNotificationSettings,
+              ),
               ListTile(
                 leading: const Icon(Icons.bug_report_outlined),
                 title: Text(context.tr('诊断日志')),

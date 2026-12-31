@@ -1,6 +1,7 @@
 mod friend;
 mod group;
 mod message;
+mod notification;
 mod push;
 mod session;
 mod user;

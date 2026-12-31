@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use uchat_model::SessionMessage;
+use uchat_model::{ReactionGroup, SessionMessage};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ConnectionState {
@@ -57,5 +57,10 @@ pub enum ClientEvent {
         is_group: bool,
         sent: u64,
         total: u64,
+    },
+    MessageReactionsUpdated {
+        message_id: u64,
+        is_group: bool,
+        reactions: Vec<ReactionGroup>,
     },
 }

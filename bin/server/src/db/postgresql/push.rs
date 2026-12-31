@@ -4,6 +4,7 @@ use crate::db::{PushDB, PushOutboxEntry};
 use anyhow::Result;
 use async_trait::async_trait;
 use sqlx::Row;
+use uchat_model::{ConversationMuteInfo, NotificationSettings};
 
 #[async_trait]
 impl PushDB for PgSqlDB {
@@ -203,5 +204,155 @@ impl PushDB for PgSqlDB {
             .fetch_one(&self.pool)
             .await?;
         Ok(count.max(0) as u64)
+    }
+
+    async fn get_notification_settings(
+        &self,
+        user_id: u32,
+    ) -> Result<NotificationSettings, DBError> {
+        let row: Option<(bool, Option<i64>)> = sqlx::query_as(
+            "SELECT push_enabled, dnd_until FROM user_notification_settings WHERE user_id = $1",
+        )
+        .bind(user_id as i32)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(match row {
+            Some((push_enabled, dnd_until)) => NotificationSettings {
+                push_enabled,
+                dnd_until,
+            },
+            None => NotificationSettings::default(),
+        })
+    }
+
+    async fn update_notification_settings(
+        &self,
+        user_id: u32,
+        push_enabled: bool,
+        dnd_until: Option<i64>,
+    ) -> Result<NotificationSettings, DBError> {
+        sqlx::query(
+            "INSERT INTO user_notification_settings (user_id, push_enabled, dnd_until, updated_at)
+             VALUES ($1, $2, $3, CURRENT_TIMESTAMP)
+             ON CONFLICT (user_id) DO UPDATE SET
+                push_enabled = EXCLUDED.push_enabled,
+                dnd_until = EXCLUDED.dnd_until,
+                updated_at = CURRENT_TIMESTAMP",
+        )
+        .bind(user_id as i32)
+        .bind(push_enabled)
+        .bind(dnd_until)
+        .execute(&self.pool)
+        .await?;
+        Ok(NotificationSettings {
+            push_enabled,
+            dnd_until,
+        })
+    }
+
+    async fn set_conversation_mute(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+        muted: bool,
+        muted_until: Option<i64>,
+    ) -> Result<ConversationMuteInfo, DBError> {
+        if muted {
+            sqlx::query(
+                "INSERT INTO conversation_mutes
+                    (user_id, peer_id, is_group, is_muted, muted_until, updated_at)
+                 VALUES ($1, $2, $3, TRUE, $4, CURRENT_TIMESTAMP)
+                 ON CONFLICT (user_id, peer_id, is_group) DO UPDATE SET
+                    is_muted = TRUE,
+                    muted_until = EXCLUDED.muted_until,
+                    updated_at = CURRENT_TIMESTAMP",
+            )
+            .bind(user_id as i32)
+            .bind(peer_id as i32)
+            .bind(is_group)
+            .bind(muted_until)
+            .execute(&self.pool)
+            .await?;
+            Ok(ConversationMuteInfo {
+                peer_id,
+                is_group,
+                muted: true,
+                muted_until,
+            })
+        } else {
+            sqlx::query(
+                "DELETE FROM conversation_mutes
+                 WHERE user_id = $1 AND peer_id = $2 AND is_group = $3",
+            )
+            .bind(user_id as i32)
+            .bind(peer_id as i32)
+            .bind(is_group)
+            .execute(&self.pool)
+            .await?;
+            Ok(ConversationMuteInfo {
+                peer_id,
+                is_group,
+                muted: false,
+                muted_until: None,
+            })
+        }
+    }
+
+    async fn get_conversation_mute(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+    ) -> Result<ConversationMuteInfo, DBError> {
+        let row: Option<(bool, Option<i64>)> = sqlx::query_as(
+            "SELECT is_muted, muted_until FROM conversation_mutes
+             WHERE user_id = $1 AND peer_id = $2 AND is_group = $3",
+        )
+        .bind(user_id as i32)
+        .bind(peer_id as i32)
+        .bind(is_group)
+        .fetch_optional(&self.pool)
+        .await?;
+        let now = chrono::Utc::now().timestamp_millis();
+        match row {
+            Some((is_muted, muted_until))
+                if is_muted && muted_until.is_none_or(|until| until > now) =>
+            {
+                Ok(ConversationMuteInfo {
+                    peer_id,
+                    is_group,
+                    muted: true,
+                    muted_until,
+                })
+            }
+            _ => Ok(ConversationMuteInfo {
+                peer_id,
+                is_group,
+                muted: false,
+                muted_until: None,
+            }),
+        }
+    }
+
+    async fn is_push_suppressed(
+        &self,
+        user_id: u32,
+        peer_id: u32,
+        is_group: bool,
+        is_mention: bool,
+        now: i64,
+    ) -> Result<bool, DBError> {
+        let settings = self.get_notification_settings(user_id).await?;
+        if !settings.push_enabled || settings.dnd_until.is_some_and(|until| until > now) {
+            return Ok(true);
+        }
+        if is_mention {
+            return Ok(false);
+        }
+        let mute = self
+            .get_conversation_mute(user_id, peer_id, is_group)
+            .await?;
+        Ok(mute.muted)
     }
 }

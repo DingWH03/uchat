@@ -210,6 +210,24 @@ pub async fn handle_binary_message(data: &[u8], ctx: &WsContext) {
                     });
                 }
             }
+            ServerMessage::MessageReactionsUpdated {
+                message_id,
+                is_group,
+                reactions,
+            } => {
+                if let Err(e) = ctx
+                    .storage
+                    .replace_message_reactions(message_id, is_group, &reactions)
+                    .await
+                {
+                    log::warn!("store message reactions failed: {}", e);
+                }
+                let _ = ctx.events.send(ClientEvent::MessageReactionsUpdated {
+                    message_id,
+                    is_group,
+                    reactions,
+                });
+            }
             ServerMessage::Event(event) => {
                 handle_public_event(&event, ctx).await;
             }

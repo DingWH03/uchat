@@ -1,10 +1,13 @@
-use axum::{Extension, response::IntoResponse};
+use axum::{Extension, Json, response::IntoResponse};
 use log::debug;
 
 use crate::server::AppState;
 use axum_extra::extract::TypedHeader;
 use headers::Cookie;
-use uchat_model::{Empty, ManagerResponse, RoleType, request::RequestResponse};
+use uchat_model::{
+    Empty, ManagerResponse, RoleType, UserSessionInfo,
+    request::{RequestResponse, SessionRevokeRequest},
+};
 
 /// 会话有效性检查接口
 ///
@@ -44,6 +47,60 @@ pub async fn handle_check_session(
     // 通过会话id获取用户id
     request_lock
         .check_session_role(&session_id)
+        .await
+        .into_response()
+}
+
+/// 列出当前用户登录设备/会话
+#[utoipa::path(
+    get,
+    path = "/auth/sessions",
+    responses(
+        (status = 200, description = "获取成功", body = RequestResponse<Vec<UserSessionInfo>>),
+        (status = 401, description = "认证失败", body = RequestResponse<Empty>)
+    ),
+    tag = "request/auth"
+)]
+pub async fn handle_list_sessions(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+) -> impl IntoResponse {
+    let Some(session_id) = cookies.get("session_id") else {
+        return RequestResponse::<Vec<UserSessionInfo>>::unauthorized().into_response();
+    };
+    let req = state.request.clone();
+    let Some(uid) = req.check_session(session_id).await else {
+        return RequestResponse::<Vec<UserSessionInfo>>::unauthorized().into_response();
+    };
+    req.list_user_sessions(uid, session_id)
+        .await
+        .into_response()
+}
+
+/// 下线指定其他设备会话
+#[utoipa::path(
+    post,
+    path = "/auth/sessions/revoke",
+    request_body = SessionRevokeRequest,
+    responses(
+        (status = 200, description = "已下线", body = RequestResponse<Empty>),
+        (status = 401, description = "认证失败", body = RequestResponse<Empty>)
+    ),
+    tag = "request/auth"
+)]
+pub async fn handle_revoke_session(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+    Json(payload): Json<SessionRevokeRequest>,
+) -> impl IntoResponse {
+    let Some(session_id) = cookies.get("session_id") else {
+        return RequestResponse::<()>::unauthorized().into_response();
+    };
+    let req = state.request.clone();
+    let Some(uid) = req.check_session(session_id).await else {
+        return RequestResponse::<()>::unauthorized().into_response();
+    };
+    req.revoke_user_session(uid, session_id, &payload.session_key)
         .await
         .into_response()
 }

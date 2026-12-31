@@ -226,11 +226,18 @@ SELECT 'push_lock_null=' || COALESCE(locked_by, 'null') FROM push_outbox WHERE i
 SELECT 'dead_letters_table=' || to_regclass('push_dead_letters')::text;
 SELECT 'idx_sender_updated=' || to_regclass('idx_messages_sender_updated')::text;
 SELECT 'idx_push_lease=' || to_regclass('idx_push_outbox_lease')::text;
+SELECT 'reactions_table=' || to_regclass('message_reactions')::text;
+SELECT 'favorites_table=' || to_regclass('message_favorites')::text;
+SELECT 'pinned_table=' || to_regclass('pinned_messages')::text;
+SELECT 'notif_table=' || to_regclass('user_notification_settings')::text;
+SELECT 'mute_table=' || to_regclass('conversation_mutes')::text;
+SELECT 'mute_all_false=' || (mute_all = FALSE)::text FROM ugroups WHERE id = 1;
+SELECT 'member_mute_null=' || COALESCE(muted_until::text, 'null') FROM group_members WHERE group_id = 1 AND user_id = 2;
 SQL
 )"
 echo "$VERIFY_OUTPUT"
 for expected in \
-  'migrations=1,2,3,4,5,6,7,8' \
+  'migrations=1,2,3,4,5,6,7,8,9' \
   'users=2' \
   'private_messages=2' \
   'group_messages=1' \
@@ -242,7 +249,14 @@ for expected in \
   'push_lock_null=null' \
   'dead_letters_table=push_dead_letters' \
   'idx_sender_updated=idx_messages_sender_updated' \
-  'idx_push_lease=idx_push_outbox_lease'; do
+  'idx_push_lease=idx_push_outbox_lease' \
+  'reactions_table=message_reactions' \
+  'favorites_table=message_favorites' \
+  'pinned_table=pinned_messages' \
+  'notif_table=user_notification_settings' \
+  'mute_table=conversation_mutes' \
+  'mute_all_false=true' \
+  'member_mute_null=null'; do
   if ! grep -Fxq "$expected" <<< "$VERIFY_OUTPUT"; then
     echo "error: verification expected line missing: $expected" >&2
     exit 1

@@ -8,11 +8,13 @@ import 'package:material_ui/material_ui.dart';
 import '../l10n/app_strings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/social_models.dart';
 import '../providers/app_providers.dart';
 import '../src/rust/api/api.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/avatar_widget.dart';
 import '../widgets/message_bubble.dart';
+import 'server_search_screen.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
   final int peerId;
@@ -49,6 +51,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   String? _error;
   ChatMessageDto? _replyTarget;
   String? _announcement;
+  bool _muteAll = false;
+  bool _muted = false;
+  List<ChatMessageDto> _pinned = [];
+  final Set<BigInt> _pinnedIds = {};
+  Map<BigInt, List<ReactionGroupItem>> _reactions = {};
+  bool _selecting = false;
+  final Set<BigInt> _selectedIds = {};
   DateTime? _lastTypingSent;
   final Map<int, Timer> _typingTimers = {};
   final Set<int> _typingUsers = {};
@@ -111,6 +120,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       );
       final names = <int, String>{};
       String? announcement;
+      var muteAll = false;
       if (widget.isGroup) {
         try {
           final members = await repo.getGroupMembersDetail(widget.peerId);
@@ -123,16 +133,42 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         try {
           final info = await repo.getGroupInfo(widget.peerId);
           announcement = info.announcement;
+          muteAll = info.muteAll;
         } catch (_) {
           // 群公告获取失败不影响聊天。
         }
       }
+      var reactions = <BigInt, List<ReactionGroupItem>>{};
+      var pinned = <ChatMessageDto>[];
+      var muted = false;
+      try {
+        reactions = await repo.listConversationReactions(
+          widget.peerId,
+          widget.isGroup,
+        );
+      } catch (_) {}
+      try {
+        pinned = await repo.listPinnedMessages(widget.peerId, widget.isGroup);
+      } catch (_) {}
+      try {
+        muted = (await repo.getConversationMute(
+          widget.peerId,
+          widget.isGroup,
+        )).muted;
+      } catch (_) {}
       if (mounted) {
         setState(() {
           _myUserId = state.userId;
           _messages = messages;
           _memberNames = names;
           _announcement = announcement;
+          _muteAll = muteAll;
+          _reactions = reactions;
+          _pinned = pinned;
+          _pinnedIds
+            ..clear()
+            ..addAll(pinned.map((m) => m.messageId));
+          _muted = muted;
           _loading = false;
         });
         _scrollToBottom();
@@ -380,42 +416,77 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }) async {
     final recalled = msg.message == '消息已撤回';
     final canEdit = isMine && msg.messageType == 'text' && !recalled;
+    final isPinned = _pinnedIds.contains(msg.messageId);
     final action = await showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
       builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (!recalled)
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!recalled)
+                ListTile(
+                  leading: const Icon(Icons.reply),
+                  title: Text(context.tr('回复')),
+                  onTap: () => Navigator.pop(context, 'reply'),
+                ),
+              if (!recalled)
+                ListTile(
+                  leading: const Icon(Icons.add_reaction_outlined),
+                  title: Text(context.tr('表情回应')),
+                  onTap: () => Navigator.pop(context, 'react'),
+                ),
               ListTile(
-                leading: const Icon(Icons.reply),
-                title: Text(context.tr('回复')),
-                onTap: () => Navigator.pop(context, 'reply'),
+                leading: const Icon(Icons.bookmark_add_outlined),
+                title: Text(context.tr('收藏')),
+                onTap: () => Navigator.pop(context, 'favorite'),
               ),
-            if (canEdit)
               ListTile(
-                leading: const Icon(Icons.edit),
-                title: Text(context.tr('编辑')),
-                onTap: () => Navigator.pop(context, 'edit'),
+                leading: Icon(
+                  isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+                ),
+                title: Text(isPinned ? context.tr('取消置顶') : context.tr('置顶')),
+                onTap: () => Navigator.pop(context, 'pin'),
               ),
-            if (isMine && !recalled)
               ListTile(
-                leading: const Icon(Icons.undo),
-                title: Text(context.tr('撤回')),
-                onTap: () => Navigator.pop(context, 'recall'),
+                leading: const Icon(Icons.checklist),
+                title: Text(context.tr('多选')),
+                onTap: () => Navigator.pop(context, 'select'),
               ),
-          ],
+              if (canEdit)
+                ListTile(
+                  leading: const Icon(Icons.edit),
+                  title: Text(context.tr('编辑')),
+                  onTap: () => Navigator.pop(context, 'edit'),
+                ),
+              if (isMine && !recalled)
+                ListTile(
+                  leading: const Icon(Icons.undo),
+                  title: Text(context.tr('撤回')),
+                  onTap: () => Navigator.pop(context, 'recall'),
+                ),
+            ],
+          ),
         ),
       ),
     );
-    if (action == 'reply') {
-      if (mounted) {
+    if (!mounted) return;
+    switch (action) {
+      case 'reply':
         setState(() => _replyTarget = msg);
-      }
-    } else if (action == 'edit') {
-      await _editMessage(msg);
-    } else if (action == 'recall') {
-      await _recallMessage(msg);
+      case 'react':
+        await _pickReaction(msg);
+      case 'favorite':
+        await _favoriteMessage(msg);
+      case 'pin':
+        await _togglePin(msg);
+      case 'select':
+        _enterSelection(msg);
+      case 'edit':
+        await _editMessage(msg);
+      case 'recall':
+        await _recallMessage(msg);
     }
   }
 
@@ -512,6 +583,380 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
+  Future<void> _toggleReaction(ChatMessageDto msg, String emoji) async {
+    final myId = _myUserId;
+    if (myId == null) return;
+    final current = _reactions[msg.messageId] ?? const <ReactionGroupItem>[];
+    final already = current.any(
+      (r) => r.emoji == emoji && r.userIds.contains(myId),
+    );
+    try {
+      final updated = await ref
+          .read(chatRepositoryProvider)
+          .setMessageReaction(msg.messageId, widget.isGroup, emoji, !already);
+      if (mounted) {
+        setState(() => _reactions[msg.messageId] = updated);
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, context.tr('操作失败'), detail: e.toString());
+      }
+    }
+  }
+
+  Future<void> _pickReaction(ChatMessageDto msg) async {
+    const emojis = ['👍', '❤️', '😂', '😮', '😢', '🎉'];
+    final emoji = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              for (final e in emojis)
+                InkWell(
+                  borderRadius: BorderRadius.circular(24),
+                  onTap: () => Navigator.pop(context, e),
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.surfaceContainerHighest,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Text(e, style: const TextStyle(fontSize: 24)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (emoji != null) {
+      await _toggleReaction(msg, emoji);
+    }
+  }
+
+  Future<void> _favoriteMessage(ChatMessageDto msg) async {
+    try {
+      await ref
+          .read(chatRepositoryProvider)
+          .setMessageFavorite(msg.messageId, widget.isGroup, true);
+      if (mounted) AppToast.success(context, context.tr('已收藏'));
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, context.tr('操作失败'), detail: e.toString());
+      }
+    }
+  }
+
+  Future<void> _refreshPinned() async {
+    try {
+      final pinned = await ref
+          .read(chatRepositoryProvider)
+          .listPinnedMessages(widget.peerId, widget.isGroup);
+      if (mounted) {
+        setState(() {
+          _pinned = pinned;
+          _pinnedIds
+            ..clear()
+            ..addAll(pinned.map((m) => m.messageId));
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _togglePin(ChatMessageDto msg) async {
+    final pinned = !_pinnedIds.contains(msg.messageId);
+    try {
+      await ref
+          .read(chatRepositoryProvider)
+          .setMessagePin(msg.messageId, widget.isGroup, pinned);
+      await _refreshPinned();
+      if (mounted) {
+        AppToast.success(
+          context,
+          pinned ? context.tr('已置顶') : context.tr('已取消置顶'),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, context.tr('操作失败'), detail: e.toString());
+      }
+    }
+  }
+
+  void _enterSelection(ChatMessageDto msg) {
+    setState(() {
+      _selecting = true;
+      _selectedIds
+        ..clear()
+        ..add(msg.messageId);
+    });
+  }
+
+  void _exitSelection() {
+    setState(() {
+      _selecting = false;
+      _selectedIds.clear();
+    });
+  }
+
+  void _toggleSelected(ChatMessageDto msg) {
+    setState(() {
+      if (_selectedIds.contains(msg.messageId)) {
+        _selectedIds.remove(msg.messageId);
+      } else {
+        _selectedIds.add(msg.messageId);
+      }
+    });
+  }
+
+  Future<void> _openForwardDialog() async {
+    if (_selectedIds.isEmpty) return;
+    ContactListDto contacts;
+    try {
+      contacts = await ref.read(chatRepositoryProvider).getContactsLocal();
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, context.tr('加载好友列表失败'), detail: e.toString());
+      }
+      return;
+    }
+    if (!mounted) return;
+    final selectedTargets = <String>{};
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(context.tr('选择转发目标')),
+          content: SizedBox(
+            width: 360,
+            height: 400,
+            child: ListView(
+              children: [
+                for (final friend in contacts.friends)
+                  CheckboxListTile(
+                    dense: true,
+                    value: selectedTargets.contains('0:${friend.userId}'),
+                    title: Text(friend.username),
+                    subtitle: Text('ID: ${friend.userId}'),
+                    onChanged: (checked) => setDialogState(() {
+                      final key = '0:${friend.userId}';
+                      if (checked == true) {
+                        selectedTargets.add(key);
+                      } else {
+                        selectedTargets.remove(key);
+                      }
+                    }),
+                  ),
+                for (final group in contacts.groups)
+                  CheckboxListTile(
+                    dense: true,
+                    value: selectedTargets.contains('1:${group.groupId}'),
+                    title: Text(group.title),
+                    subtitle: Text('ID: ${group.groupId}'),
+                    onChanged: (checked) => setDialogState(() {
+                      final key = '1:${group.groupId}';
+                      if (checked == true) {
+                        selectedTargets.add(key);
+                      } else {
+                        selectedTargets.remove(key);
+                      }
+                    }),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.tr('取消')),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (selectedTargets.isEmpty) {
+                  AppToast.error(context, context.tr('请选择至少一个目标'));
+                  return;
+                }
+                Navigator.pop(context, true);
+              },
+              child: Text(context.tr('确认转发')),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true) return;
+    final targets = [
+      for (final key in selectedTargets)
+        if (key.startsWith('1:'))
+          (peerId: int.parse(key.substring(2)), isGroup: true)
+        else
+          (peerId: int.parse(key.substring(2)), isGroup: false),
+    ];
+    final messages = [
+      for (final id in _selectedIds) (messageId: id, isGroup: widget.isGroup),
+    ];
+    try {
+      await ref
+          .read(chatRepositoryProvider)
+          .forwardMessages(messages: messages, targets: targets);
+      if (mounted) {
+        _exitSelection();
+        AppToast.success(context, context.tr('已转发'));
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, context.tr('操作失败'), detail: e.toString());
+      }
+    }
+  }
+
+  Future<void> _openServerSearch() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ServerSearchScreen(
+          peerId: widget.peerId,
+          isGroup: widget.isGroup,
+          peerName: widget.peerName,
+          memberNames: _memberNames,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showMuteDialog() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_muted)
+              ListTile(
+                leading: const Icon(Icons.notifications_active),
+                title: Text(context.tr('取消免打扰')),
+                onTap: () => Navigator.pop(context, 'off'),
+              ),
+            for (final entry in const [
+              ('1h', '1小时', 3600),
+              ('8h', '8小时', 28800),
+              ('24h', '24小时', 86400),
+            ])
+              ListTile(
+                leading: const Icon(Icons.notifications_off_outlined),
+                title: Text(context.tr(entry.$2)),
+                onTap: () => Navigator.pop(context, entry.$1),
+              ),
+            ListTile(
+              leading: const Icon(Icons.do_not_disturb_on),
+              title: Text(context.tr('永久')),
+              onTap: () => Navigator.pop(context, 'forever'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null) return;
+    var muted = true;
+    int? mutedUntil;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    switch (choice) {
+      case 'off':
+        muted = false;
+      case '1h':
+        mutedUntil = now + 3600 * 1000;
+      case '8h':
+        mutedUntil = now + 28800 * 1000;
+      case '24h':
+        mutedUntil = now + 86400 * 1000;
+      case 'forever':
+        mutedUntil = null;
+    }
+    try {
+      final info = await ref
+          .read(chatRepositoryProvider)
+          .setConversationMute(
+            peerId: widget.peerId,
+            isGroup: widget.isGroup,
+            muted: muted,
+            mutedUntil: mutedUntil,
+          );
+      if (mounted) {
+        setState(() => _muted = info.muted);
+        AppToast.success(context, context.tr('设置已保存'));
+      }
+    } catch (e) {
+      if (mounted) {
+        AppToast.error(context, context.tr('操作失败'), detail: e.toString());
+      }
+    }
+  }
+
+  Future<void> _showPinnedDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.tr('置顶消息')),
+        content: SizedBox(
+          width: 400,
+          height: 360,
+          child: _pinned.isEmpty
+              ? Center(child: Text(context.tr('暂无置顶消息')))
+              : ListView.builder(
+                  itemCount: _pinned.length,
+                  itemBuilder: (context, index) {
+                    final msg = _pinned[index];
+                    return ListTile(
+                      title: Text(
+                        _messagePreview(msg),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(_senderName(msg.senderId)),
+                      trailing: IconButton(
+                        tooltip: context.tr('取消置顶'),
+                        icon: const Icon(Icons.push_pin_outlined),
+                        onPressed: () async {
+                          try {
+                            await ref
+                                .read(chatRepositoryProvider)
+                                .setMessagePin(
+                                  msg.messageId,
+                                  widget.isGroup,
+                                  false,
+                                );
+                            await _refreshPinned();
+                            if (context.mounted) Navigator.pop(context);
+                          } catch (e) {
+                            if (context.mounted) {
+                              AppToast.error(
+                                context,
+                                context.tr('操作失败'),
+                                detail: e.toString(),
+                              );
+                            }
+                          }
+                        },
+                      ),
+                    );
+                  },
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.tr('关闭')),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
@@ -540,6 +985,26 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           if (widget.isGroup) {
             _refreshAnnouncement();
           }
+          return;
+        }
+        if (event.kind == 'message_reactions_updated') {
+          final raw = event.messageJson;
+          if (raw == null) return;
+          try {
+            final update = ConversationReactionItem.fromJson(
+              jsonDecode(raw) as Map<String, dynamic>,
+            );
+            if (update.isGroup != widget.isGroup) return;
+            if (mounted) {
+              setState(() {
+                if (update.reactions.isEmpty) {
+                  _reactions.remove(update.messageId);
+                } else {
+                  _reactions[update.messageId] = update.reactions;
+                }
+              });
+            }
+          } catch (_) {}
           return;
         }
         if (event.peerId != widget.peerId || event.isGroup != widget.isGroup) {
@@ -602,30 +1067,64 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     });
 
     return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          children: [
-            AvatarWidget(
-              localPath: widget.avatarPath,
-              label: widget.peerName,
-              radius: 18,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+      appBar: _selecting
+          ? AppBar(
+              leading: IconButton(
+                icon: const Icon(Icons.close),
+                onPressed: _exitSelection,
+              ),
+              title: Text('${context.tr('已选择')} ${_selectedIds.length}'),
+              actions: [
+                IconButton(
+                  tooltip: context.tr('转发'),
+                  onPressed: _selectedIds.isEmpty ? null : _openForwardDialog,
+                  icon: const Icon(Icons.forward),
+                ),
+              ],
+            )
+          : AppBar(
+              title: Row(
                 children: [
-                  Text(widget.peerName),
-                  Text(
-                    widget.isGroup ? context.tr('群聊') : context.tr('私聊'),
-                    style: Theme.of(context).textTheme.bodySmall,
+                  AvatarWidget(
+                    localPath: widget.avatarPath,
+                    label: widget.peerName,
+                    radius: 18,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(widget.peerName),
+                        Text(
+                          widget.isGroup
+                              ? (context.tr('群聊') +
+                                    (_muteAll
+                                        ? ' · ${context.tr('全员禁言')}'
+                                        : ''))
+                              : context.tr('私聊'),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
+              actions: [
+                IconButton(
+                  tooltip: context.tr('搜索当前会话'),
+                  icon: const Icon(Icons.search),
+                  onPressed: _openServerSearch,
+                ),
+                IconButton(
+                  tooltip: context.tr('消息免打扰'),
+                  icon: Icon(
+                    _muted ? Icons.notifications_off : Icons.notifications_none,
+                  ),
+                  onPressed: _showMuteDialog,
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
       body: Column(
         children: [
           if (widget.isGroup &&
@@ -648,6 +1147,34 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                     ),
                   ),
                 ],
+              ),
+            ),
+          if (_pinned.isNotEmpty)
+            Material(
+              color: Theme.of(context).colorScheme.tertiaryContainer,
+              child: InkWell(
+                onTap: _showPinnedDialog,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.push_pin, size: 16),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '${context.tr('置顶消息')} (${_pinned.length}): '
+                          '${_messagePreview(_pinned.first)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           if (_loadingMore) const LinearProgressIndicator(minHeight: 2),
@@ -677,11 +1204,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         mentionedMe:
                             _myUserId != null &&
                             msg.mentions.contains(_myUserId),
+                        reactions:
+                            _reactions[msg.messageId] ??
+                            const <ReactionGroupItem>[],
+                        onReactionTap: (emoji) {
+                          if (!_selecting) _toggleReaction(msg, emoji);
+                        },
                       );
-                      return GestureDetector(
-                        onLongPress: () =>
-                            _showMessageActions(msg, isMine: isMine),
+                      final item = GestureDetector(
+                        onLongPress: () => _selecting
+                            ? _toggleSelected(msg)
+                            : _showMessageActions(msg, isMine: isMine),
+                        onTap: _selecting ? () => _toggleSelected(msg) : null,
                         child: bubble,
+                      );
+                      if (!_selecting) return item;
+                      return Row(
+                        children: [
+                          Checkbox(
+                            value: _selectedIds.contains(msg.messageId),
+                            onChanged: (_) => _toggleSelected(msg),
+                          ),
+                          Expanded(child: item),
+                        ],
                       );
                     },
                   ),

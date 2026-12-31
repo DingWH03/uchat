@@ -243,6 +243,178 @@ pub async fn update_group_announcement(group_id: u32, announcement: String) -> a
         .await
 }
 
+pub async fn get_group_files_json(
+    group_id: u32,
+    before_ts: Option<i64>,
+    before_id: Option<u64>,
+    limit: u32,
+) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let list = client
+        .list_group_files(group_id, before_ts, before_id, limit)
+        .await?;
+    Ok(serde_json::to_string(&list)?)
+}
+
+pub async fn set_group_member_mute(
+    group_id: u32,
+    user_id: u32,
+    mute_seconds: Option<u64>,
+) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client
+        .set_group_member_mute(group_id, user_id, mute_seconds)
+        .await
+}
+
+pub async fn set_group_mute_all(group_id: u32, muted: bool) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.set_group_mute_all(group_id, muted).await
+}
+
+pub async fn list_conversation_reactions_json(
+    peer_id: u32,
+    is_group: bool,
+) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let list = client
+        .list_conversation_reactions(peer_id, is_group)
+        .await?;
+    Ok(serde_json::to_string(&list)?)
+}
+
+pub async fn set_message_reaction_json(
+    message_id: u64,
+    is_group: bool,
+    emoji: String,
+    enabled: bool,
+) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let reactions = client
+        .set_message_reaction(message_id, is_group, &emoji, enabled)
+        .await?;
+    Ok(serde_json::to_string(&reactions)?)
+}
+
+pub async fn set_message_favorite(
+    message_id: u64,
+    is_group: bool,
+    favorite: bool,
+) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client
+        .set_message_favorite(message_id, is_group, favorite)
+        .await
+}
+
+pub async fn list_favorites_json(
+    before_ts: Option<i64>,
+    before_id: Option<u64>,
+    limit: u32,
+) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let list = client
+        .list_message_favorites(before_ts, before_id, limit)
+        .await?;
+    Ok(serde_json::to_string(&list)?)
+}
+
+pub async fn set_message_pin(message_id: u64, is_group: bool, pinned: bool) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.set_message_pin(message_id, is_group, pinned).await
+}
+
+pub async fn list_pinned_messages_json(peer_id: u32, is_group: bool) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let list = client.list_pinned_messages(peer_id, is_group).await?;
+    Ok(serde_json::to_string(&list)?)
+}
+
+pub async fn forward_messages_json(
+    messages_json: String,
+    targets_json: String,
+) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let messages: Vec<uchat_model::request::ForwardMessageItem> =
+        serde_json::from_str(&messages_json)?;
+    let targets: Vec<uchat_model::request::ForwardTarget> = serde_json::from_str(&targets_json)?;
+    let list = client
+        .forward_messages(
+            messages
+                .into_iter()
+                .map(|m| (m.message_id, m.is_group))
+                .collect(),
+            targets
+                .into_iter()
+                .map(|t| (t.peer_id, t.is_group))
+                .collect(),
+        )
+        .await?;
+    Ok(serde_json::to_string(&list)?)
+}
+
+pub async fn search_server_messages(
+    peer_id: u32,
+    is_group: bool,
+    query: String,
+    before_ts: Option<i64>,
+    before_id: Option<u64>,
+    limit: u32,
+) -> anyhow::Result<Vec<ChatMessageDto>> {
+    let client = get_client().await?;
+    let list = client
+        .search_conversation_messages(peer_id, is_group, &query, before_ts, before_id, limit)
+        .await?;
+    Ok(list.into_iter().map(ChatMessageDto::from).collect())
+}
+
+pub async fn get_notification_settings_json() -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let settings = client.get_notification_settings().await?;
+    Ok(serde_json::to_string(&settings)?)
+}
+
+pub async fn update_notification_settings_json(
+    push_enabled: bool,
+    dnd_until: Option<i64>,
+) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let settings = client
+        .update_notification_settings(push_enabled, dnd_until)
+        .await?;
+    Ok(serde_json::to_string(&settings)?)
+}
+
+pub async fn get_conversation_mute_json(peer_id: u32, is_group: bool) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let info = client.get_conversation_mute(peer_id, is_group).await?;
+    Ok(serde_json::to_string(&info)?)
+}
+
+pub async fn set_conversation_mute_json(
+    peer_id: u32,
+    is_group: bool,
+    muted: bool,
+    muted_until: Option<i64>,
+) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let info = client
+        .set_conversation_mute(peer_id, is_group, muted, muted_until)
+        .await?;
+    Ok(serde_json::to_string(&info)?)
+}
+
+pub async fn list_sessions_json() -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let list = client.list_sessions().await?;
+    Ok(serde_json::to_string(&list)?)
+}
+
+pub async fn revoke_session(session_key: String) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.revoke_session(&session_key).await
+}
+
 pub async fn get_conversations() -> anyhow::Result<Vec<ConversationDto>> {
     let client = get_client().await?;
     let convs = client.get_conversations().await?;
@@ -703,6 +875,23 @@ fn event_to_dto(event: ClientEvent) -> ClientEventDto {
             peer_id: Some(peer_id),
             is_group: Some(is_group),
             message_json: Some(serde_json::json!({ "user_id": user_id }).to_string()),
+        },
+        ClientEvent::MessageReactionsUpdated {
+            message_id,
+            is_group,
+            reactions,
+        } => ClientEventDto {
+            kind: "message_reactions_updated".to_string(),
+            peer_id: None,
+            is_group: Some(is_group),
+            message_json: Some(
+                serde_json::json!({
+                    "message_id": message_id,
+                    "is_group": is_group,
+                    "reactions": reactions,
+                })
+                .to_string(),
+            ),
         },
         ClientEvent::MediaUploadProgress {
             upload_id,

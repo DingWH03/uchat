@@ -21,9 +21,15 @@ pub struct ApiClient {
 impl ApiClient {
     pub fn new(server_url: &str) -> anyhow::Result<Self> {
         let jar = Arc::new(Jar::default());
+        let user_agent = format!(
+            "Uchat/{} ({})",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS
+        );
         let client = Client::builder()
             .cookie_provider(jar.clone())
             .cookie_store(true)
+            .user_agent(user_agent)
             .build()?;
         Ok(Self {
             client,

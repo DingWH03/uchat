@@ -121,7 +121,7 @@ sudo apt purge uchat-server      # 额外删除配置、数据、日志与 uchat
 升级时直接安装新版本 deb：
 
 ```bash
-sudo apt install ./uchat-server_1.0.3-1_amd64.deb
+sudo apt install ./uchat-server_1.0.4-1_amd64.deb
 sudo systemctl restart uchat-server uchat-admin
 ```
 

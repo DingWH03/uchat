@@ -33,6 +33,7 @@ pub struct Metrics {
     push_delivered_total: AtomicU64,
     push_failed_total: AtomicU64,
     push_skipped_total: AtomicU64,
+    push_suppressed_total: AtomicU64,
     push_outbox_pending: AtomicU64,
 
     media_upload_bytes_total: AtomicU64,
@@ -69,6 +70,7 @@ impl Default for Metrics {
             push_delivered_total: AtomicU64::new(0),
             push_failed_total: AtomicU64::new(0),
             push_skipped_total: AtomicU64::new(0),
+            push_suppressed_total: AtomicU64::new(0),
             push_outbox_pending: AtomicU64::new(0),
             media_upload_bytes_total: AtomicU64::new(0),
             media_upload_total: AtomicU64::new(0),
@@ -161,6 +163,10 @@ impl Metrics {
 
     pub fn push_skipped(&self) {
         self.push_skipped_total.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn push_suppressed(&self) {
+        self.push_suppressed_total.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn set_push_outbox_pending(&self, count: u64) {
@@ -327,6 +333,12 @@ impl Metrics {
             out,
             "uchat_push_skipped_total {}",
             self.push_skipped_total.load(Ordering::Relaxed)
+        );
+        let _ = writeln!(out, "# TYPE uchat_push_suppressed_total counter");
+        let _ = writeln!(
+            out,
+            "uchat_push_suppressed_total {}",
+            self.push_suppressed_total.load(Ordering::Relaxed)
         );
         let _ = writeln!(out, "# TYPE uchat_push_outbox_pending gauge");
         let _ = writeln!(

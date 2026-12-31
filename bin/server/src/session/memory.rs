@@ -77,6 +77,7 @@ impl SessionManagerTrait for SessionManager {
         session_id: String,
         ip: Option<IpAddr>,
         role: RoleType,
+        device: Option<String>,
     ) {
         self.sessions.insert(
             session_id.clone(),
@@ -86,6 +87,7 @@ impl SessionManagerTrait for SessionManager {
                 created_at_nsecs: chrono::Utc::now().timestamp_subsec_nanos(),
                 ip,
                 role,
+                device,
             },
         );
         self.user_index
@@ -125,6 +127,24 @@ impl SessionManagerTrait for SessionManager {
         self.user_index
             .get(&user_id)
             .map(|set| set.iter().map(|r| r.key().clone()).collect())
+    }
+
+    async fn get_user_sessions(&self, user_id: u32) -> Vec<(String, SessionInfo)> {
+        self.cleanup_expired();
+        let Some(ids) = self
+            .user_index
+            .get(&user_id)
+            .map(|set| set.iter().map(|r| r.key().clone()).collect::<Vec<_>>())
+        else {
+            return Vec::new();
+        };
+        ids.into_iter()
+            .filter_map(|id| {
+                self.sessions
+                    .get(&id)
+                    .map(|info| (id.clone(), info.clone()))
+            })
+            .collect()
     }
 
     async fn get_ws_online_user_ids(&self, user_ids: &[u32]) -> std::collections::HashSet<u32> {

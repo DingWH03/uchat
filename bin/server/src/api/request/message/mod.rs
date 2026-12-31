@@ -1,6 +1,7 @@
 //! 消息相关业务逻辑，按发送、编辑/撤回、已读/历史、媒体、变更同步拆分。
 mod changes;
 mod edit;
+mod interactions;
 mod media;
 mod read;
 mod send;

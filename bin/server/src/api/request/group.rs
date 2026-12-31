@@ -1,7 +1,7 @@
 use log::{error, warn};
 use uchat_model::{
-    GroupDetailedInfo, GroupJoinRequestInfo, GroupMemberInfo, GroupSimpleInfo, UserSimpleInfo,
-    request::RequestResponse,
+    GroupDetailedInfo, GroupFileInfo, GroupJoinRequestInfo, GroupMemberInfo, GroupSimpleInfo,
+    UserSimpleInfo, request::RequestResponse,
 };
 
 use super::Request;
@@ -426,6 +426,139 @@ impl Request {
             }
             Err(e) => {
                 error!("获取群组的详细信息失败，检查数据库错误: {}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
+    }
+
+    /// 检查群内是否允许该用户发送消息（禁言/全员禁言，管理员与群主豁免）。
+    pub(crate) async fn group_send_denied_reason(
+        &self,
+        group_id: u32,
+        user_id: u32,
+    ) -> Option<&'static str> {
+        match self.db.get_group_member_role(group_id, user_id).await {
+            Ok(Some(role)) if role == "owner" || role == "admin" => return None,
+            Ok(Some(_)) => {}
+            Ok(None) => return Some("不是群成员"),
+            Err(e) => {
+                error!("查询群成员角色失败: {}", e);
+                return Some("服务器内部错误");
+            }
+        }
+        if let Ok(Some(info)) = self.db.get_groupinfo(group_id).await
+            && info.mute_all
+        {
+            return Some("群聊已开启全员禁言");
+        }
+        match self.db.get_group_member_mute(group_id, user_id).await {
+            Ok(Some(Some(until))) if until > chrono::Utc::now().timestamp_millis() => {
+                Some("你已被禁言")
+            }
+            Ok(_) => None,
+            Err(e) => {
+                error!("查询群成员禁言状态失败: {}", e);
+                Some("服务器内部错误")
+            }
+        }
+    }
+
+    /// 在群内设置成员禁言（群主/管理员）。
+    pub async fn set_group_member_mute(
+        &self,
+        requester_id: u32,
+        group_id: u32,
+        target_id: u32,
+        mute_seconds: Option<u64>,
+    ) -> RequestResponse<()> {
+        let requester_role = match self.db.get_group_member_role(group_id, requester_id).await {
+            Ok(Some(role)) => role,
+            Ok(None) => return RequestResponse::forbidden(),
+            Err(e) => {
+                error!("查询群成员角色失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        };
+        if requester_role != "owner" && requester_role != "admin" {
+            return RequestResponse::forbidden();
+        }
+        let target_role = match self.db.get_group_member_role(group_id, target_id).await {
+            Ok(Some(role)) => role,
+            Ok(None) => return RequestResponse::not_found(),
+            Err(e) => {
+                error!("查询目标群成员角色失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        };
+        if target_role == "owner" {
+            return RequestResponse::bad_request("不能禁言群主");
+        }
+        if requester_role == "admin" && target_role == "admin" {
+            return RequestResponse::forbidden();
+        }
+        let muted_until = match mute_seconds {
+            Some(secs) if secs > 0 => {
+                let secs = secs.min(365 * 24 * 3600);
+                Some(chrono::Utc::now().timestamp_millis() + (secs as i64) * 1000)
+            }
+            _ => None,
+        };
+        match self
+            .db
+            .set_group_member_mute(group_id, target_id, muted_until)
+            .await
+        {
+            Ok(()) => RequestResponse::ok("设置成功", ()),
+            Err(e) => {
+                error!("设置群成员禁言失败: {}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
+    }
+
+    /// 设置群全员禁言（群主/管理员）。
+    pub async fn set_group_mute_all(
+        &self,
+        requester_id: u32,
+        group_id: u32,
+        muted: bool,
+    ) -> RequestResponse<()> {
+        let check = self
+            .ensure_group_admin_or_owner(group_id, requester_id)
+            .await;
+        if !check.status {
+            return RequestResponse::forbidden();
+        }
+        match self.db.set_group_mute_all(group_id, muted).await {
+            Ok(()) => RequestResponse::ok("设置成功", ()),
+            Err(crate::db::error::DBError::NotFound) => RequestResponse::not_found(),
+            Err(e) => {
+                error!("设置全员禁言失败: {}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
+    }
+
+    /// 群文件/媒体列表（仅群成员可见）。
+    pub async fn get_group_files(
+        &self,
+        user_id: u32,
+        group_id: u32,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        limit: u32,
+    ) -> RequestResponse<Vec<GroupFileInfo>> {
+        if !self.is_group_member(group_id, user_id).await {
+            return RequestResponse::forbidden();
+        }
+        match self
+            .db
+            .get_group_files(group_id, before_ts, before_id, limit.clamp(1, 100))
+            .await
+        {
+            Ok(list) => RequestResponse::ok("获取成功", list),
+            Err(e) => {
+                error!("获取群文件列表失败: {}", e);
                 RequestResponse::err("服务器内部错误")
             }
         }

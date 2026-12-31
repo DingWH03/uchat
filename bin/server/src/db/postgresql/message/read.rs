@@ -75,7 +75,7 @@ impl PgSqlDB {
     ) -> Result<Option<MessageMeta>, DBError> {
         let row = if is_group {
             sqlx::query(
-                "SELECT id, sender_id, group_id, message_type::text, timestamp
+                "SELECT id, sender_id, group_id, message_type::text, timestamp, message
                  FROM ugroup_messages WHERE id = $1",
             )
             .bind(message_id as i64)
@@ -83,7 +83,7 @@ impl PgSqlDB {
             .await?
         } else {
             sqlx::query(
-                "SELECT id, sender_id, receiver_id, message_type::text, timestamp
+                "SELECT id, sender_id, receiver_id, message_type::text, timestamp, message
                  FROM messages WHERE id = $1",
             )
             .bind(message_id as i64)
@@ -98,6 +98,7 @@ impl PgSqlDB {
                 peer_id: r.get::<i32, _>(2) as u32,
                 message_type: type_str.parse().unwrap_or(MessageType::Text),
                 timestamp: r.get::<i64, _>(4),
+                message: r.get::<String, _>(5),
             }
         }))
     }

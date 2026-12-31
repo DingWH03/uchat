@@ -1,7 +1,9 @@
 use crate::db::GroupDB;
 use crate::db::error::DBError;
 use crate::db::postgresql::PgSqlDB;
-use uchat_model::{GroupDetailedInfo, GroupJoinRequestInfo, GroupSimpleInfo, UserSimpleInfo};
+use uchat_model::{
+    GroupDetailedInfo, GroupFileInfo, GroupJoinRequestInfo, GroupSimpleInfo, UserSimpleInfo,
+};
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -10,17 +12,20 @@ use async_trait::async_trait;
 impl GroupDB for PgSqlDB {
     /// 根据group_id获取群聊详细信息
     async fn get_groupinfo(&self, group_id: u32) -> Result<Option<GroupDetailedInfo>, DBError> {
-        let row: Option<(i32, String, String)> = sqlx::query_as(
-            "SELECT id, name, COALESCE(announcement, '') FROM ugroups WHERE id = $1",
+        let row: Option<(i32, String, String, bool)> = sqlx::query_as(
+            "SELECT id, name, COALESCE(announcement, ''), mute_all FROM ugroups WHERE id = $1",
         )
         .bind(group_id as i32)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(row.map(|(id, title, announcement)| GroupDetailedInfo {
-            group_id: id as u32,
-            title,
-            announcement,
-        }))
+        Ok(
+            row.map(|(id, title, announcement, mute_all)| GroupDetailedInfo {
+                group_id: id as u32,
+                title,
+                announcement,
+                mute_all,
+            }),
+        )
     }
 
     /// 根据user_id🔍群组列表，一般是自己查找自己的群组列表
@@ -168,7 +173,8 @@ impl GroupDB for PgSqlDB {
         group_id: u32,
     ) -> Result<Vec<uchat_model::GroupMemberInfo>, DBError> {
         let rows = sqlx::query(
-            "SELECT gm.user_id, u.username, COALESCE(u.avatar_url, '') AS avatar_url, gm.role
+            "SELECT gm.user_id, u.username, COALESCE(u.avatar_url, '') AS avatar_url, gm.role,
+                    gm.muted_until
              FROM group_members gm JOIN users u ON u.id = gm.user_id
              WHERE gm.group_id = $1 ORDER BY gm.joined_at, gm.user_id",
         )
@@ -176,13 +182,18 @@ impl GroupDB for PgSqlDB {
         .fetch_all(&self.pool)
         .await?;
         use sqlx::Row;
+        let now = chrono::Utc::now().timestamp_millis();
         Ok(rows
             .into_iter()
-            .map(|r| uchat_model::GroupMemberInfo {
-                user_id: r.get::<i32, _>(0) as u32,
-                username: r.get::<String, _>(1),
-                avatar_url: r.get::<String, _>(2),
-                role: r.get::<String, _>(3),
+            .map(|r| {
+                let muted_until = r.get::<Option<i64>, _>(4).filter(|until| *until > now);
+                uchat_model::GroupMemberInfo {
+                    user_id: r.get::<i32, _>(0) as u32,
+                    username: r.get::<String, _>(1),
+                    avatar_url: r.get::<String, _>(2),
+                    role: r.get::<String, _>(3),
+                    muted_until,
+                }
             })
             .collect())
     }
@@ -322,5 +333,105 @@ impl GroupDB for PgSqlDB {
         }
         tx.commit().await?;
         Ok(())
+    }
+
+    async fn set_group_mute_all(&self, group_id: u32, muted: bool) -> Result<(), DBError> {
+        let result = sqlx::query("UPDATE ugroups SET mute_all = $1 WHERE id = $2")
+            .bind(muted)
+            .bind(group_id as i32)
+            .execute(&self.pool)
+            .await?;
+        if result.rows_affected() == 0 {
+            return Err(DBError::NotFound);
+        }
+        Ok(())
+    }
+
+    async fn set_group_member_mute(
+        &self,
+        group_id: u32,
+        user_id: u32,
+        muted_until: Option<i64>,
+    ) -> Result<(), DBError> {
+        let result = sqlx::query(
+            "UPDATE group_members SET muted_until = $1 WHERE group_id = $2 AND user_id = $3",
+        )
+        .bind(muted_until)
+        .bind(group_id as i32)
+        .bind(user_id as i32)
+        .execute(&self.pool)
+        .await?;
+        if result.rows_affected() == 0 {
+            return Err(DBError::NotFound);
+        }
+        Ok(())
+    }
+
+    async fn get_group_member_mute(
+        &self,
+        group_id: u32,
+        user_id: u32,
+    ) -> Result<Option<Option<i64>>, DBError> {
+        let row: Option<(Option<i64>,)> = sqlx::query_as(
+            "SELECT muted_until FROM group_members WHERE group_id = $1 AND user_id = $2",
+        )
+        .bind(group_id as i32)
+        .bind(user_id as i32)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|(muted_until,)| muted_until))
+    }
+
+    async fn get_group_files(
+        &self,
+        group_id: u32,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        limit: u32,
+    ) -> Result<Vec<GroupFileInfo>, DBError> {
+        let cursor_id = before_id.and_then(|v| i64::try_from(v).ok());
+        let rows = sqlx::query(
+            "SELECT m.id, m.group_id, m.sender_id, u.username, m.message_type::text,
+                    m.message, m.timestamp
+             FROM ugroup_messages m
+             JOIN users u ON u.id = m.sender_id
+             WHERE m.group_id = $1 AND m.message_type <> 'text'
+               AND ($2::bigint IS NULL OR m.timestamp < $2
+                    OR (m.timestamp = $2 AND m.id < COALESCE($3::bigint, 9223372036854775807)))
+             ORDER BY m.timestamp DESC, m.id DESC
+             LIMIT $4",
+        )
+        .bind(group_id as i32)
+        .bind(before_ts)
+        .bind(cursor_id)
+        .bind(limit.clamp(1, 100) as i64)
+        .fetch_all(&self.pool)
+        .await?;
+        use sqlx::Row;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let type_str: String = r.get(4);
+                let url: String = r.get(5);
+                let file_name = url
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&url)
+                    .split('?')
+                    .next()
+                    .unwrap_or("file")
+                    .to_string();
+                GroupFileInfo {
+                    message_id: r.get::<i64, _>(0) as u64,
+                    group_id: r.get::<i32, _>(1) as u32,
+                    sender_id: r.get::<i32, _>(2) as u32,
+                    sender_username: r.get::<String, _>(3),
+                    message_type: type_str.parse().unwrap_or(uchat_model::MessageType::File),
+                    url,
+                    file_name,
+                    timestamp: r.get::<i64, _>(6),
+                }
+            })
+            .collect())
     }
 }

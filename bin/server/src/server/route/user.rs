@@ -19,4 +19,10 @@ pub fn router() -> Router {
             get(user::contact::handle_get_contact_timestamps),
         )
         .route("/contact/list", get(user::contact::handle_get_contact_list))
+        .route(
+            "/notification-settings",
+            get(crate::api::handler::request::notification::handle_get_notification_settings).put(
+                crate::api::handler::request::notification::handle_update_notification_settings,
+            ),
+        )
 }

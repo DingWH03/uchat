@@ -1,6 +1,6 @@
 # uchat-server
 
-## 版本: 1.0.3
+## 版本: 1.0.4
 
 ### /
 
@@ -177,6 +177,54 @@
     - `message`: string
     - `status`: boolean
   - **500**: 服务器内部错误
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /auth/sessions
+
+- **方法**: GET
+- **标签**: request/auth
+- **摘要**: 列出当前用户登录设备/会话
+- **描述**:
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /auth/sessions/revoke
+
+- **方法**: POST
+- **标签**: request/auth
+- **摘要**: 下线指定其他设备会话
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `session_key`: string
+- **响应**:
+  - **200**: 已下线
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
     - **返回类型**: `application/json`
     - **返回结构**:
     - `code`: integer
@@ -523,6 +571,40 @@
     - `message`: string
     - `status`: boolean
 
+### /group/files
+
+- **方法**: GET
+- **标签**: request/group
+- **摘要**: 群文件/媒体列表
+- **描述**:
+- **参数**:
+  - **id** (query, integer, required):
+  - **before_ts** (query, ['integer', 'null'], optional):
+  - **before_id** (query, ['integer', 'null'], optional):
+  - **limit** (query, integer, optional):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 非群成员
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /group/info
 
 - **方法**: GET
@@ -539,6 +621,7 @@
     - `data`: object
     - `announcement`: string
     - `group_id`: object
+    - `mute_all`: boolean
     - `title`: string
     - `message`: string
     - `status`: boolean
@@ -893,6 +976,75 @@
     - `message`: string
     - `status`: boolean
   - **403**: 非群成员
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /group/mute/all
+
+- **方法**: POST
+- **标签**: request/group
+- **摘要**: 设置群全员禁言（群主/管理员）
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `group_id`: object
+    - `muted`: boolean
+- **响应**:
+  - **200**: 设置成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /group/mute/member
+
+- **方法**: POST
+- **标签**: request/group
+- **摘要**: 设置群成员禁言（群主/管理员）
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `group_id`: object
+    - `mute_seconds`: ['integer', 'null']
+    - `user_id`: object
+- **响应**:
+  - **200**: 设置成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
     - **返回类型**: `application/json`
     - **返回结构**:
     - `code`: integer
@@ -1601,6 +1753,94 @@
     - `message`: string
     - `status`: boolean
 
+### /message/favorite
+
+- **方法**: POST
+- **标签**: request/message
+- **摘要**:
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `favorite`: boolean
+    - `is_group`: boolean
+    - `message_id`: integer
+- **响应**:
+  - **200**: 操作成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /message/favorites
+
+- **方法**: GET
+- **标签**: request/message
+- **摘要**:
+- **描述**:
+- **参数**:
+  - **before_ts** (query, ['integer', 'null'], optional):
+  - **before_id** (query, ['integer', 'null'], optional):
+  - **limit** (query, integer, optional):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /message/forward
+
+- **方法**: POST
+- **标签**: request/message
+- **摘要**:
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `messages`: array
+    - `targets`: array
+- **响应**:
+  - **200**: 转发成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **400**: 参数非法
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /message/group
 
 - **方法**: GET
@@ -1857,6 +2097,286 @@
     - `message`: string
     - `status`: boolean
 
+### /message/media/commit
+
+- **方法**: POST
+- **标签**: request/message
+- **摘要**: 提交媒体直传结果并广播消息
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `file_name`: string
+    - `is_group`: boolean
+    - `object_path`: string
+    - `peer_id`: integer
+- **响应**:
+  - **200**: 发送成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `mentions`: array
+    - `message`: string
+    - `message_id`: object
+    - `message_type`: object
+    - `reply_to_message_id`: object
+    - `sender_id`: object
+    - `timestamp`: object
+    - `message`: string
+    - `status`: boolean
+  - **400**: 对象非法
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /message/media/ticket
+
+- **方法**: POST
+- **标签**: request/message
+- **摘要**: 创建媒体直传票据（预签名 PUT 或指示回退服务端上传）
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `file_name`: string
+    - `is_group`: boolean
+    - `peer_id`: integer
+    - `size`: integer
+- **响应**:
+  - **200**: 创建成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `content_type`: string
+    - `direct`: boolean
+    - `headers`: array
+    - `method`: ['string', 'null']
+    - `object_path`: string
+    - `public_url`: string
+    - `upload_url`: ['string', 'null']
+    - `message`: string
+    - `status`: boolean
+  - **400**: 参数非法
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /message/mute
+
+- **方法**: GET
+- **标签**: request/message
+- **摘要**:
+- **描述**:
+- **参数**:
+  - **peer_id** (query, integer, required):
+  - **is_group** (query, boolean, required):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `is_group`: boolean
+    - `muted`: boolean
+    - `muted_until`: object
+    - `peer_id`: integer
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /message/mute
+
+- **方法**: POST
+- **标签**: request/message
+- **摘要**:
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `is_group`: boolean
+    - `muted`: boolean
+    - `muted_until`: ['integer', 'null']
+    - `peer_id`: integer
+- **响应**:
+  - **200**: 保存成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `is_group`: boolean
+    - `muted`: boolean
+    - `muted_until`: object
+    - `peer_id`: integer
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /message/pin
+
+- **方法**: POST
+- **标签**: request/message
+- **摘要**:
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `is_group`: boolean
+    - `message_id`: integer
+    - `pinned`: boolean
+- **响应**:
+  - **200**: 操作成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /message/pins
+
+- **方法**: GET
+- **标签**: request/message
+- **摘要**:
+- **描述**:
+- **参数**:
+  - **peer_id** (query, integer, required):
+  - **is_group** (query, boolean, required):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /message/reaction
+
+- **方法**: GET
+- **标签**: request/message
+- **摘要**:
+- **描述**:
+- **参数**:
+  - **message_id** (query, integer, required):
+  - **is_group** (query, boolean, required):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /message/reaction
+
+- **方法**: POST
+- **标签**: request/message
+- **摘要**:
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `emoji`: string
+    - `enabled`: boolean
+    - `is_group`: boolean
+    - `message_id`: integer
+- **响应**:
+  - **200**: 操作成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /message/reactions
+
+- **方法**: GET
+- **标签**: request/message
+- **摘要**:
+- **描述**:
+- **参数**:
+  - **peer_id** (query, integer, required):
+  - **is_group** (query, boolean, required):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /message/read
 
 - **方法**: GET
@@ -1911,6 +2431,42 @@
     - `message`: string
     - `status`: boolean
   - **403**: 非群成员
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /message/search
+
+- **方法**: GET
+- **标签**: request/message
+- **摘要**:
+- **描述**:
+- **参数**:
+  - **peer_id** (query, integer, required):
+  - **is_group** (query, boolean, required):
+  - **q** (query, string, required):
+  - **before_ts** (query, ['integer', 'null'], optional):
+  - **before_id** (query, ['integer', 'null'], optional):
+  - **limit** (query, integer, optional):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **400**: 关键字非法
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
     - **返回类型**: `application/json`
     - **返回结构**:
     - `code`: integer
@@ -2379,6 +2935,59 @@
     - **返回结构**:
     - `code`: integer
     - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /user/notification-settings
+
+- **方法**: GET
+- **标签**: request/user
+- **摘要**:
+- **描述**:
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `dnd_until`: object
+    - `push_enabled`: boolean
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /user/notification-settings
+
+- **方法**: PUT
+- **标签**: request/user
+- **摘要**:
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `dnd_until`: ['integer', 'null']
+    - `push_enabled`: boolean
+- **响应**:
+  - **200**: 保存成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `dnd_until`: object
+    - `push_enabled`: boolean
     - `message`: string
     - `status`: boolean
   - **401**: 认证失败

@@ -22,11 +22,13 @@ use uchat_model::{RoleType, manager::UserSessionInfo};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct SessionInfo {
-    user_id: u32,
+    pub user_id: u32,
     pub created_at_secs: i64,
     pub created_at_nsecs: u32, // 用于存储创建时间的秒数
     pub ip: Option<IpAddr>,
-    role: RoleType,
+    pub role: RoleType,
+    #[serde(default)]
+    pub device: Option<String>,
 }
 impl SessionInfo {
     // 转成带时区的 DateTime，用于格式化显示或序列化
@@ -41,6 +43,10 @@ impl SessionInfo {
             created_at: self.created_at_datetime(),
             ip: self.ip.map(|ip| ip.to_string()),
         }
+    }
+
+    pub fn created_at_ms(&self) -> i64 {
+        self.created_at_secs.saturating_mul(1000) + (self.created_at_nsecs / 1_000_000) as i64
     }
 }
 
@@ -133,10 +139,15 @@ pub trait SessionManagerTrait: Send + Sync {
         session_id: String,
         ip: Option<IpAddr>,
         role: RoleType,
+        device: Option<String>,
     );
     async fn check_session(&self, session_id: &str) -> Option<u32>;
     async fn check_session_role(&self, session_id: &str) -> Option<RoleType>;
     async fn get_sessions_by_user(&self, user_id: u32) -> Option<Vec<String>>;
+    /// 列出用户的全部会话（含会话 ID 与元信息），默认空。
+    async fn get_user_sessions(&self, _user_id: u32) -> Vec<(String, SessionInfo)> {
+        Vec::new()
+    }
     /// 批量判断用户是否在线（默认实现逐个查询，Redis 实现使用 pipeline）。
     async fn get_online_user_ids(&self, user_ids: &[u32]) -> HashSet<u32> {
         let mut online = HashSet::new();

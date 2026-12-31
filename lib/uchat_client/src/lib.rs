@@ -707,6 +707,184 @@ impl UchatClient {
             .search_messages(query, peer_id, is_group, before_ts, before_id, limit)
             .await
     }
+
+    pub async fn list_group_files(
+        &self,
+        group_id: u32,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        limit: u32,
+    ) -> anyhow::Result<Vec<uchat_model::GroupFileInfo>> {
+        self.api
+            .get_group_files(group_id, before_ts, before_id, limit)
+            .await
+    }
+
+    pub async fn set_group_member_mute(
+        &self,
+        group_id: u32,
+        user_id: u32,
+        mute_seconds: Option<u64>,
+    ) -> anyhow::Result<()> {
+        self.api
+            .set_group_member_mute(group_id, user_id, mute_seconds)
+            .await
+    }
+
+    pub async fn set_group_mute_all(&self, group_id: u32, muted: bool) -> anyhow::Result<()> {
+        self.api.set_group_mute_all(group_id, muted).await
+    }
+
+    pub async fn list_conversation_reactions(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+    ) -> anyhow::Result<Vec<uchat_model::MessageReactionUpdate>> {
+        match self
+            .api
+            .list_conversation_reactions(peer_id, is_group)
+            .await
+        {
+            Ok(list) => {
+                if let Err(e) = self.storage.apply_reaction_updates(&list).await {
+                    log::warn!("store conversation reactions failed: {}", e);
+                }
+                Ok(list)
+            }
+            Err(e) => {
+                log::warn!("fetch conversation reactions failed, using local: {}", e);
+                self.storage
+                    .load_conversation_reactions(peer_id, is_group)
+                    .await
+            }
+        }
+    }
+
+    pub async fn set_message_reaction(
+        &self,
+        message_id: u64,
+        is_group: bool,
+        emoji: &str,
+        enabled: bool,
+    ) -> anyhow::Result<Vec<uchat_model::ReactionGroup>> {
+        let reactions = self
+            .api
+            .set_message_reaction(message_id, is_group, emoji, enabled)
+            .await?;
+        if let Err(e) = self
+            .storage
+            .replace_message_reactions(message_id, is_group, &reactions)
+            .await
+        {
+            log::warn!("store message reaction failed: {}", e);
+        }
+        Ok(reactions)
+    }
+
+    pub async fn set_message_favorite(
+        &self,
+        message_id: u64,
+        is_group: bool,
+        favorite: bool,
+    ) -> anyhow::Result<()> {
+        self.api
+            .set_message_favorite(message_id, is_group, favorite)
+            .await
+    }
+
+    pub async fn list_message_favorites(
+        &self,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        limit: u32,
+    ) -> anyhow::Result<Vec<uchat_model::FavoriteMessage>> {
+        self.api
+            .list_message_favorites(before_ts, before_id, limit)
+            .await
+    }
+
+    pub async fn set_message_pin(
+        &self,
+        message_id: u64,
+        is_group: bool,
+        pinned: bool,
+    ) -> anyhow::Result<()> {
+        self.api.set_message_pin(message_id, is_group, pinned).await
+    }
+
+    pub async fn list_pinned_messages(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+    ) -> anyhow::Result<Vec<SessionMessage>> {
+        self.api.list_pinned_messages(peer_id, is_group).await
+    }
+
+    pub async fn forward_messages(
+        &self,
+        messages: Vec<(u64, bool)>,
+        targets: Vec<(u32, bool)>,
+    ) -> anyhow::Result<Vec<SessionMessage>> {
+        self.api.forward_messages(messages, targets).await
+    }
+
+    pub async fn search_conversation_messages(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+        query: &str,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        limit: u32,
+    ) -> anyhow::Result<Vec<SessionMessage>> {
+        self.api
+            .search_conversation_messages(peer_id, is_group, query, before_ts, before_id, limit)
+            .await
+    }
+
+    pub async fn get_notification_settings(
+        &self,
+    ) -> anyhow::Result<uchat_model::NotificationSettings> {
+        self.api.get_notification_settings().await
+    }
+
+    pub async fn update_notification_settings(
+        &self,
+        push_enabled: bool,
+        dnd_until: Option<i64>,
+    ) -> anyhow::Result<uchat_model::NotificationSettings> {
+        self.api
+            .update_notification_settings(push_enabled, dnd_until)
+            .await
+    }
+
+    pub async fn get_conversation_mute(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+    ) -> anyhow::Result<uchat_model::ConversationMuteInfo> {
+        self.api.get_conversation_mute(peer_id, is_group).await
+    }
+
+    pub async fn set_conversation_mute(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+        muted: bool,
+        muted_until: Option<i64>,
+    ) -> anyhow::Result<uchat_model::ConversationMuteInfo> {
+        self.api
+            .set_conversation_mute(peer_id, is_group, muted, muted_until)
+            .await
+    }
+
+    pub async fn list_sessions(&self) -> anyhow::Result<Vec<uchat_model::UserSessionInfo>> {
+        self.api.list_sessions().await
+    }
+
+    pub async fn revoke_session(&self, session_key: &str) -> anyhow::Result<()> {
+        self.api.revoke_session(session_key).await
+    }
 }
 
 async fn wait_cancel(rx: &mut watch::Receiver<bool>) {

@@ -7,6 +7,7 @@ import '../providers/app_providers.dart';
 import '../widgets/conversation_tile.dart';
 import 'chat_screen.dart';
 import 'search_screen.dart';
+import 'favorites_screen.dart';
 
 class ChatsTab extends ConsumerWidget {
   const ChatsTab({super.key});
@@ -25,6 +26,13 @@ class ChatsTab extends ConsumerWidget {
               context,
             ).push(MaterialPageRoute(builder: (_) => const SearchScreen())),
             tooltip: context.tr('搜索消息'),
+          ),
+          IconButton(
+            icon: const Icon(Icons.bookmarks_outlined),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const FavoritesScreen())),
+            tooltip: context.tr('收藏夹'),
           ),
           IconButton(
             icon: const Icon(Icons.sync),

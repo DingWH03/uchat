@@ -293,7 +293,27 @@ impl PushService {
         }
         tokio::spawn(async move {
             let mut enqueued = 0usize;
+            let now = now_ms();
             for user_id in recipients {
+                let is_mention = template.mentions.contains(&user_id);
+                match client
+                    .db
+                    .is_push_suppressed(
+                        user_id,
+                        template.peer_id,
+                        template.is_group,
+                        is_mention,
+                        now,
+                    )
+                    .await
+                {
+                    Ok(true) => {
+                        METRICS.push_suppressed();
+                        continue;
+                    }
+                    Ok(false) => {}
+                    Err(e) => warn!("检查推送静音设置失败 user_id={}: {}", user_id, e),
+                }
                 let payload = template.for_recipient(user_id);
                 match serde_json::to_string(&payload) {
                     Ok(json) => {

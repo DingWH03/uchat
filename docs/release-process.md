@@ -1,14 +1,14 @@
-# 发布流程（v1.0.3 及后续版本）
+# 发布流程（v1.0.4 及后续版本）
 
 ## 1. 版本与 tag
 
-- 唯一版本来源为根 `VERSION`（当前 `1.0.3`）；`tools/check_version.py` 同时校验所有 Cargo package、Flutter `pubspec.yaml` 与 `flutter/uchat_app/rust`。
-- 发布 tag 格式：`vMAJOR.MINOR.PATCH`（例如 `v1.0.3`）；推送 `v*` tag 会触发 `.github/workflows/release.yml`。
-- `CHANGELOG.md` 必须有对应 `## [1.0.3]` 段落，发布 job 会用 `tools/extract_changelog.py` 生成 Release notes。
+- 唯一版本来源为根 `VERSION`（当前 `1.0.4`）；`tools/check_version.py` 同时校验所有 Cargo package、Flutter `pubspec.yaml` 与 `flutter/uchat_app/rust`。
+- 发布 tag 格式：`vMAJOR.MINOR.PATCH`（例如 `v1.0.4`）；推送 `v*` tag 会触发 `.github/workflows/release.yml`。
+- `CHANGELOG.md` 必须有对应 `## [1.0.4]` 段落，发布 job 会用 `tools/extract_changelog.py` 生成 Release notes。
 
 ```bash
-python3 tools/check_version.py v1.0.3
-python3 tools/extract_changelog.py 1.0.3
+python3 tools/check_version.py v1.0.4
+python3 tools/extract_changelog.py 1.0.4
 ```
 
 ## 2. 发布流水线
@@ -53,7 +53,7 @@ sha256sum -c SHA256SUMS
 
 ```bash
 # 版本/tag/生成文件
-python3 tools/check_version.py v1.0.3
+python3 tools/check_version.py v1.0.4
 python3 tools/fix_frb_loader.py
 
 # Linux 客户端
@@ -79,27 +79,27 @@ UCHAT_SKIP_BUILD=1 ./packaging/server/build-deb.sh amd64 x64
 - `python3 tools/check_release_assets.py dist`（在 CI 汇总全部平台资产后）
 - 在临时容器验证 tarball/deb 的安装与 `--uninstall --purge`
 
-## 5. 升级、兼容与发布前检查（v1.0.3）
+## 5. 升级、兼容与发布前检查（v1.0.4）
 
-- 数据库迁移：PostgreSQL v1~v8（v7 增加回复/提及/公告/推送租约，v8 增加推送死信表）；升级前先按 [backup-restore.md](backup-restore.md) 备份。
+- 数据库迁移：PostgreSQL v1~v9（v7 回复/提及/公告/推送租约，v8 推送死信表，v9 表情回应/收藏/置顶/群禁言/通知偏好/会话静音）；升级前先按 [backup-restore.md](backup-restore.md) 备份。
 - 升级演练：`./tools/upgrade_drill.sh` 会在本地 Docker PostgreSQL 中模拟 v1.0.2（迁移 v1~v6）并启动当前服务端应用 v7/v8，校验旧数据与索引。
 - 协议兼容：协议为 v4；旧版 v3 客户端发送帧时服务端返回 `ServerMessage::Error { code: 426 }` 并关闭连接，需同步发布新版客户端。
 - 真机/打包冒烟：见 [real-device-checklist.md](real-device-checklist.md)。Android 真机 JPush 推送需要 GitHub Secret `JPUSH_APPKEY` 与极光控制台的包名/签名/厂商通道配置；Windows 启动冒烟由 `windows-latest` 流水线执行。
 - 监控：部署前可参考 [operations.md](operations.md) 与 `deploy/monitoring/` 配置 Prometheus 告警（5xx/P99/推送积压/死信）。
 
-## 6. 发布 v1.0.3 步骤
+## 6. 发布 v1.0.4 步骤
 
 当前仓库本地已准备代码与流水线；因为未执行 push，需要维护者在确认后执行：
 
 ```bash
 # 确认当前分支与版本
 git status
-python3 tools/check_version.py v1.0.3
+python3 tools/check_version.py v1.0.4
 
 # 同步到远端并推送 tag（会触发 Release 工作流；请确认 origin 权限）
 git push origin master
-git tag -f -a v1.0.3 -m "Uchat v1.0.3"
-git push -f origin v1.0.3
+git tag -f -a v1.0.4 -m "Uchat v1.0.4"
+git push -f origin v1.0.4
 ```
 
 工作流完成后在 GitHub Releases 草稿中检查资产/签名/Changelog，再点击 Publish release。Android/GPG 签名密钥与 GitHub Actions secrets 已由维护者本地生成并配置；私钥集中保存在私有 `keys` 仓库的 `uchat/` 目录（不要复制到公开仓库）。

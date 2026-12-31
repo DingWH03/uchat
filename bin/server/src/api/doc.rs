@@ -23,7 +23,9 @@ use crate::api::handler::request::authentication::login::__path_handle_login;
 use crate::api::handler::request::authentication::logout::__path_handle_logout;
 use crate::api::handler::request::authentication::password::__path_handle_passwd;
 use crate::api::handler::request::authentication::register::__path_handle_register;
-use crate::api::handler::request::authentication::session::__path_handle_check_session;
+use crate::api::handler::request::authentication::session::{
+    __path_handle_check_session, __path_handle_list_sessions, __path_handle_revoke_session,
+};
 use crate::api::handler::request::authentication::ws_connect::__path_handle_connect;
 use crate::api::handler::request::friend::add_friend::__path_handle_add_friend;
 use crate::api::handler::request::friend::info_friend::__path_handle_info_friend;
@@ -40,10 +42,11 @@ use crate::api::handler::request::group::join_group::__path_handle_join_group;
 use crate::api::handler::request::group::leave_group::__path_handle_leave_group;
 use crate::api::handler::request::group::list_group::__path_handle_list_group;
 use crate::api::handler::request::group::manage::{
-    __path_handle_group_join_requests, __path_handle_group_members_detail,
-    __path_handle_remove_group_member, __path_handle_review_group_join_request,
-    __path_handle_set_group_role, __path_handle_update_group_announcement,
-    __path_handle_update_group_name,
+    __path_handle_group_files, __path_handle_group_join_requests,
+    __path_handle_group_members_detail, __path_handle_remove_group_member,
+    __path_handle_review_group_join_request, __path_handle_set_group_member_mute,
+    __path_handle_set_group_mute_all, __path_handle_set_group_role,
+    __path_handle_update_group_announcement, __path_handle_update_group_name,
 };
 use crate::api::handler::request::group::members_group::__path_handle_members_group;
 use crate::api::handler::request::message::group::__path_handle_get_all_group_messages_after_timestamp;
@@ -52,7 +55,15 @@ use crate::api::handler::request::message::group::__path_handle_get_group_messag
 use crate::api::handler::request::message::group::__path_handle_get_latest_timestamp_of_all_group_messages;
 use crate::api::handler::request::message::group::__path_handle_get_latest_timestamp_of_group;
 use crate::api::handler::request::message::group::__path_handle_get_latest_timestamps_of_all_groups;
-use crate::api::handler::request::message::media::__path_handle_send_media;
+use crate::api::handler::request::message::interactions::{
+    __path_handle_forward_messages, __path_handle_get_reactions,
+    __path_handle_list_conversation_reactions, __path_handle_list_favorites,
+    __path_handle_list_pins, __path_handle_search_conversation, __path_handle_set_favorite,
+    __path_handle_set_pin, __path_handle_set_reaction,
+};
+use crate::api::handler::request::message::media::{
+    __path_handle_media_commit, __path_handle_media_ticket, __path_handle_send_media,
+};
 use crate::api::handler::request::message::private::__path_handle_get_all_private_messages_after_timestamp;
 use crate::api::handler::request::message::private::__path_handle_get_latest_timestamp_of_all_private_messages;
 use crate::api::handler::request::message::private::__path_handle_get_latest_timestamp_with_user;
@@ -61,6 +72,10 @@ use crate::api::handler::request::message::private::__path_handle_get_private_me
 use crate::api::handler::request::message::private::__path_handle_get_session_message;
 use crate::api::handler::request::message::read::{
     __path_handle_get_message_changes, __path_handle_get_read, __path_handle_mark_read,
+};
+use crate::api::handler::request::notification::{
+    __path_handle_get_conversation_mute, __path_handle_get_notification_settings,
+    __path_handle_set_conversation_mute, __path_handle_update_notification_settings,
 };
 use crate::api::handler::request::push::{
     __path_handle_register_push_token, __path_handle_unregister_push_token,
@@ -91,8 +106,15 @@ use utoipa::OpenApi;
         handle_get_friend_requests, handle_accept_friend_request, handle_reject_friend_request, handle_delete_friend,
         handle_group_members_detail, handle_update_group_name, handle_update_group_announcement,
         handle_group_join_requests, handle_review_group_join_request,
+        handle_group_files, handle_set_group_member_mute, handle_set_group_mute_all,
         handle_remove_group_member, handle_set_group_role,
-        handle_send_media, handle_mark_read, handle_get_read, handle_get_message_changes, handle_register_push_token, handle_unregister_push_token, handle_healthz, handle_readyz,
+        handle_list_sessions, handle_revoke_session,
+        handle_get_notification_settings, handle_update_notification_settings,
+        handle_get_conversation_mute, handle_set_conversation_mute,
+        handle_send_media, handle_media_ticket, handle_media_commit, handle_mark_read, handle_get_read, handle_get_message_changes, handle_register_push_token, handle_unregister_push_token, handle_healthz, handle_readyz,
+        handle_set_reaction, handle_get_reactions, handle_list_conversation_reactions,
+        handle_set_favorite, handle_list_favorites, handle_set_pin, handle_list_pins,
+        handle_forward_messages, handle_search_conversation,
         // 下面都是manager接口，即必须管理员权限才能访问的api
         // ----------------message----------------
         handle_get_group_message, handle_get_session_message,
@@ -124,12 +146,21 @@ use utoipa::OpenApi;
             uchat_model::GroupJoinRequestInfo,
             uchat_model::GroupJoinRequestReview,
             uchat_model::GroupDetailedInfo,
+            uchat_model::GroupFileInfo,
             uchat_model::GroupMemberRemoval,
             uchat_model::GroupRoleUpdate,
             uchat_model::MarkConversationRead,
             uchat_model::ConversationReadCursor,
             uchat_model::SessionMessage,
             uchat_model::MessageChange,
+            uchat_model::ReactionGroup,
+            uchat_model::MessageReactionUpdate,
+            uchat_model::FavoriteMessage,
+            uchat_model::UserSessionInfo,
+            uchat_model::NotificationSettings,
+            uchat_model::ConversationMuteInfo,
+            uchat_model::MediaUploadTicket,
+            uchat_model::MediaUploadHeader,
             uchat_model::request::MessageChangeQuery,
             uchat_model::request::PushTokenRequest,
             uchat_model::PreviewGroupMessage,

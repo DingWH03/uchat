@@ -66,7 +66,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -100132486;
+  int get rustContentHash => -2075209056;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -110,13 +110,30 @@ abstract class RustLibApi extends BaseApi {
     required String message,
   });
 
+  Future<String> crateApiForwardMessagesJson({
+    required String messagesJson,
+    required String targetsJson,
+  });
+
   Future<ContactListDto> crateApiGetContactsLocal();
+
+  Future<String> crateApiGetConversationMuteJson({
+    required int peerId,
+    required bool isGroup,
+  });
 
   Future<List<ConversationDto>> crateApiGetConversations();
 
   Future<String> crateApiGetFriendInfoJson({required int userId});
 
   Future<String> crateApiGetFriendRequestsJson();
+
+  Future<String> crateApiGetGroupFilesJson({
+    required int groupId,
+    PlatformInt64? beforeTs,
+    BigInt? beforeId,
+    required int limit,
+  });
 
   Future<String> crateApiGetGroupInfoJson({required int groupId});
 
@@ -128,6 +145,8 @@ abstract class RustLibApi extends BaseApi {
 
   Future<UserInfoDto> crateApiGetMe();
 
+  Future<String> crateApiGetNotificationSettingsJson();
+
   Future<ClientStateDto> crateApiGetStateSnapshot();
 
   Future<void> crateApiInitApp();
@@ -138,6 +157,24 @@ abstract class RustLibApi extends BaseApi {
   });
 
   Future<void> crateApiJoinGroup({required int groupId});
+
+  Future<String> crateApiListConversationReactionsJson({
+    required int peerId,
+    required bool isGroup,
+  });
+
+  Future<String> crateApiListFavoritesJson({
+    PlatformInt64? beforeTs,
+    BigInt? beforeId,
+    required int limit,
+  });
+
+  Future<String> crateApiListPinnedMessagesJson({
+    required int peerId,
+    required bool isGroup,
+  });
+
+  Future<String> crateApiListSessionsJson();
 
   void crateApiLogMessage({
     required String level,
@@ -207,10 +244,21 @@ abstract class RustLibApi extends BaseApi {
     required bool approve,
   });
 
+  Future<void> crateApiRevokeSession({required String sessionKey});
+
   Future<List<SearchMessageDto>> crateApiSearchMessages({
     required String query,
     int? peerId,
     bool? isGroup,
+    PlatformInt64? beforeTs,
+    BigInt? beforeId,
+    required int limit,
+  });
+
+  Future<List<ChatMessageDto>> crateApiSearchServerMessages({
+    required int peerId,
+    required bool isGroup,
+    required String query,
     PlatformInt64? beforeTs,
     BigInt? beforeId,
     required int limit,
@@ -256,10 +304,47 @@ abstract class RustLibApi extends BaseApi {
 
   Future<void> crateApiSendTyping({required int peerId, required bool isGroup});
 
+  Future<String> crateApiSetConversationMuteJson({
+    required int peerId,
+    required bool isGroup,
+    required bool muted,
+    PlatformInt64? mutedUntil,
+  });
+
+  Future<void> crateApiSetGroupMemberMute({
+    required int groupId,
+    required int userId,
+    BigInt? muteSeconds,
+  });
+
+  Future<void> crateApiSetGroupMuteAll({
+    required int groupId,
+    required bool muted,
+  });
+
   Future<void> crateApiSetGroupRole({
     required int groupId,
     required int userId,
     required String role,
+  });
+
+  Future<void> crateApiSetMessageFavorite({
+    required BigInt messageId,
+    required bool isGroup,
+    required bool favorite,
+  });
+
+  Future<void> crateApiSetMessagePin({
+    required BigInt messageId,
+    required bool isGroup,
+    required bool pinned,
+  });
+
+  Future<String> crateApiSetMessageReactionJson({
+    required BigInt messageId,
+    required bool isGroup,
+    required String emoji,
+    required bool enabled,
   });
 
   Future<void> crateApiSyncAll();
@@ -269,6 +354,11 @@ abstract class RustLibApi extends BaseApi {
   Future<void> crateApiUpdateGroupAnnouncement({
     required int groupId,
     required String announcement,
+  });
+
+  Future<String> crateApiUpdateNotificationSettingsJson({
+    required bool pushEnabled,
+    PlatformInt64? dndUntil,
   });
 
   Future<void> crateApiUpdateProfile({required String username});
@@ -561,6 +651,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<String> crateApiForwardMessagesJson({
+    required String messagesJson,
+    required String targetsJson,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(messagesJson, serializer);
+          sse_encode_String(targetsJson, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 10,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiForwardMessagesJsonConstMeta,
+        argValues: [messagesJson, targetsJson],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiForwardMessagesJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "forward_messages_json",
+        argNames: ["messagesJson", "targetsJson"],
+      );
+
+  @override
   Future<ContactListDto> crateApiGetContactsLocal() {
     return handler.executeNormal(
       NormalTask(
@@ -569,7 +694,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 10,
+            funcId: 11,
             port: port_,
           );
         },
@@ -588,6 +713,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "get_contacts_local", argNames: []);
 
   @override
+  Future<String> crateApiGetConversationMuteJson({
+    required int peerId,
+    required bool isGroup,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(peerId, serializer);
+          sse_encode_bool(isGroup, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 12,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGetConversationMuteJsonConstMeta,
+        argValues: [peerId, isGroup],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetConversationMuteJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "get_conversation_mute_json",
+        argNames: ["peerId", "isGroup"],
+      );
+
+  @override
   Future<List<ConversationDto>> crateApiGetConversations() {
     return handler.executeNormal(
       NormalTask(
@@ -596,7 +756,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 13,
             port: port_,
           );
         },
@@ -624,7 +784,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 12,
+            funcId: 14,
             port: port_,
           );
         },
@@ -653,7 +813,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 15,
             port: port_,
           );
         },
@@ -672,6 +832,44 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "get_friend_requests_json", argNames: []);
 
   @override
+  Future<String> crateApiGetGroupFilesJson({
+    required int groupId,
+    PlatformInt64? beforeTs,
+    BigInt? beforeId,
+    required int limit,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(groupId, serializer);
+          sse_encode_opt_box_autoadd_i_64(beforeTs, serializer);
+          sse_encode_opt_box_autoadd_u_64(beforeId, serializer);
+          sse_encode_u_32(limit, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 16,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGetGroupFilesJsonConstMeta,
+        argValues: [groupId, beforeTs, beforeId, limit],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetGroupFilesJsonConstMeta => const TaskConstMeta(
+    debugName: "get_group_files_json",
+    argNames: ["groupId", "beforeTs", "beforeId", "limit"],
+  );
+
+  @override
   Future<String> crateApiGetGroupInfoJson({required int groupId}) {
     return handler.executeNormal(
       NormalTask(
@@ -681,7 +879,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 17,
             port: port_,
           );
         },
@@ -711,7 +909,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 15,
+            funcId: 18,
             port: port_,
           );
         },
@@ -742,7 +940,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 19,
             port: port_,
           );
         },
@@ -773,7 +971,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 20,
             port: port_,
           );
         },
@@ -802,7 +1000,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 18,
+            funcId: 21,
             port: port_,
           );
         },
@@ -821,6 +1019,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "get_me", argNames: []);
 
   @override
+  Future<String> crateApiGetNotificationSettingsJson() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 22,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiGetNotificationSettingsJsonConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiGetNotificationSettingsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "get_notification_settings_json",
+        argNames: [],
+      );
+
+  @override
   Future<ClientStateDto> crateApiGetStateSnapshot() {
     return handler.executeNormal(
       NormalTask(
@@ -829,7 +1057,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 23,
             port: port_,
           );
         },
@@ -856,7 +1084,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 24,
             port: port_,
           );
         },
@@ -888,7 +1116,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 25,
             port: port_,
           );
         },
@@ -918,7 +1146,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 26,
             port: port_,
           );
         },
@@ -937,6 +1165,139 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "join_group", argNames: ["groupId"]);
 
   @override
+  Future<String> crateApiListConversationReactionsJson({
+    required int peerId,
+    required bool isGroup,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(peerId, serializer);
+          sse_encode_bool(isGroup, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 27,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiListConversationReactionsJsonConstMeta,
+        argValues: [peerId, isGroup],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiListConversationReactionsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "list_conversation_reactions_json",
+        argNames: ["peerId", "isGroup"],
+      );
+
+  @override
+  Future<String> crateApiListFavoritesJson({
+    PlatformInt64? beforeTs,
+    BigInt? beforeId,
+    required int limit,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_opt_box_autoadd_i_64(beforeTs, serializer);
+          sse_encode_opt_box_autoadd_u_64(beforeId, serializer);
+          sse_encode_u_32(limit, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 28,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiListFavoritesJsonConstMeta,
+        argValues: [beforeTs, beforeId, limit],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiListFavoritesJsonConstMeta => const TaskConstMeta(
+    debugName: "list_favorites_json",
+    argNames: ["beforeTs", "beforeId", "limit"],
+  );
+
+  @override
+  Future<String> crateApiListPinnedMessagesJson({
+    required int peerId,
+    required bool isGroup,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(peerId, serializer);
+          sse_encode_bool(isGroup, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 29,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiListPinnedMessagesJsonConstMeta,
+        argValues: [peerId, isGroup],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiListPinnedMessagesJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "list_pinned_messages_json",
+        argNames: ["peerId", "isGroup"],
+      );
+
+  @override
+  Future<String> crateApiListSessionsJson() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 30,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiListSessionsJsonConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiListSessionsJsonConstMeta =>
+      const TaskConstMeta(debugName: "list_sessions_json", argNames: []);
+
+  @override
   void crateApiLogMessage({
     required String level,
     required String target,
@@ -949,7 +1310,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_String(level, serializer);
           sse_encode_String(target, serializer);
           sse_encode_String(message, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 23)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -981,7 +1342,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 32,
             port: port_,
           );
         },
@@ -1008,7 +1369,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 33,
             port: port_,
           );
         },
@@ -1040,7 +1401,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 34,
             port: port_,
           );
         },
@@ -1080,7 +1441,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 27,
+            funcId: 35,
             port: port_,
           );
         },
@@ -1114,7 +1475,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 28,
+            funcId: 36,
             port: port_,
           );
         },
@@ -1143,7 +1504,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 29,
+            funcId: 37,
             port: port_,
           );
         },
@@ -1175,7 +1536,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 30,
+            funcId: 38,
             port: port_,
           );
         },
@@ -1207,7 +1568,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             pdeCallFfi(
               generalizedFrbRustBinding,
               serializer,
-              funcId: 31,
+              funcId: 39,
               port: port_,
             );
           },
@@ -1246,7 +1607,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 32,
+            funcId: 40,
             port: port_,
           );
         },
@@ -1276,7 +1637,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 33,
+            funcId: 41,
             port: port_,
           );
         },
@@ -1307,7 +1668,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 34,
+            funcId: 42,
             port: port_,
           );
         },
@@ -1339,7 +1700,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 35,
+            funcId: 43,
             port: port_,
           );
         },
@@ -1373,7 +1734,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 36,
+            funcId: 44,
             port: port_,
           );
         },
@@ -1407,7 +1768,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 37,
+            funcId: 45,
             port: port_,
           );
         },
@@ -1443,7 +1804,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 38,
+            funcId: 46,
             port: port_,
           );
         },
@@ -1463,6 +1824,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         debugName: "review_group_join_request",
         argNames: ["groupId", "userId", "approve"],
       );
+
+  @override
+  Future<void> crateApiRevokeSession({required String sessionKey}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_String(sessionKey, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 47,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiRevokeSessionConstMeta,
+        argValues: [sessionKey],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiRevokeSessionConstMeta => const TaskConstMeta(
+    debugName: "revoke_session",
+    argNames: ["sessionKey"],
+  );
 
   @override
   Future<List<SearchMessageDto>> crateApiSearchMessages({
@@ -1486,7 +1877,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 39,
+            funcId: 48,
             port: port_,
           );
         },
@@ -1507,6 +1898,56 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<List<ChatMessageDto>> crateApiSearchServerMessages({
+    required int peerId,
+    required bool isGroup,
+    required String query,
+    PlatformInt64? beforeTs,
+    BigInt? beforeId,
+    required int limit,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(peerId, serializer);
+          sse_encode_bool(isGroup, serializer);
+          sse_encode_String(query, serializer);
+          sse_encode_opt_box_autoadd_i_64(beforeTs, serializer);
+          sse_encode_opt_box_autoadd_u_64(beforeId, serializer);
+          sse_encode_u_32(limit, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 49,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_list_chat_message_dto,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSearchServerMessagesConstMeta,
+        argValues: [peerId, isGroup, query, beforeTs, beforeId, limit],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSearchServerMessagesConstMeta =>
+      const TaskConstMeta(
+        debugName: "search_server_messages",
+        argNames: [
+          "peerId",
+          "isGroup",
+          "query",
+          "beforeTs",
+          "beforeId",
+          "limit",
+        ],
+      );
+
+  @override
   Future<void> crateApiSendGroupMessage({
     required int groupId,
     required String message,
@@ -1520,7 +1961,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 40,
+            funcId: 50,
             port: port_,
           );
         },
@@ -1558,7 +1999,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 41,
+            funcId: 51,
             port: port_,
           );
         },
@@ -1597,7 +2038,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 42,
+            funcId: 52,
             port: port_,
           );
         },
@@ -1637,7 +2078,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 43,
+            funcId: 53,
             port: port_,
           );
         },
@@ -1672,7 +2113,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 44,
+            funcId: 54,
             port: port_,
           );
         },
@@ -1708,7 +2149,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 45,
+            funcId: 55,
             port: port_,
           );
         },
@@ -1743,7 +2184,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 46,
+            funcId: 56,
             port: port_,
           );
         },
@@ -1764,6 +2205,115 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<String> crateApiSetConversationMuteJson({
+    required int peerId,
+    required bool isGroup,
+    required bool muted,
+    PlatformInt64? mutedUntil,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(peerId, serializer);
+          sse_encode_bool(isGroup, serializer);
+          sse_encode_bool(muted, serializer);
+          sse_encode_opt_box_autoadd_i_64(mutedUntil, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 57,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetConversationMuteJsonConstMeta,
+        argValues: [peerId, isGroup, muted, mutedUntil],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetConversationMuteJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_conversation_mute_json",
+        argNames: ["peerId", "isGroup", "muted", "mutedUntil"],
+      );
+
+  @override
+  Future<void> crateApiSetGroupMemberMute({
+    required int groupId,
+    required int userId,
+    BigInt? muteSeconds,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(groupId, serializer);
+          sse_encode_u_32(userId, serializer);
+          sse_encode_opt_box_autoadd_u_64(muteSeconds, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 58,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetGroupMemberMuteConstMeta,
+        argValues: [groupId, userId, muteSeconds],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetGroupMemberMuteConstMeta => const TaskConstMeta(
+    debugName: "set_group_member_mute",
+    argNames: ["groupId", "userId", "muteSeconds"],
+  );
+
+  @override
+  Future<void> crateApiSetGroupMuteAll({
+    required int groupId,
+    required bool muted,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_32(groupId, serializer);
+          sse_encode_bool(muted, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 59,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetGroupMuteAllConstMeta,
+        argValues: [groupId, muted],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetGroupMuteAllConstMeta => const TaskConstMeta(
+    debugName: "set_group_mute_all",
+    argNames: ["groupId", "muted"],
+  );
+
+  @override
   Future<void> crateApiSetGroupRole({
     required int groupId,
     required int userId,
@@ -1779,7 +2329,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 47,
+            funcId: 60,
             port: port_,
           );
         },
@@ -1800,6 +2350,117 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
+  Future<void> crateApiSetMessageFavorite({
+    required BigInt messageId,
+    required bool isGroup,
+    required bool favorite,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_64(messageId, serializer);
+          sse_encode_bool(isGroup, serializer);
+          sse_encode_bool(favorite, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 61,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetMessageFavoriteConstMeta,
+        argValues: [messageId, isGroup, favorite],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetMessageFavoriteConstMeta => const TaskConstMeta(
+    debugName: "set_message_favorite",
+    argNames: ["messageId", "isGroup", "favorite"],
+  );
+
+  @override
+  Future<void> crateApiSetMessagePin({
+    required BigInt messageId,
+    required bool isGroup,
+    required bool pinned,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_64(messageId, serializer);
+          sse_encode_bool(isGroup, serializer);
+          sse_encode_bool(pinned, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 62,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetMessagePinConstMeta,
+        argValues: [messageId, isGroup, pinned],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetMessagePinConstMeta => const TaskConstMeta(
+    debugName: "set_message_pin",
+    argNames: ["messageId", "isGroup", "pinned"],
+  );
+
+  @override
+  Future<String> crateApiSetMessageReactionJson({
+    required BigInt messageId,
+    required bool isGroup,
+    required String emoji,
+    required bool enabled,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_u_64(messageId, serializer);
+          sse_encode_bool(isGroup, serializer);
+          sse_encode_String(emoji, serializer);
+          sse_encode_bool(enabled, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 63,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiSetMessageReactionJsonConstMeta,
+        argValues: [messageId, isGroup, emoji, enabled],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiSetMessageReactionJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "set_message_reaction_json",
+        argNames: ["messageId", "isGroup", "emoji", "enabled"],
+      );
+
+  @override
   Future<void> crateApiSyncAll() {
     return handler.executeNormal(
       NormalTask(
@@ -1808,7 +2469,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 48,
+            funcId: 64,
             port: port_,
           );
         },
@@ -1836,7 +2497,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 49,
+            funcId: 65,
             port: port_,
           );
         },
@@ -1871,7 +2532,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 50,
+            funcId: 66,
             port: port_,
           );
         },
@@ -1893,6 +2554,41 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<String> crateApiUpdateNotificationSettingsJson({
+    required bool pushEnabled,
+    PlatformInt64? dndUntil,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_bool(pushEnabled, serializer);
+          sse_encode_opt_box_autoadd_i_64(dndUntil, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 67,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_AnyhowException,
+        ),
+        constMeta: kCrateApiUpdateNotificationSettingsJsonConstMeta,
+        argValues: [pushEnabled, dndUntil],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiUpdateNotificationSettingsJsonConstMeta =>
+      const TaskConstMeta(
+        debugName: "update_notification_settings_json",
+        argNames: ["pushEnabled", "dndUntil"],
+      );
+
+  @override
   Future<void> crateApiUpdateProfile({required String username}) {
     return handler.executeNormal(
       NormalTask(
@@ -1902,7 +2598,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 51,
+            funcId: 68,
             port: port_,
           );
         },
@@ -1934,7 +2630,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 52,
+            funcId: 69,
             port: port_,
           );
         },

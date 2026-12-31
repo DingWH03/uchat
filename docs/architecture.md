@@ -31,7 +31,7 @@
 │  sync/    增量同步、消息变更补偿、已读上报、并发头像缓存      │
 │  state/   AppState 快照                                       │
 │  secure_store/ AES-256-GCM 加密会话文件（设备密钥 0600）      │
-│  storage/ SQLite user_version v4、媒体 outbox、本地搜索、旧导入 │
+│  storage/ SQLite user_version v5、媒体 outbox、消息互动语义、本地搜索、旧导入 │
 └───────────────────────────┬──────────────────────────────────┘
                             │ 共享契约
 ┌───────────────────────────▼──────────────────────────────────┐
@@ -143,10 +143,10 @@ flowchart LR
 
 按 [ADR-0002](adr/0002-websocket-protocol.md) 拍板结果，WebSocket 数据通道统一采用自定义二进制帧，REST 继续使用 JSON：
 
-- 帧头固定 11 字节（当前协议版本 `VERSION=4`；v4 为私聊/群聊帧增加可选 `reply_to_message_id`，群聊增加 `mentions` 列表；v3 增加消息 ACK、编辑/撤回、输入状态帧，v2 事件载荷加入 `actor_user_id` 并新增媒体帧，旧版本帧会被明确拒绝）：
+- 帧头固定 11 字节（当前协议版本 `VERSION=5`；v5 增加 `MessageReactionsUpdated`（kind 9）广播；v4 为私聊/群聊帧增加可选 `reply_to_message_id`，群聊增加 `mentions` 列表；v3 增加消息 ACK、编辑/撤回、输入状态帧，v2 事件载荷加入 `actor_user_id` 并新增媒体帧，旧版本帧会被明确拒绝）：
 
   ```text
-  [ magic(2)="IM" | version(1)=4 | dir(1) | kind(1) | flags(2) | payload_len(4) | payload... ]
+  [ magic(2)="IM" | version(1)=5 | dir(1) | kind(1) | flags(2) | payload_len(4) | payload... ]
   ```
 
 - `ClientMessage`（C2S）、`ServerMessage`（S2C）实现 `FrameCodec`；`ServerMessage` 支持文本/媒体私聊群聊、事件、ACK、消息更新（编辑/撤回）、输入状态与错误回执；`PublicEvent` 在 `ServerMessage::Event` 内使用独立二进制内容编码，并带 `actor_user_id` 可选字段。
@@ -172,7 +172,7 @@ flowchart LR
     FRB --> Riverpod["providers 刷新会话/通讯录"]
 ```
 
-- 本地 SQLite 表：`sync_meta`、`users`、`groups`、`conversations`、`messages`（含 `reply_to_message_id`/`mentions`）、`outbox`、`sessions`（旧版会话表仅用于迁移）；支持本地关键字/会话过滤/keyset 分页搜索；会话凭据保存在应用数据目录的加密文件（`secure_store.rs`），头像文件保存在 `avatars/`。`messages` 主键为 `(is_group, message_id)`（私聊/群聊各自序列的 message_id 不会互相覆盖），旧单列主键库在启动时自动迁移并保留数据。
+- 本地 SQLite 表：`sync_meta`、`users`、`groups`、`conversations`、`messages`（含 `reply_to_message_id`/`mentions`）、`message_reactions`、`outbox`、`sessions`（旧版会话表仅用于迁移）；支持本地关键字/会话过滤/keyset 分页搜索；会话凭据保存在应用数据目录的加密文件（`secure_store.rs`），头像文件保存在 `avatars/`。`messages` 主键为 `(is_group, message_id)`（私聊/群聊各自序列的 message_id 不会互相覆盖），旧单列主键库在启动时自动迁移并保留数据。
 - `Storage::new` 使用 `PRAGMA user_version` 顺序迁移（当前 v3）：v1 基线/旧主键兼容，v2 消息可靠性表与 `client_id`/状态列，v3 为 `outbox` 增加 `message_type`/`file_name`/`payload` 支持媒体离线补发；旧 JSON（`contacts.json`、`msg_u_*.json`、`msg_g_*.json`）在单事务内一次性导入并写入 `legacy_json_migrated` 标记，解析失败回滚、保留文件可在下次启动重试。
 - 所有 SQLite 公共读写经 `spawn_blocking` 在阻塞线程池执行，Mutex 中毒自动恢复；头像缓存写入使用临时文件 + rename 原子替换，仅接受 PNG/JPEG/WebP 扩展名并限制总量 64 MiB（淘汰最旧文件）。
 - 时间戳语义统一为**毫秒级 Unix 时间戳**：服务端消息写入使用 `timestamp_millis()`，联系人/群组更新时间戳接口返回毫秒（v3 迁移保证数据库列毫秒精度，资料更新使用 GREATEST 单调推进），模型注释、客户端乐观消息、Flutter 会话时间与消息气泡均按毫秒处理。
@@ -200,9 +200,10 @@ flowchart LR
 
 ### 2.7 数据存储层
 
-- **服务端关系库**：`db::DB` 由 `InitDB + UserDB + FriendDB + GroupDB + MessageDB + ManagerDB + PushDB` 组合而成；自 2026-12-31 起仅维护 PostgreSQL，MySQL 实现与迁移冻结在 v1.0.2 状态（新增能力通过 trait 默认方法保持编译兼容）。PostgreSQL 消息实现拆分为 `postgresql/message/{mod,history,idempotency,read,changes}.rs`。
-- **版本化迁移**：`bin/server/migrations/{postgres,mysql}` 包含 v1 基线（表/索引/视图/PostgreSQL 触发器）、v2 增量（群成员 `role`、好友申请、群加入申请与已读游标表）、v3 增量（联系人更新时间戳毫秒精度）、v4（消息 `updated_at`/`edited_at`/`recalled`、`message_idempotency` 与变更索引）、v5（`push_tokens`/`push_outbox`）、v6（`push_tokens.provider`，MySQL v7；MySQL v6 清理旧触发器并改由 DB 实现单调推进联系人/群组时间戳）、v7（回复/提及字段、消息变更/会话索引、`push_outbox` 租约字段/索引、群公告字段；仅 PostgreSQL）、v8（`push_dead_letters` 推送死信表；仅 PostgreSQL）；服务端启动自动按 `_uchat_migrations` 顺序应用，空库与旧库均可升级。`tools/init_*.py` 复用同一批迁移文件与记录表。
+- **服务端关系库**：`db::DB` 由 `InitDB + UserDB + FriendDB + GroupDB + MessageDB + ManagerDB + PushDB` 组合而成；自 2026-12-31 起仅维护 PostgreSQL，MySQL 实现与迁移冻结在 v1.0.2 状态（新增能力通过 trait 默认方法保持编译兼容）。PostgreSQL 消息实现拆分为 `postgresql/message/{mod,history,idempotency,read,changes,interactions}.rs`。
+- **版本化迁移**：`bin/server/migrations/{postgres,mysql}` 包含 v1 基线（表/索引/视图/PostgreSQL 触发器）、v2 增量（群成员 `role`、好友申请、群加入申请与已读游标表）、v3 增量（联系人更新时间戳毫秒精度）、v4（消息 `updated_at`/`edited_at`/`recalled`、`message_idempotency` 与变更索引）、v5（`push_tokens`/`push_outbox`）、v6（`push_tokens.provider`，MySQL v7；MySQL v6 清理旧触发器并改由 DB 实现单调推进联系人/群组时间戳）、v7（回复/提及字段、消息变更/会话索引、`push_outbox` 租约字段/索引、群公告字段；仅 PostgreSQL）、v8（`push_dead_letters` 推送死信表；仅 PostgreSQL）、v9（群禁言字段、`message_reactions`、`message_favorites`、`pinned_messages`、`user_notification_settings`、`conversation_mutes`；仅 PostgreSQL）；服务端启动自动按 `_uchat_migrations` 顺序应用，空库与旧库均可升级。`tools/init_*.py` 复用同一批迁移文件与记录表。
 - **SQLx 离线缓存**：`.sqlx/` 仅含 PostgreSQL 缓存；MySQL 全部查询已改为运行时 `sqlx::query*`，可离线 `cargo check --features mysql`；MySQL 8.4 实库已完成迁移 v1~v7、API 与 `live_e2e` 验证。
+- **消息互动与群/多端（v1.0.4）**：消息转发、表情回应（WS 实时广播 + 本地 SQLite v5 缓存）、收藏/置顶、会话内服务端搜索；群文件、成员禁言/全员禁言（管理员豁免）、设备会话列表/远程下线（`/auth/sessions*`）、通知偏好/免打扰/按会话静音（推送入队前抑制）；MinIO/S3 媒体预签名直传（ticket/commit，本地存储回退 multipart）。
 - **Session/Cache**：`session-redis` 与 `cache-redis` 默认启用；关闭 feature 时使用内存实现。配置结构体中 `redis.sessions/events/cache` 三个实例字段始终存在；`config.toml.example` 已与配置模型对齐，并新增 `[server].cookie_secure` 与 `[server].session_expire_secs`（有默认值，兼容旧配置）。
 - **对象存储与媒体**：`[local].enabled=true` 使用本地文件存储（`/files/{path}` 公开读取，文件写入临时文件 + rename），否则使用 MinIO/S3 并在启动时校验连接/自动建 bucket 与公共读策略；配置 `[minio].base_url` 决定公开 URL 前缀。媒体上传上限 25 MiB，multipart 分块读取并提前拒绝超限，`ObjectStorage::upload` 使用 `bytes::Bytes` 避免 S3 上传前再复制整块数据。上传后尽力生成缩略图（JPEG/PNG 320px，WebP/GIF/视频在安装 ffmpeg 时截取首帧，约定 `uuid_thumb.jpg`）；后台任务每 6 小时清理超过 24 小时且未被消息引用的 `media/` 对象；客户端流式分块上传并上报进度、支持取消。
 - **推送队列**：PostgreSQL `push_outbox` 使用租约字段 + `FOR UPDATE SKIP LOCKED` 多实例领取；达到最大重试或负载无法解析的条目在事务内移入 `push_dead_letters`（迁移 v8）并上报 `uchat_push_dead_letter_total`。

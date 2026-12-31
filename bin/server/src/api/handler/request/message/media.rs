@@ -3,6 +3,7 @@ use axum_extra::extract::TypedHeader;
 use bytes::{Bytes, BytesMut};
 use headers::Cookie;
 use log::warn;
+use uchat_model::request::{MediaCommitRequest, MediaUploadTicketRequest, RequestResponse};
 
 use crate::api::handler::auth::auth_with_session;
 use crate::api::request::utils::MAX_MEDIA_BYTES;
@@ -99,6 +100,52 @@ pub async fn handle_send_media(
         };
 
         req.send_media(uid, peer_id, is_group, &file_name, &bytes).await
+    })
+    .await
+}
+
+/// 创建媒体直传票据（预签名 PUT 或指示回退服务端上传）
+#[utoipa::path(
+    post,
+    path = "/message/media/ticket",
+    request_body = MediaUploadTicketRequest,
+    responses(
+        (status = 200, description = "创建成功", body = RequestResponse<uchat_model::MediaUploadTicket>),
+        (status = 400, description = "参数非法", body = RequestResponse<uchat_model::Empty>),
+        (status = 401, description = "认证失败", body = RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/message"
+)]
+pub async fn handle_media_ticket(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+    axum::Json(payload): axum::Json<MediaUploadTicketRequest>,
+) -> impl IntoResponse {
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.create_media_upload_ticket(uid, &payload).await
+    })
+    .await
+}
+
+/// 提交媒体直传结果并广播消息
+#[utoipa::path(
+    post,
+    path = "/message/media/commit",
+    request_body = MediaCommitRequest,
+    responses(
+        (status = 200, description = "发送成功", body = RequestResponse<uchat_model::SessionMessage>),
+        (status = 400, description = "对象非法", body = RequestResponse<uchat_model::Empty>),
+        (status = 401, description = "认证失败", body = RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/message"
+)]
+pub async fn handle_media_commit(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+    axum::Json(payload): axum::Json<MediaCommitRequest>,
+) -> impl IntoResponse {
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.commit_media_upload(uid, &payload).await
     })
     .await
 }

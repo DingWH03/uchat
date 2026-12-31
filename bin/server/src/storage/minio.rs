@@ -6,7 +6,7 @@ use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::{Client, config::Region};
 use log::info;
 
-use crate::storage::{ObjectStorage, StorageObject};
+use crate::storage::{ObjectStorage, PresignedUpload, StorageObject};
 
 #[derive(Clone)]
 pub struct MinioStorage {
@@ -108,6 +108,48 @@ impl ObjectStorage for MinioStorage {
         }
 
         Ok(())
+    }
+
+    async fn presigned_upload(
+        &self,
+        object_path: &str,
+        content_type: &str,
+        expires_secs: u64,
+    ) -> anyhow::Result<Option<PresignedUpload>> {
+        let config = aws_sdk_s3::presigning::PresigningConfig::expires_in(
+            std::time::Duration::from_secs(expires_secs.clamp(60, 3600)),
+        )?;
+        let request = self
+            .client
+            .put_object()
+            .bucket(&self.bucket)
+            .key(object_path)
+            .content_type(content_type)
+            .presigned(config)
+            .await
+            .context("failed to presign MinIO put_object")?;
+        Ok(Some(PresignedUpload {
+            method: request.method().to_string(),
+            url: request.uri().to_string(),
+            headers: request
+                .headers()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+        }))
+    }
+
+    async fn object_exists(&self, object_path: &str) -> anyhow::Result<bool> {
+        match self
+            .client
+            .head_object()
+            .bucket(&self.bucket)
+            .key(object_path)
+            .send()
+            .await
+        {
+            Ok(_) => Ok(true),
+            Err(_) => Ok(false),
+        }
     }
 
     async fn list_prefix(&self, prefix: &str) -> anyhow::Result<Vec<StorageObject>> {

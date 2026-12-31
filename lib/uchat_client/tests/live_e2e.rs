@@ -232,9 +232,18 @@ async fn live_private_group_ws_events_and_cursor() {
     assert_eq!(media_msg.message_type, uchat_model::MessageType::Image);
     let dot = media_msg.message.rfind('.').expect("媒体 URL 应带扩展名");
     let thumb_url = format!("{}_thumb.jpg", &media_msg.message[..dot]);
-    let thumb_resp = reqwest::get(&thumb_url).await.unwrap();
-    assert_eq!(thumb_resp.status(), 200, "缩略图应可访问: {thumb_url}");
-    let thumb_bytes = thumb_resp.bytes().await.unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut thumb_bytes = None;
+    while Instant::now() < deadline {
+        if let Ok(resp) = reqwest::get(&thumb_url).await
+            && resp.status() == 200
+        {
+            thumb_bytes = Some(resp.bytes().await.unwrap());
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let thumb_bytes = thumb_bytes.expect("缩略图应可访问");
     assert_eq!(&thumb_bytes[..2], &[0xff, 0xd8], "缩略图应为 JPEG");
     wait_for_event(&mut events2, |event| {
         matches!(
@@ -650,4 +659,309 @@ async fn live_reply_mentions_group_approval_announcement_and_search() {
     c2.shutdown().await;
     c3.shutdown().await;
     c4.shutdown().await;
+}
+
+#[tokio::test]
+async fn live_interactions_group_controls_notifications_sessions_and_direct_upload() {
+    let Ok(base_url) = std::env::var("UCHAT_LIVE_URL") else {
+        eprintln!("skip live e2e: UCHAT_LIVE_URL not set");
+        return;
+    };
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let password = "e2e-test-password-123";
+
+    let dir1 = temp_dir("int1");
+    let dir2 = temp_dir("int2");
+    let dir3 = temp_dir("int3");
+    let dir4 = temp_dir("int4");
+    let c1 = UchatClient::new(&base_url, &dir1.to_string_lossy())
+        .await
+        .unwrap();
+    let c2 = UchatClient::new(&base_url, &dir2.to_string_lossy())
+        .await
+        .unwrap();
+    let c3 = UchatClient::new(&base_url, &dir3.to_string_lossy())
+        .await
+        .unwrap();
+    let c4 = UchatClient::new(&base_url, &dir4.to_string_lossy())
+        .await
+        .unwrap();
+    let id1 = c1
+        .api
+        .register(&format!("int_user1_{unique}"), password)
+        .await
+        .unwrap();
+    let id2 = c2
+        .api
+        .register(&format!("int_user2_{unique}"), password)
+        .await
+        .unwrap();
+    c1.login(id1, password).await.unwrap();
+    c2.login(id2, password).await.unwrap();
+    let group_id = c1
+        .api
+        .create_group(&format!("int_group_{unique}"), vec![id2])
+        .await
+        .unwrap();
+    c1.refresh_contacts().await.unwrap();
+    c2.refresh_contacts().await.unwrap();
+
+    let mut events1 = c1.subscribe_events();
+    let mut events2 = c2.subscribe_events();
+    c1.connect_ws().await.unwrap();
+    c2.connect_ws().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    c1.send_group_message(group_id, "interaction target")
+        .await
+        .unwrap();
+    let event = wait_for_event(&mut events2, |e| {
+        matches!(e, ClientEvent::NewMessage { peer_id, is_group: true, message }
+            if *peer_id == group_id && message.message == "interaction target")
+    })
+    .await;
+    let ClientEvent::NewMessage {
+        message: target_msg,
+        ..
+    } = event
+    else {
+        unreachable!()
+    };
+
+    // 表情回应 + WS 广播
+    let reactions = c2
+        .set_message_reaction(target_msg.message_id, true, "👍", true)
+        .await
+        .unwrap();
+    assert_eq!(reactions[0].emoji, "👍");
+    assert_eq!(reactions[0].user_ids, vec![id2]);
+    wait_for_event(&mut events1, |e| {
+        matches!(e, ClientEvent::MessageReactionsUpdated { message_id, is_group: true, reactions }
+            if *message_id == target_msg.message_id && reactions.iter().any(|r| r.emoji == "👍" && r.user_ids.contains(&id2)))
+    })
+    .await;
+    let listed = c1
+        .list_conversation_reactions(group_id, true)
+        .await
+        .unwrap();
+    assert!(listed.iter().any(|u| u.message_id == target_msg.message_id));
+    c2.set_message_reaction(target_msg.message_id, true, "👍", false)
+        .await
+        .unwrap();
+    wait_for_event(&mut events1, |e| {
+        matches!(e, ClientEvent::MessageReactionsUpdated { message_id, reactions, .. }
+            if *message_id == target_msg.message_id && reactions.is_empty())
+    })
+    .await;
+
+    // 收藏 / 置顶 / 服务端搜索 / 转发
+    c2.set_message_favorite(target_msg.message_id, true, true)
+        .await
+        .unwrap();
+    let favorites = c2.list_message_favorites(None, None, 20).await.unwrap();
+    assert!(
+        favorites
+            .iter()
+            .any(|f| f.message.message_id == target_msg.message_id)
+    );
+    c2.set_message_favorite(target_msg.message_id, true, false)
+        .await
+        .unwrap();
+    assert!(
+        c2.list_message_favorites(None, None, 20)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    c2.set_message_pin(target_msg.message_id, true, true)
+        .await
+        .unwrap();
+    let pins = c2.list_pinned_messages(group_id, true).await.unwrap();
+    assert_eq!(pins.len(), 1);
+    assert_eq!(pins[0].message_id, target_msg.message_id);
+    c2.set_message_pin(target_msg.message_id, true, false)
+        .await
+        .unwrap();
+    assert!(
+        c2.list_pinned_messages(group_id, true)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    let found = c1
+        .search_conversation_messages(group_id, true, "interaction", None, None, 20)
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].message_id, target_msg.message_id);
+
+    let forwarded = c1
+        .forward_messages(vec![(target_msg.message_id, true)], vec![(id2, false)])
+        .await
+        .unwrap();
+    assert_eq!(forwarded.len(), 1);
+    assert_eq!(forwarded[0].message, "interaction target");
+    wait_for_event(&mut events2, |e| {
+        matches!(e, ClientEvent::NewMessage { peer_id, is_group: false, message }
+            if *peer_id == id1 && message.message == "interaction target")
+    })
+    .await;
+
+    // 群成员禁言 / 全员禁言 / 群文件
+    c1.set_group_member_mute(group_id, id2, Some(3600))
+        .await
+        .unwrap();
+    let members = c1.get_group_members_detail(group_id).await.unwrap();
+    assert!(
+        members
+            .iter()
+            .any(|m| m.user_id == id2 && m.muted_until.is_some())
+    );
+    c2.send_group_message(group_id, "muted attempt")
+        .await
+        .unwrap();
+    let failed = wait_for_event(&mut events2, |e| {
+        matches!(e, ClientEvent::MessageFailed { .. })
+    })
+    .await;
+    let ClientEvent::MessageFailed { error, .. } = failed else {
+        unreachable!()
+    };
+    assert!(
+        error.contains("403") || error.contains("禁言"),
+        "unexpected error: {error}"
+    );
+    c1.set_group_member_mute(group_id, id2, None).await.unwrap();
+    c1.set_group_mute_all(group_id, true).await.unwrap();
+    let info = c1.get_group_info(group_id).await.unwrap();
+    assert!(info.mute_all);
+    c2.send_group_message(group_id, "mute all attempt")
+        .await
+        .unwrap();
+    let failed = wait_for_event(&mut events2, |e| {
+        matches!(e, ClientEvent::MessageFailed { .. })
+    })
+    .await;
+    let ClientEvent::MessageFailed { error, .. } = failed else {
+        unreachable!()
+    };
+    assert!(
+        error.contains("403") || error.contains("全员禁言"),
+        "unexpected error: {error}"
+    );
+    c1.set_group_mute_all(group_id, false).await.unwrap();
+
+    // 媒体直传/回退上传 + 群文件列表
+    let png_bytes = vec![
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x04, 0x00, 0x00, 0x00, 0xb5,
+        0x1c, 0x0c, 0x02, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0x64,
+        0xf8, 0x0f, 0x00, 0x01, 0x05, 0x01, 0x01, 0x27, 0x18, 0xe3, 0x66, 0x00, 0x00, 0x00, 0x00,
+        0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    let queued = c1
+        .send_media_with_progress(777, group_id, true, "direct.png", png_bytes.clone())
+        .await
+        .unwrap();
+    assert!(!queued);
+    let files = c1.list_group_files(group_id, None, None, 20).await.unwrap();
+    assert!(files.iter().any(|f| f.file_name.ends_with(".png")));
+
+    // 预签名直传路径（MinIO/S3 环境会返回 direct=true；本地存储环境走 multipart 回退）
+    let ticket = c1
+        .api
+        .create_media_upload_ticket(id2, false, "presign.png", png_bytes.len() as u64)
+        .await
+        .unwrap();
+    if ticket.direct {
+        let url = ticket.upload_url.clone().unwrap();
+        let method =
+            reqwest::Method::from_bytes(ticket.method.as_deref().unwrap_or("PUT").as_bytes())
+                .unwrap();
+        let mut req = reqwest::Client::new()
+            .request(method, url)
+            .header(reqwest::header::CONTENT_TYPE, &ticket.content_type)
+            .body(png_bytes.clone());
+        for h in &ticket.headers {
+            if !h.name.eq_ignore_ascii_case("host")
+                && !h.name.eq_ignore_ascii_case("content-length")
+                && !h.name.eq_ignore_ascii_case("content-type")
+            {
+                req = req.header(&h.name, &h.value);
+            }
+        }
+        let resp = req.send().await.unwrap();
+        assert!(
+            resp.status().is_success(),
+            "presigned PUT failed: {}",
+            resp.status()
+        );
+        let committed = c1
+            .api
+            .commit_media_upload(id2, false, "presign.png", &ticket.object_path)
+            .await
+            .unwrap();
+        assert_eq!(committed.message_type, uchat_model::MessageType::Image);
+    }
+
+    // 通知设置 / 会话静音
+    let settings = c2.get_notification_settings().await.unwrap();
+    assert!(settings.push_enabled);
+    let updated = c2
+        .update_notification_settings(
+            false,
+            Some(chrono::Utc::now().timestamp_millis() + 3_600_000),
+        )
+        .await
+        .unwrap();
+    assert!(!updated.push_enabled);
+    assert!(updated.dnd_until.is_some());
+    c2.update_notification_settings(true, None).await.unwrap();
+    let mute = c2
+        .set_conversation_mute(group_id, true, true, None)
+        .await
+        .unwrap();
+    assert!(mute.muted);
+    let mute2 = c2.get_conversation_mute(group_id, true).await.unwrap();
+    assert!(mute2.muted);
+    c2.set_conversation_mute(group_id, true, false, None)
+        .await
+        .unwrap();
+
+    // 设备/会话管理
+    let sessions = c1.list_sessions().await.unwrap();
+    assert!(sessions.iter().any(|s| s.current));
+    let id3 = c3
+        .api
+        .register(&format!("int_user3_{unique}"), password)
+        .await
+        .unwrap();
+    let _ = id3;
+    // 第二个会话登录同一用户
+    let id4 = c4
+        .api
+        .register(&format!("int_user4_{unique}"), password)
+        .await
+        .unwrap();
+    let _ = id4;
+    let other = UchatClient::new(&base_url, &temp_dir("int5").to_string_lossy())
+        .await
+        .unwrap();
+    other.login(id1, password).await.unwrap();
+    let sessions = c1.list_sessions().await.unwrap();
+    assert!(sessions.iter().any(|s| !s.current));
+    let other_session = sessions.iter().find(|s| !s.current).unwrap().clone();
+    c1.revoke_session(&other_session.session_key).await.unwrap();
+    assert!(other.api.validate_session().await.unwrap().is_none());
+
+    c1.shutdown().await;
+    c2.shutdown().await;
+    c3.shutdown().await;
+    c4.shutdown().await;
+    other.shutdown().await;
 }
