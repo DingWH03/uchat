@@ -38,6 +38,11 @@ const POSTGRES_MIGRATIONS: &[(i32, &str, &str)] = &[
         "next_iteration",
         include_str!("../../migrations/postgres/0007_next_iteration.sql"),
     ),
+    (
+        8,
+        "dead_letters",
+        include_str!("../../migrations/postgres/0008_dead_letters.sql"),
+    ),
 ];
 
 #[cfg_attr(not(feature = "mysql"), allow(dead_code))]

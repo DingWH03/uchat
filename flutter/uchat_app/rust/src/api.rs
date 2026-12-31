@@ -315,6 +315,29 @@ pub async fn send_media_message(
     Ok(serde_json::json!({ "queued": queued }).to_string())
 }
 
+pub async fn send_media_message_with_progress(
+    upload_id: u64,
+    peer_id: u32,
+    is_group: bool,
+    file_name: String,
+    data: Vec<u8>,
+) -> anyhow::Result<bool> {
+    let client = get_client().await?;
+    client
+        .send_media_with_progress(upload_id, peer_id, is_group, &file_name, data)
+        .await
+}
+
+pub fn cancel_media_upload(upload_id: u64) -> anyhow::Result<bool> {
+    let client = CLIENT
+        .try_lock()
+        .map_err(|_| anyhow::anyhow!("client busy"))?
+        .as_ref()
+        .ok_or_else(|| anyhow::anyhow!("client not initialized"))?
+        .clone();
+    Ok(client.cancel_media_upload(upload_id))
+}
+
 pub async fn get_friend_requests_json() -> anyhow::Result<String> {
     let client = get_client().await?;
     let list = client.list_friend_requests().await?;
@@ -680,6 +703,25 @@ fn event_to_dto(event: ClientEvent) -> ClientEventDto {
             peer_id: Some(peer_id),
             is_group: Some(is_group),
             message_json: Some(serde_json::json!({ "user_id": user_id }).to_string()),
+        },
+        ClientEvent::MediaUploadProgress {
+            upload_id,
+            peer_id,
+            is_group,
+            sent,
+            total,
+        } => ClientEventDto {
+            kind: "media_upload_progress".to_string(),
+            peer_id: Some(peer_id),
+            is_group: Some(is_group),
+            message_json: Some(
+                serde_json::json!({
+                    "upload_id": upload_id,
+                    "sent": sent,
+                    "total": total,
+                })
+                .to_string(),
+            ),
         },
     }
 }

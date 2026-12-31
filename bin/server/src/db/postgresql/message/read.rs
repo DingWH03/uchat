@@ -2,9 +2,21 @@ use super::super::PgSqlDB;
 use crate::db::error::DBError;
 use chrono::Utc;
 use sqlx::Row;
+use std::collections::HashSet;
 use uchat_model::{ConversationReadCursor, MessageMeta, MessageType};
 
 impl PgSqlDB {
+    pub(super) async fn pg_list_media_urls(&self) -> Result<HashSet<String>, DBError> {
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT message FROM messages WHERE message_type <> 'text'
+             UNION
+             SELECT message FROM ugroup_messages WHERE message_type <> 'text'",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().map(|(url,)| url).collect())
+    }
+
     pub(super) async fn pg_mark_conversation_read(
         &self,
         user_id: u32,

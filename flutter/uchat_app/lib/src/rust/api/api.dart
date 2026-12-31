@@ -214,6 +214,23 @@ Future<String> sendMediaMessage({
   data: data,
 );
 
+Future<bool> sendMediaMessageWithProgress({
+  required BigInt uploadId,
+  required int peerId,
+  required bool isGroup,
+  required String fileName,
+  required List<int> data,
+}) => RustLib.instance.api.crateApiSendMediaMessageWithProgress(
+  uploadId: uploadId,
+  peerId: peerId,
+  isGroup: isGroup,
+  fileName: fileName,
+  data: data,
+);
+
+Future<bool> cancelMediaUpload({required BigInt uploadId}) =>
+    RustLib.instance.api.crateApiCancelMediaUpload(uploadId: uploadId);
+
 Future<String> getFriendRequestsJson() =>
     RustLib.instance.api.crateApiGetFriendRequestsJson();
 

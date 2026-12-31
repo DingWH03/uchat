@@ -62,6 +62,17 @@ impl Request {
             }
         };
 
+        // 尽力生成缩略图（客户端按 `_thumb.jpg` 约定推导 URL）；生成失败不阻塞消息发送。
+        if let Some(thumb) =
+            crate::media_thumbnail::generate_media_thumbnail(bytes.clone(), message_type).await
+        {
+            let thumb_path = crate::media_thumbnail::thumbnail_object_path(&object_path);
+            match self.storage.upload(&thumb_path, &thumb, "image/jpeg").await {
+                Ok(_) => METRICS.media_thumbnail_generated(),
+                Err(e) => log::warn!("上传媒体缩略图失败 {}: {}", thumb_path, e),
+            }
+        }
+
         if is_group {
             let (timestamp, message_id) = match self
                 .db

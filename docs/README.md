@@ -17,6 +17,10 @@
 | 维护者发布版本/打包 | [release-process.md](release-process.md) |
 | 了解后续前后端/工程改进方向 | [improvement-directions.md](improvement-directions.md) |
 | 查看下一轮 A（性能）+ B（功能）迭代计划 | [next-iteration-plan.md](next-iteration-plan.md) |
+| 查看 v1.0.3 发布硬化与媒体/运维迭代计划 | [v1.0.3-plan.md](v1.0.3-plan.md) |
+| 运维监控、推送死信与升级说明 | [operations.md](operations.md) |
+| 备份与恢复手册 | [backup-restore.md](backup-restore.md) |
+| 发布前真机 / 打包冒烟清单 | [real-device-checklist.md](real-device-checklist.md) |
 | 查看或生成 REST API 文档 | [api/openapi.md](api/openapi.md) / [api/openapi.json](api/openapi.json) |
 | 查看项目概览与快速开始 | [../README.md](../README.md) |
 | 查看版本变更记录 | [../CHANGELOG.md](../CHANGELOG.md) |
@@ -29,6 +33,10 @@
 - [release-process.md](release-process.md)：版本/tag、Release 工作流、secrets、产物校验与发布步骤。
 - [improvement-directions.md](improvement-directions.md)：v1.0.2 之后服务端、客户端与工程发布的优先级改进方向。
 - [next-iteration-plan.md](next-iteration-plan.md)：已完成的下一次性能优化与功能扩展迭代记录（PostgreSQL-only 数据库策略）。
+- [operations.md](operations.md)：Prometheus/Grafana、告警规则、推送死信、媒体清理与升级兼容说明。
+- [backup-restore.md](backup-restore.md)：PostgreSQL + 本地存储备份/恢复脚本与演练手册。
+- [real-device-checklist.md](real-device-checklist.md)：Android/Linux/Windows 打包与真机、JPush 真机验证清单。
+- [v1.0.3-plan.md](v1.0.3-plan.md)：v1.0.3 发布硬化、媒体体验包与运维可靠性迭代记录。
 - [iteration-plan.md](iteration-plan.md)：活跃问题唯一登记入口，包含优先级/状态/编号规则、问题总表、建议执行批次与验收标准。
 - [feature-roadmap.md](feature-roadmap.md)：新功能候选池与产品路线想法，不混入活跃缺陷表。
 - [adr/README.md](adr/README.md)：架构决策记录索引、模板与状态约定。

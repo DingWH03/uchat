@@ -224,7 +224,8 @@ curl -fsS http://127.0.0.1:25597/readyz   # 检查 DB/会话/缓存
 - 配置：`/etc/uchat/config.toml`
 - 本地文件存储/运行数据：`/var/lib/uchat/`（默认本地存储 `./data` 对应 `/var/lib/uchat/data`）
 - 日志：`/var/log/uchat/`
-- 备份：数据库 `pg_dump`（或 MySQL dump）+ `/var/lib/uchat/`（若使用本地存储）+ `/etc/uchat/config.toml`（加密保存）。
+- 备份：使用 `deploy/backup.sh`（PostgreSQL `pg_dump -Fc` + 本地存储归档 + SHA256 + 保留策略）与 `deploy/restore.sh` 恢复脚本，详见 [backup-restore.md](backup-restore.md)；`/etc/uchat/config.toml` 含凭据请加密保存。
+- 监控与告警：见 [operations.md](operations.md) 与 `deploy/monitoring/`（Prometheus 抓取内部管理口 `/metrics`，含 5xx/P99/推送积压/死信/媒体拒绝告警）。
 
 ### MySQL 部署（冻结兼容，非主维护路径）
 

@@ -38,6 +38,9 @@ pub struct Metrics {
     media_upload_bytes_total: AtomicU64,
     media_upload_total: AtomicU64,
     media_upload_rejected_total: AtomicU64,
+    media_thumbnails_total: AtomicU64,
+    media_cleanup_deleted_total: AtomicU64,
+    push_dead_letter_total: AtomicU64,
 }
 
 pub static METRICS: Lazy<Metrics> = Lazy::new(Metrics::default);
@@ -70,6 +73,9 @@ impl Default for Metrics {
             media_upload_bytes_total: AtomicU64::new(0),
             media_upload_total: AtomicU64::new(0),
             media_upload_rejected_total: AtomicU64::new(0),
+            media_thumbnails_total: AtomicU64::new(0),
+            media_cleanup_deleted_total: AtomicU64::new(0),
+            push_dead_letter_total: AtomicU64::new(0),
         }
     }
 }
@@ -170,6 +176,19 @@ impl Metrics {
     pub fn media_rejected(&self) {
         self.media_upload_rejected_total
             .fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn media_thumbnail_generated(&self) {
+        self.media_thumbnails_total.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn media_cleanup_deleted(&self, count: usize) {
+        self.media_cleanup_deleted_total
+            .fetch_add(count as u64, Ordering::Relaxed);
+    }
+
+    pub fn push_dead_lettered(&self) {
+        self.push_dead_letter_total.fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn render_prometheus(&self) -> String {
@@ -334,6 +353,24 @@ impl Metrics {
             "uchat_media_upload_rejected_total {}",
             self.media_upload_rejected_total.load(Ordering::Relaxed)
         );
+        let _ = writeln!(out, "# TYPE uchat_media_thumbnails_total counter");
+        let _ = writeln!(
+            out,
+            "uchat_media_thumbnails_total {}",
+            self.media_thumbnails_total.load(Ordering::Relaxed)
+        );
+        let _ = writeln!(out, "# TYPE uchat_media_cleanup_deleted_total counter");
+        let _ = writeln!(
+            out,
+            "uchat_media_cleanup_deleted_total {}",
+            self.media_cleanup_deleted_total.load(Ordering::Relaxed)
+        );
+        let _ = writeln!(out, "# TYPE uchat_push_dead_letter_total counter");
+        let _ = writeln!(
+            out,
+            "uchat_push_dead_letter_total {}",
+            self.push_dead_letter_total.load(Ordering::Relaxed)
+        );
         out
     }
 }
@@ -349,6 +386,8 @@ mod tests {
         assert!(rendered.contains("uchat_http_request_duration_seconds_bucket"));
         assert!(rendered.contains("uchat_ws_connections"));
         assert!(rendered.contains("uchat_push_outbox_pending"));
+        assert!(rendered.contains("uchat_media_thumbnails_total"));
+        assert!(rendered.contains("uchat_push_dead_letter_total"));
         assert!(rendered.contains("uchat_messages_total{scope=\"group\"}"));
     }
 }

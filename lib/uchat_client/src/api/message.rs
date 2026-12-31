@@ -1,5 +1,8 @@
 use std::collections::HashMap;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use super::ApiClient;
 use uchat_model::{
     ConversationReadCursor, IdMessagePair, MarkConversationRead, MessageChange, SessionMessage,
@@ -204,6 +207,79 @@ impl ApiClient {
             .multipart(form)
             .send()
             .await?;
+        self.handle_response(resp).await
+    }
+
+    /// 流式上传媒体（分块 + 进度回调 + 可取消），保持 multipart 字段兼容。
+    pub async fn send_media_with_progress<F>(
+        &self,
+        peer_id: u32,
+        is_group: bool,
+        file_name: &str,
+        bytes: bytes::Bytes,
+        cancelled: Arc<AtomicBool>,
+        on_progress: F,
+    ) -> anyhow::Result<SessionMessage>
+    where
+        F: Fn(u64, u64) + Send + Sync + 'static,
+    {
+        let total = bytes.len() as u64;
+        on_progress(0, total);
+        let stream_state = (bytes, 0u64, cancelled.clone(), on_progress);
+        let stream = futures_util::stream::unfold(
+            stream_state,
+            |(data, sent, cancelled, on_progress)| async move {
+                if cancelled.load(Ordering::Relaxed) {
+                    return Some((
+                        Err::<http_body::Frame<bytes::Bytes>, std::io::Error>(std::io::Error::new(
+                            std::io::ErrorKind::Interrupted,
+                            "upload cancelled",
+                        )),
+                        (bytes::Bytes::new(), sent, cancelled, on_progress),
+                    ));
+                }
+                let total = data.len() as u64;
+                if sent >= total {
+                    return None;
+                }
+                let end = (sent + 64 * 1024).min(total);
+                let chunk = data.slice(sent as usize..end as usize);
+                on_progress(end, total);
+                Some((
+                    Ok::<http_body::Frame<bytes::Bytes>, std::io::Error>(http_body::Frame::data(
+                        chunk,
+                    )),
+                    (data, end, cancelled, on_progress),
+                ))
+            },
+        );
+        let body = reqwest::Body::wrap(http_body_util::StreamBody::new(stream));
+        let part = reqwest::multipart::Part::stream_with_length(body, total)
+            .file_name(file_name.to_string())
+            .mime_str("application/octet-stream")?;
+        let form = reqwest::multipart::Form::new()
+            .text("peer_id", peer_id.to_string())
+            .text("is_group", if is_group { "true" } else { "false" })
+            .part("file", part);
+        let send_fut = self
+            .client
+            .post(self.url("/message/media"))
+            .multipart(form)
+            .send();
+        tokio::pin!(send_fut);
+        let resp = tokio::select! {
+            res = &mut send_fut => res?,
+            _ = async {
+                loop {
+                    if cancelled.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                }
+            } => {
+                return Err(anyhow::anyhow!("upload cancelled"));
+            }
+        };
         self.handle_response(resp).await
     }
 

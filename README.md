@@ -7,17 +7,18 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 ## 主要能力（当前代码）
 
 - REST 用户/好友/群组/消息接口：好友申请/同意/拒绝/删除、群主/管理员角色与改名/踢人、群成员详情
-- 媒体消息：图片/文件/视频/音频上传与发送（`/message/media`），二进制 WebSocket 帧携带 `message_type`
+- 媒体消息：图片/文件/视频/音频上传与发送（`/message/media`，25 MiB 上限、分块上传/进度/取消、缩略图与视频封面、孤儿媒体清理）；二进制 WebSocket 帧携带 `message_type`
+- 消息与群组：引用回复、群聊 @提及、群成员/角色、入群审批、群公告、消息编辑/撤回、本地消息搜索（SQLite）
 - 消息可靠性：ACK/Error 回执、`(sender_id, client_id)` 服务端幂等、SQLite 文本与媒体离线 outbox 队列（重连自动补发）、消息编辑/撤回与 `/message/changes` 离线增量补偿、输入状态、持久化离线推送队列（设备 token + 指数退避重试，支持通用 Webhook 与极光 JPush 统一推送）与前台提醒
 - 服务端已读游标（`/message/read`）与跨实例事件/消息广播（Redis Pub/Sub）；在线状态区分登录会话与活跃 WebSocket 连接（`ws_online:*`）
 - WebSocket 统一二进制帧、rustls `ws/wss`、客户端自动重连与增量补偿；事件带 `actor_user_id` 并驱动在线状态
-- 数据层支持 PostgreSQL 或 MySQL（Cargo feature 选择）；启动自动执行版本化迁移（PostgreSQL v1~v7 / MySQL 冻结在 v1~v7，含消息幂等/变更、推送 outbox/多实例租约、回复/提及/群公告字段），当前仅维护 PostgreSQL 并已验证；历史 MySQL 8.4 验证保留
+- 数据层支持 PostgreSQL 或 MySQL（Cargo feature 选择）；启动自动执行版本化迁移（PostgreSQL v1~v8 / MySQL 冻结在 v1~v7，含消息幂等/变更、推送 outbox/多实例租约、回复/提及/群公告字段），当前仅维护 PostgreSQL 并已验证；历史 MySQL 8.4 验证保留
 - 会话与缓存支持 Redis 或内存实现；登录失败限速支持 Redis 共享计数（多实例）或内存降级；对象存储支持 MinIO/S3 或本地文件存储
-- Rust 客户端核心：启动自动登录、HTTP/WS、AES-256-GCM 加密会话文件（旧 SQLite 明文会话自动迁移）、SQLite `user_version` 迁移（v3：媒体 outbox 与消息变更游标）、消息编辑/撤回离线补偿、异步阻塞隔离、头像安全缓存
+- Rust 客户端核心：启动自动登录、HTTP/WS、AES-256-GCM 加密会话文件（旧 SQLite 明文会话自动迁移）、SQLite `user_version` 迁移（v4：媒体 outbox、消息变更游标、回复/提及元数据）、消息编辑/撤回离线补偿、异步阻塞隔离、头像安全缓存
 - Flutter 应用（`material_ui` + 中英文 i18n）：登录/注册、自动登录、会话、通讯录（好友/群组/好友申请/群管理）、聊天（文本/媒体/编辑撤回/输入状态/错误提示/群成员名/原生文件选择器）、个人页（头像/资料/改密）、重连状态横幅、服务器设置与语言切换；关键路径 widget 测试覆盖登录、聊天发送/输入状态与消息气泡
 - 独立 Web 管理面板（`admin/` + `bin/admin` Rust 服务，内网 `/admin/` 访问）：管理员鉴权中间件、在线会话、用户/好友/私聊/群聊消息管理；管理 API 独立内部监听
 - 工程与可观测性：共享 `crate/uchat_logging` 异步轮转日志（服务端 `[log]` 配置 + 管理服务 + Flutter Rust bridge）、panic hook、`UCHAT_LOG_*`/`RUST_LOG` 覆盖、脱敏日志尾诊断；Flutter 个人页“诊断日志”查看路径与脱敏尾部
-- 运维基础：主服务 `/healthz`、`/readyz`、请求/管理审计日志、优雅关闭；管理服务与主服务 Dockerfile；统一根 workspace（含 Flutter bridge，单 `Cargo.lock`）与 CI 文档/OpenAPI/锁文件校验
+- 运维基础：主服务 `/healthz`、`/readyz`、内部管理监听 `/metrics`（Prometheus）、请求/管理审计日志、优雅关闭、推送死信表、`deploy/backup.sh`/`restore.sh` 备份恢复、Prometheus 告警/Grafana 仪表盘、Docker 升级与备份演练脚本；管理服务与主服务 Dockerfile；统一根 workspace（含 Flutter bridge，单 `Cargo.lock`）与 CI 文档/OpenAPI/锁文件校验
 
 ## 仓库结构
 
@@ -35,7 +36,7 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 ├── flutter/
 │   └── uchat_app/              # Flutter 应用；rust/ 为根 workspace 成员（共享 Cargo.lock）
 ├── docs/                       # 工程文档、ADR、API 文档与迭代计划
-├── deploy/                     # 服务端 curl 安装/卸载脚本
+├── deploy/                     # 安装/卸载、备份恢复脚本与监控配置
 ├── packaging/                  # 服务端 deb/tarball、客户端 Linux/Windows/Android 打包
 ├── tools/                      # 数据库初始化、版本/OpenAPI、发布资产与 E2E 工具
 ├── .sqlx/                      # SQLx 离线查询缓存（当前为 PostgreSQL）
@@ -75,7 +76,7 @@ cp .env.example .env
 
 ### 初始化数据库
 
-服务端启动时会自动执行 `bin/server/migrations/{postgres,mysql}` 下的版本化迁移（记录在 `_uchat_migrations` 表）：空库自动建表，已有旧库自动升级（含好友申请表、群角色列、已读游标、消息幂等/编辑撤回与推送 outbox/token 表）。`tools/init_postgresql.py` / `tools/init_mysql.py` 现在直接复用同一批迁移文件与记录表，不再维护独立 DDL；详见 [tools/README.md](tools/README.md)。
+服务端启动时会自动执行 `bin/server/migrations/{postgres,mysql}` 下的版本化迁移（记录在 `_uchat_migrations` 表）：空库自动建表，已有旧库自动升级（含好友申请表、群角色列、已读游标、消息幂等/编辑撤回、回复/提及/群公告、推送 outbox/token/租约与死信表）。`tools/init_postgresql.py` / `tools/init_mysql.py` 现在直接复用同一批迁移文件与记录表，不再维护独立 DDL；详见 [tools/README.md](tools/README.md)。
 
 ### 启动服务端
 
@@ -139,6 +140,10 @@ flutter run -d linux    # 或目标平台
 - 迭代计划与问题：[docs/iteration-plan.md](docs/iteration-plan.md)
 - 后续改进方向：[docs/improvement-directions.md](docs/improvement-directions.md)
 - 当前迭代计划（已完成）：[docs/next-iteration-plan.md](docs/next-iteration-plan.md)
+- 运维与监控：[docs/operations.md](docs/operations.md)
+- 备份与恢复：[docs/backup-restore.md](docs/backup-restore.md)
+- v1.0.3 真机/打包检查清单：[docs/real-device-checklist.md](docs/real-device-checklist.md)
+- v1.0.3 迭代记录：[docs/v1.0.3-plan.md](docs/v1.0.3-plan.md)
 - 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
 
 欢迎提 PR、Issue！

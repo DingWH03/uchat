@@ -5,6 +5,12 @@ mod minio;
 
 use std::sync::Arc;
 
+#[derive(Debug, Clone)]
+pub struct StorageObject {
+    pub path: String,
+    pub modified_epoch_secs: i64,
+}
+
 pub struct StorageConfig {
     pub endpoint: String,
     pub access_key: String,
@@ -66,4 +72,9 @@ pub trait ObjectStorage: Send + Sync {
 
     /// 读取对象内容（本地存储文件服务/下载使用）
     async fn read(&self, object_path: &str) -> anyhow::Result<Vec<u8>>;
+
+    /// 列出指定前缀下对象（用于孤儿媒体清理；默认不支持时返回空）。
+    async fn list_prefix(&self, _prefix: &str) -> anyhow::Result<Vec<StorageObject>> {
+        Ok(Vec::new())
+    }
 }

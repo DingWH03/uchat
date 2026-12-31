@@ -175,6 +175,23 @@ class ChatRepository {
     data: Uint8List.fromList(bytes),
   );
 
+  Future<bool> sendMediaMessageWithProgress({
+    required BigInt uploadId,
+    required int peerId,
+    required bool isGroup,
+    required String fileName,
+    required List<int> bytes,
+  }) => rust_api.sendMediaMessageWithProgress(
+    uploadId: uploadId,
+    peerId: peerId,
+    isGroup: isGroup,
+    fileName: fileName,
+    data: Uint8List.fromList(bytes),
+  );
+
+  Future<bool> cancelMediaUpload(BigInt uploadId) =>
+      rust_api.cancelMediaUpload(uploadId: uploadId);
+
   Future<List<FriendRequestItem>> getFriendRequests() async {
     final raw = await rust_api.getFriendRequestsJson();
     final list = jsonDecode(raw) as List<dynamic>;

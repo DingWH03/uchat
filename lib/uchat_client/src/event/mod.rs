@@ -51,4 +51,11 @@ pub enum ClientEvent {
         is_group: bool,
         user_id: u32,
     },
+    MediaUploadProgress {
+        upload_id: u64,
+        peer_id: u32,
+        is_group: bool,
+        sent: u64,
+        total: u64,
+    },
 }

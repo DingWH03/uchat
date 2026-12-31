@@ -1,0 +1,14 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/uchat-alerts.yml
+
+scrape_configs:
+  - job_name: uchat-server
+    metrics_path: /metrics
+    static_configs:
+      # prometheus 使用 host 网络模式时可访问宿主机回环上的内部管理监听；
+      # 远程/分布式部署请改为实际内网地址，例如 10.0.0.12:25598。
+      - targets: ["127.0.0.1:25598"]

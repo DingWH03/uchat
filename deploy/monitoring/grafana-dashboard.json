@@ -1,0 +1,70 @@
+{
+  "title": "Uchat Server",
+  "uid": "uchat-server",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "tags": ["uchat"],
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "HTTP requests / responses",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0},
+      "targets": [
+        {"expr": "sum(rate(uchat_http_requests_total[1m]))", "legendFormat": "requests/s"},
+        {"expr": "sum(rate(uchat_http_responses_total{status=\"5xx\"}[1m]))", "legendFormat": "5xx/s"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "HTTP P95 / P99 latency",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0},
+      "targets": [
+        {"expr": "histogram_quantile(0.95, sum(rate(uchat_http_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p95"},
+        {"expr": "histogram_quantile(0.99, sum(rate(uchat_http_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p99"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "WebSocket connections",
+      "gridPos": {"h": 8, "w": 8, "x": 0, "y": 8},
+      "targets": [{"expr": "uchat_ws_connections", "legendFormat": "online WS"}]
+    },
+    {
+      "type": "timeseries",
+      "title": "Messages sent",
+      "gridPos": {"h": 8, "w": 8, "x": 8, "y": 8},
+      "targets": [
+        {"expr": "sum(rate(uchat_messages_total[1m])) by (scope)", "legendFormat": "{{scope}}/s"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Broadcast recipients / duration",
+      "gridPos": {"h": 8, "w": 8, "x": 16, "y": 8},
+      "targets": [
+        {"expr": "rate(uchat_broadcast_recipients_total[1m])", "legendFormat": "recipients/s"},
+        {"expr": "rate(uchat_broadcast_duration_ms_sum[1m]) / clamp_min(rate(uchat_broadcast_duration_count[1m]), 0.001)", "legendFormat": "avg ms"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Push outbox / dead letters",
+      "gridPos": {"h": 8, "w": 12, "x": 0, "y": 16},
+      "targets": [
+        {"expr": "uchat_push_outbox_pending", "legendFormat": "pending"},
+        {"expr": "increase(uchat_push_dead_letter_total[5m])", "legendFormat": "dead letters/5m"}
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Media uploads / thumbnails / cleanup",
+      "gridPos": {"h": 8, "w": 12, "x": 12, "y": 16},
+      "targets": [
+        {"expr": "rate(uchat_media_uploads_total[1m])", "legendFormat": "uploads/s"},
+        {"expr": "rate(uchat_media_thumbnails_total[1m])", "legendFormat": "thumbnails/s"},
+        {"expr": "increase(uchat_media_cleanup_deleted_total[6h])", "legendFormat": "orphans deleted/6h"}
+      ]
+    }
+  ]
+}

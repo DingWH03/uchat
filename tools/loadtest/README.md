@@ -36,11 +36,22 @@ grep -E 'uchat_ws_connections|uchat_messages_total|uchat_broadcast|uchat_http_re
 - 推送：`uchat_push_outbox_pending`、`uchat_push_delivered_total/failed_total`；
 - 媒体：`uchat_media_uploads_total`、`uchat_media_upload_rejected_total`。
 
-## 本地基线记录模板
+## 本地基线记录（2026-12-31，Docker PostgreSQL 16 + Redis 7 + 本地存储）
+
+环境：同机 Docker `postgres:16-alpine` / `redis:7-alpine`，服务端 v1.0.3 debug 构建，`USERS=10`。
 
 | 日期 | 场景 | VUs | 请求/消息速率 | p95 | p99 | 错误率 | 备注 |
 |------|------|-----|---------------|-----|-----|--------|------|
-| 2026-12-31 | HTTP 同步读 | 20 | 待填 | 待填 | 待填 | 待填 | 优化后对比 |
-| 2026-12-31 | WS 私聊发送 | 10 | 待填 | 待填 | 待填 | 待填 | 同机 PG/Redis |
+| 2026-12-31 | HTTP 同步读（20s） | 10 | 5900 req / 158.4 req/s（1176 iter） | 1.66 ms | 2.01 ms | 0% | register/login + 5 个同步接口；脚本阈值通过 |
+| 2026-12-31 | WS 私聊发送（15s，200ms 间隔） | 5 | 491 msg / 13.57 msg/s，490 ACK | 连接 2.93 ms | — | 0% checks 失败 | `uchat_messages_total{scope="private"}=491`，`broadcasts_total=491`，ACK 计数 490 |
+
+复现命令：
+
+```bash
+k6 run -e BASE_URL=http://127.0.0.1:25697 -e USERS=10 -e VUS=10 -e DURATION=20s -e SLEEP=0.2 tools/loadtest/http.js
+k6 run -e BASE_URL=http://127.0.0.1:25697 -e USERS=10 -e VUS=5 -e DURATION=15s -e INTERVAL_MS=200 -e MAX_MS=10000 tools/loadtest/ws.js
+```
+
+> 注：远程数据库/VPN 环境延迟会显著高于本地 Docker 基线（例如同脚本远程基础设施 p95 ~0.6s），对比时需保持环境一致。
 
 > 压测请仅针对本地/测试环境，不要在公开生产实例上运行。

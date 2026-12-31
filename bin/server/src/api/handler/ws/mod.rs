@@ -5,8 +5,8 @@ use futures::{sink::SinkExt, stream::StreamExt};
 use log::{debug, error, info, warn};
 use std::time::Duration;
 use tokio::sync::mpsc;
-use uchat_model::frame::FrameCodec;
-use uchat_model::message::ClientMessage;
+use uchat_model::frame::{FrameCodec, FrameError};
+use uchat_model::message::{ClientMessage, ServerMessage};
 
 const SESSION_REVALIDATE_INTERVAL: Duration = Duration::from_secs(30);
 
@@ -213,6 +213,33 @@ async fn socket_handle_binary(auth: &WsAuth, data: &[u8], state: AppState) {
             state
                 .request
                 .send_typing_as(user_id, peer_id, is_group)
+                .await;
+        }
+        Err(FrameError::InvalidVersion(version)) => {
+            METRICS.message_error();
+            warn!(
+                "会话 {} 协议版本 v{} 过旧（需要 v{}），返回升级提示并关闭连接",
+                crate::utils::session_fingerprint(session_id),
+                version,
+                uchat_model::frame::VERSION
+            );
+            let hint = ServerMessage::Error {
+                client_id: 0,
+                code: 426,
+                message: format!(
+                    "客户端协议版本 v{version} 过旧，请升级客户端（当前需要 v{}）",
+                    uchat_model::frame::VERSION
+                ),
+            };
+            if let Ok(frame) = hint.to_frame() {
+                state
+                    .request
+                    .send_to_session(session_id, Message::Binary(frame.into()))
+                    .await;
+            }
+            state
+                .request
+                .send_to_session(session_id, Message::Close(None))
                 .await;
         }
         Err(e) => {

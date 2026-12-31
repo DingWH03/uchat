@@ -1,0 +1,52 @@
+groups:
+  - name: uchat
+    rules:
+      - alert: UchatHigh5xxRate
+        expr: |
+          sum(rate(uchat_http_responses_total{status="5xx"}[5m]))
+            / clamp_min(sum(rate(uchat_http_requests_total[5m])), 0.001) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Uchat HTTP 5xx 比例过高"
+          description: "过去 5 分钟 5xx 占比超过 5%，请检查服务日志与下游依赖。"
+
+      - alert: UchatRequestP99High
+        expr: |
+          histogram_quantile(0.99,
+            sum(rate(uchat_http_request_duration_seconds_bucket[5m])) by (le)
+          ) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Uchat HTTP P99 延迟超过 1s"
+          description: "请求 P99 持续 10 分钟大于 1 秒。"
+
+      - alert: UchatPushOutboxBacklog
+        expr: uchat_push_outbox_pending > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Uchat 推送队列积压"
+          description: "待投递推送任务超过 100 且持续 10 分钟，请检查推送网关/极光配置与 worker 日志。"
+
+      - alert: UchatPushDeadLetter
+        expr: increase(uchat_push_dead_letter_total[15m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Uchat 出现推送死信"
+          description: "近 15 分钟有推送达到最大重试次数并进入 push_dead_letters，请查询数据库排查。"
+
+      - alert: UchatMediaRejectedSpike
+        expr: increase(uchat_media_upload_rejected_total[15m]) > 50
+        for: 5m
+        labels:
+          severity: info
+        annotations:
+          summary: "Uchat 媒体上传拒绝增多"
+          description: "近 15 分钟大量媒体上传被拒绝（超限或格式错误）。"

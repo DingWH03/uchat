@@ -57,6 +57,12 @@ jobs:
         run: |
           cargo clippy --locked -p uchat-server --all-targets \
             --no-default-features --features mysql,session-redis,cache-redis -- -D warnings
+      - name: PostgreSQL upgrade drill
+        env:
+          SQLX_OFFLINE: "true"
+        run: |
+          cargo build --locked -p uchat-server --no-default-features --features postgres
+          ./tools/upgrade_drill.sh
       - name: Rust docs
         env:
           SQLX_OFFLINE: "true"

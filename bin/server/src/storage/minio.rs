@@ -6,7 +6,7 @@ use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::{Client, config::Region};
 use log::info;
 
-use crate::storage::ObjectStorage;
+use crate::storage::{ObjectStorage, StorageObject};
 
 #[derive(Clone)]
 pub struct MinioStorage {
@@ -108,6 +108,45 @@ impl ObjectStorage for MinioStorage {
         }
 
         Ok(())
+    }
+
+    async fn list_prefix(&self, prefix: &str) -> anyhow::Result<Vec<StorageObject>> {
+        let mut objects = Vec::new();
+        let mut continuation: Option<String> = None;
+        loop {
+            let mut req = self
+                .client
+                .list_objects_v2()
+                .bucket(&self.bucket)
+                .prefix(prefix);
+            if let Some(token) = &continuation {
+                req = req.continuation_token(token);
+            }
+            let resp = req
+                .send()
+                .await
+                .context("failed to list objects in MinIO (S3)")?;
+            if let Some(contents) = resp.contents {
+                for obj in contents {
+                    if let Some(key) = obj.key {
+                        let modified = obj.last_modified.map(|dt| dt.secs()).unwrap_or(0);
+                        objects.push(StorageObject {
+                            path: key,
+                            modified_epoch_secs: modified,
+                        });
+                    }
+                }
+            }
+            if resp.is_truncated.unwrap_or(false) {
+                continuation = resp.next_continuation_token;
+                if continuation.is_none() {
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        Ok(objects)
     }
 
     async fn read(&self, object_path: &str) -> anyhow::Result<Vec<u8>> {

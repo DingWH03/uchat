@@ -152,6 +152,10 @@ class AppLocalizations {
     '待审批申请': 'Pending requests',
     '视频': 'Video',
     '语音': 'Voice',
+    '上传中...': 'Uploading...',
+    '取消上传': 'Cancel upload',
+    '文件超过 25 MiB 限制': 'File exceeds the 25 MiB limit',
+    '已加入发送队列': 'Queued for sending',
   };
 }
 

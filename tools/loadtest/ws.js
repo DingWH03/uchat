@@ -27,6 +27,7 @@ export const options = {
   thresholds: {
     checks: ['rate>0.99'],
     http_req_failed: ['rate<0.01'],
+    uchat_ws_acks: ['count>0'],
   },
 };
 
@@ -64,7 +65,7 @@ export function setup() {
 function encodeFrame(clientId, receiver, message) {
   const msg = new TextEncoder().encode(message);
   const payloadLen = 8 + 4 + 4 + msg.length + 1; // client_id + receiver + len + msg + reply flag(0)
-  const frameLen = 14 + payloadLen;
+  const frameLen = 11 + payloadLen;
   const buf = new ArrayBuffer(frameLen);
   const view = new DataView(buf);
   const bytes = new Uint8Array(buf);
@@ -99,19 +100,21 @@ export default function (data) {
   const res = ws.connect(wsUrl, { headers: { Cookie: `session_id=${me.sessionId}` } }, (socket) => {
     let seq = 0;
     socket.on('open', () => {
-      const timer = setInterval(() => {
+      socket.setInterval(() => {
         seq += 1;
         const clientId = BigInt(Date.now()) * 1024n + BigInt(__VU * 1000 + (seq % 1000));
         const text = `loadtest ${seq} from ${me.userId} to ${peer.userId}`;
         socket.sendBinary(encodeFrame(clientId, peer.userId, text));
       }, Number(__ENV.INTERVAL_MS || 1000));
       socket.setTimeout(() => {
-        clearInterval(timer);
         socket.close();
-      }, 20000);
+      }, Number(__ENV.MAX_MS || 20000));
     });
-    socket.on('binary', (buf) => {
-      const bytes = new Uint8Array(buf);
+    socket.on('binaryMessage', (buf) => {
+      if (typeof buf === 'string') return;
+      const bytes = buf instanceof ArrayBuffer
+        ? new Uint8Array(buf)
+        : new Uint8Array(buf.buffer || buf);
       if (bytes.length > 11 && bytes[4] === 5) {
         acks.add(1);
       }

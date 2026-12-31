@@ -345,7 +345,15 @@ impl PushService {
                         Ok(payload) => payload,
                         Err(e) => {
                             warn!("推送负载解析失败 id={}: {}", entry.id, e);
-                            let _ = client.db.delete_push_entry(entry.id).await;
+                            let _ = client
+                                .db
+                                .dead_letter_push(
+                                    &entry,
+                                    &format!("payload parse failed: {e}"),
+                                    now_ms(),
+                                )
+                                .await;
+                            METRICS.push_dead_lettered();
                             continue;
                         }
                     };
@@ -379,10 +387,16 @@ impl PushService {
                             let attempts = entry.attempts + 1;
                             if attempts >= PUSH_MAX_ATTEMPTS {
                                 warn!(
-                                    "推送达到最大重试次数 id={} attempts={} error={}",
+                                    "推送达到最大重试次数，转入死信 id={} attempts={} error={}",
                                     entry.id, attempts, error
                                 );
-                                let _ = client.db.delete_push_entry(entry.id).await;
+                                let mut dead_entry = entry.clone();
+                                dead_entry.attempts = attempts;
+                                let _ = client
+                                    .db
+                                    .dead_letter_push(&dead_entry, &error, now_ms())
+                                    .await;
+                                METRICS.push_dead_lettered();
                             } else {
                                 let backoff_secs = (5u64 << attempts.min(6)).min(300);
                                 let next_attempt_at = now_ms() + (backoff_secs as i64) * 1000;

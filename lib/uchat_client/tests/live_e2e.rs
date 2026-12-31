@@ -199,14 +199,43 @@ async fn live_private_group_ws_events_and_cursor() {
             && c.message.message == uchat_model::message::RECALLED_MESSAGE_TEXT
     }));
 
-    // 媒体消息：REST 上传 + 广播到接收端，包含 message_type 并落库
-    let png_bytes = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 3];
-    let media_msg = c1
-        .api
-        .send_media(id2, false, "test.png", png_bytes)
+    // 媒体消息：分块上传 + 进度事件 + 缩略图生成 + 广播到接收端并落库
+    let png_bytes = vec![
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x04, 0x00, 0x00, 0x00, 0xb5,
+        0x1c, 0x0c, 0x02, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0x64,
+        0xf8, 0x0f, 0x00, 0x01, 0x05, 0x01, 0x01, 0x27, 0x18, 0xe3, 0x66, 0x00, 0x00, 0x00, 0x00,
+        0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    let mut events1 = c1.subscribe_events();
+    let upload_id = 999_u64;
+    let queued = c1
+        .send_media_with_progress(upload_id, id2, false, "test.png", png_bytes)
         .await
         .unwrap();
+    assert!(!queued, "在线媒体上传不应进入 outbox");
+    wait_for_event(&mut events1, |event| {
+        matches!(
+            event,
+            ClientEvent::MediaUploadProgress { upload_id: id, total, .. }
+                if *id == upload_id && *total == 68
+        )
+    })
+    .await;
+    let media_msg = c1
+        .query_local_messages(id2, false, None, None, 20)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|m| m.message_type == uchat_model::MessageType::Image)
+        .expect("本地应已写入媒体消息");
     assert_eq!(media_msg.message_type, uchat_model::MessageType::Image);
+    let dot = media_msg.message.rfind('.').expect("媒体 URL 应带扩展名");
+    let thumb_url = format!("{}_thumb.jpg", &media_msg.message[..dot]);
+    let thumb_resp = reqwest::get(&thumb_url).await.unwrap();
+    assert_eq!(thumb_resp.status(), 200, "缩略图应可访问: {thumb_url}");
+    let thumb_bytes = thumb_resp.bytes().await.unwrap();
+    assert_eq!(&thumb_bytes[..2], &[0xff, 0xd8], "缩略图应为 JPEG");
     wait_for_event(&mut events2, |event| {
         matches!(
             event,
@@ -369,6 +398,29 @@ async fn live_private_group_ws_events_and_cursor() {
             }
             tries += 1;
             assert!(tries < 10, "幂等测试消息未落库或重复");
+        }
+        // 旧协议版本帧应收到 426 升级提示。
+        let mut legacy_frame =
+            uchat_model::frame::encode_raw(uchat_model::frame::Direction::C2S, 0, &[], 0).unwrap();
+        legacy_frame[2] = 3;
+        ws.send(WsMessage::Binary(legacy_frame.into()))
+            .await
+            .unwrap();
+        let mut got_426 = false;
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !got_426 {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            assert!(!remaining.is_zero(), "等待 426 协议升级提示超时");
+            let Ok(Some(Ok(msg))) = timeout(remaining, ws.next()).await else {
+                continue;
+            };
+            if let WsMessage::Binary(bytes) = msg
+                && let Ok(uchat_model::message::ServerMessage::Error { code, .. }) =
+                    uchat_model::message::ServerMessage::from_frame(&bytes)
+            {
+                assert_eq!(code, 426);
+                got_426 = true;
+            }
         }
     }
 
@@ -565,6 +617,15 @@ async fn live_reply_mentions_group_approval_announcement_and_search() {
     };
     assert_eq!(reply.reply_to_message_id, Some(first.message_id));
     assert_eq!(reply.mentions, vec![id1]);
+    // 等待发送端自己的 WS 回显落库，避免搜索与回显竞争。
+    wait_for_event(&mut events2, |event| {
+        matches!(
+            event,
+            ClientEvent::NewMessage { message, .. }
+                if message.message_id == reply.message_id
+        )
+    })
+    .await;
 
     // 同步接口也返回回复/提及元数据。
     let synced = c1

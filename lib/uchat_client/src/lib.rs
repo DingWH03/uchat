@@ -7,8 +7,9 @@ pub mod storage;
 pub mod sync;
 pub mod ws;
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::sync::{Mutex, broadcast, watch};
@@ -127,6 +128,7 @@ pub struct UchatClient {
     pub storage: Storage,
     secure_store: SecureSessionStore,
     events: broadcast::Sender<ClientEvent>,
+    media_cancels: Arc<StdMutex<HashMap<u64, Arc<AtomicBool>>>>,
 }
 
 impl UchatClient {
@@ -145,6 +147,7 @@ impl UchatClient {
             storage,
             secure_store,
             events,
+            media_cancels: Arc::new(StdMutex::new(HashMap::new())),
         })
     }
 
@@ -271,6 +274,102 @@ impl UchatClient {
             .iter()
             .any(|m| m.client_id == client_id);
         Ok(queued)
+    }
+
+    /// 带进度与取消的媒体上传：成功返回 Ok(false)；可重试失败会进入 outbox 并返回 Ok(true)。
+    /// 显式取消不上传、不进入 outbox，返回错误信息 `upload cancelled`。
+    pub async fn send_media_with_progress(
+        &self,
+        upload_id: u64,
+        peer_id: u32,
+        is_group: bool,
+        file_name: &str,
+        data: Vec<u8>,
+    ) -> anyhow::Result<bool> {
+        const MAX_MEDIA_BYTES: usize = 25 * 1024 * 1024;
+        if data.is_empty() || data.len() > MAX_MEDIA_BYTES {
+            anyhow::bail!("媒体文件大小超出限制（最大 25 MiB）");
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.media_cancels
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(upload_id, cancel.clone());
+        let bytes = bytes::Bytes::from(data);
+        let events = self.events.clone();
+        let result = self
+            .api
+            .send_media_with_progress(
+                peer_id,
+                is_group,
+                file_name,
+                bytes.clone(),
+                cancel.clone(),
+                move |sent, total| {
+                    let _ = events.send(ClientEvent::MediaUploadProgress {
+                        upload_id,
+                        peer_id,
+                        is_group,
+                        sent,
+                        total,
+                    });
+                },
+            )
+            .await;
+        self.media_cancels
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&upload_id);
+        match result {
+            Ok(message) => {
+                if let Err(e) = self
+                    .storage
+                    .upsert_messages(peer_id, is_group, std::slice::from_ref(&message))
+                    .await
+                {
+                    log::warn!("store sent media message failed: {}", e);
+                }
+                let _ = self.events.send(ClientEvent::NewMessage {
+                    peer_id,
+                    is_group,
+                    message,
+                });
+                Ok(false)
+            }
+            Err(e) => {
+                if cancel.load(Ordering::Relaxed) {
+                    anyhow::bail!("upload cancelled");
+                }
+                log::warn!("direct media upload failed, queue to outbox: {}", e);
+                let client_id = generate_client_id();
+                let now = chrono::Utc::now().timestamp_millis();
+                self.storage
+                    .enqueue_media_outbox(
+                        client_id,
+                        peer_id,
+                        is_group,
+                        file_name,
+                        bytes.as_ref(),
+                        now,
+                    )
+                    .await?;
+                Ok(true)
+            }
+        }
+    }
+
+    pub fn cancel_media_upload(&self, upload_id: u64) -> bool {
+        if let Some(flag) = self
+            .media_cancels
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&upload_id)
+        {
+            flag.store(true, Ordering::Relaxed);
+            true
+        } else {
+            false
+        }
     }
 
     pub async fn list_friend_requests(
@@ -749,6 +848,8 @@ async fn run_ws_supervisor(
 #[cfg(test)]
 mod tests {
     use super::backoff_delay;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
     fn reconnect_backoff_is_bounded_and_grows() {
@@ -759,5 +860,30 @@ mod tests {
         }
         let min_late = backoff_delay(5).as_millis();
         assert!(min_late >= 22_500);
+    }
+
+    #[tokio::test]
+    async fn cancel_media_upload_marks_flag() {
+        let dir = std::env::temp_dir().join(format!(
+            "uchat-cancel-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let client = crate::UchatClient::new("http://127.0.0.1:1", &dir.to_string_lossy())
+            .await
+            .unwrap();
+        let flag = Arc::new(AtomicBool::new(false));
+        client
+            .media_cancels
+            .lock()
+            .unwrap()
+            .insert(42, flag.clone());
+        assert!(client.cancel_media_upload(42));
+        assert!(flag.load(Ordering::Relaxed));
+        assert!(!client.cancel_media_upload(43));
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

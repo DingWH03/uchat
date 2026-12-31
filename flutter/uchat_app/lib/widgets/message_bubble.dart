@@ -138,18 +138,29 @@ class MessageBubble extends StatelessWidget {
     if (type == 'image' && isHttp) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(10),
-        child: Image.network(
-          value,
-          width: 220,
-          fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) => Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.broken_image),
-              const SizedBox(width: 6),
-              Flexible(child: Text(value)),
-            ],
-          ),
+        child: _buildThumbnailOrOriginal(context, value),
+      );
+    }
+    if (type == 'video' && isHttp) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            _buildThumbnailOrOriginal(
+              context,
+              value,
+              fallbackIcon: Icons.video_file,
+            ),
+            Container(
+              decoration: const BoxDecoration(
+                color: Color(0x66000000),
+                shape: BoxShape.circle,
+              ),
+              padding: const EdgeInsets.all(8),
+              child: const Icon(Icons.play_arrow, color: Colors.white),
+            ),
+          ],
         ),
       );
     }
@@ -176,5 +187,44 @@ class MessageBubble extends StatelessWidget {
       );
     }
     return Text(value);
+  }
+
+  String _thumbnailUrl(String url) {
+    final queryIndex = url.indexOf('?');
+    final base = queryIndex >= 0 ? url.substring(0, queryIndex) : url;
+    final suffix = queryIndex >= 0 ? url.substring(queryIndex) : '';
+    final slash = base.lastIndexOf('/');
+    final dot = base.lastIndexOf('.');
+    if (dot > slash) {
+      return '${base.substring(0, dot)}_thumb.jpg$suffix';
+    }
+    return '${base}_thumb.jpg$suffix';
+  }
+
+  Widget _buildThumbnailOrOriginal(
+    BuildContext context,
+    String url, {
+    IconData fallbackIcon = Icons.broken_image,
+  }) {
+    final placeholder = Container(
+      width: 220,
+      height: 140,
+      color: Colors.black12,
+      alignment: Alignment.center,
+      child: Icon(fallbackIcon, size: 36),
+    );
+    return Image.network(
+      _thumbnailUrl(url),
+      width: 220,
+      fit: BoxFit.cover,
+      errorBuilder: (context, error, stackTrace) => Image.network(
+        url,
+        width: 220,
+        fit: BoxFit.cover,
+        errorBuilder: (context, error, stackTrace) => placeholder,
+      ),
+      loadingBuilder: (context, child, progress) =>
+          progress == null ? child : placeholder,
+    );
   }
 }

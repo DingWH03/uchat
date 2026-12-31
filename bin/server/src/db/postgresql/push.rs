@@ -169,4 +169,39 @@ impl PushDB for PgSqlDB {
     async fn delete_push_entry(&self, id: u64) -> Result<(), DBError> {
         self.mark_push_delivered(id).await
     }
+
+    async fn dead_letter_push(
+        &self,
+        entry: &PushOutboxEntry,
+        last_error: &str,
+        failed_at: i64,
+    ) -> Result<(), DBError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "INSERT INTO push_dead_letters
+                (original_id, user_id, payload, attempts, last_error, failed_at)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(entry.id as i64)
+        .bind(entry.user_id as i32)
+        .bind(&entry.payload)
+        .bind(entry.attempts as i32)
+        .bind(last_error)
+        .bind(failed_at)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("DELETE FROM push_outbox WHERE id = $1")
+            .bind(entry.id as i64)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn count_dead_letter_pushes(&self) -> Result<u64, DBError> {
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM push_dead_letters")
+            .fetch_one(&self.pool)
+            .await?;
+        Ok(count.max(0) as u64)
+    }
 }

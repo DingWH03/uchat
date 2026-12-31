@@ -371,6 +371,10 @@ impl MessageDB for PgSqlDB {
         .await
     }
 
+    async fn list_media_urls(&self) -> Result<std::collections::HashSet<String>, DBError> {
+        self.pg_list_media_urls().await
+    }
+
     async fn get_message_changes(
         &self,
         user_id: u32,

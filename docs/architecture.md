@@ -201,11 +201,12 @@ flowchart LR
 ### 2.7 数据存储层
 
 - **服务端关系库**：`db::DB` 由 `InitDB + UserDB + FriendDB + GroupDB + MessageDB + ManagerDB + PushDB` 组合而成；自 2026-12-31 起仅维护 PostgreSQL，MySQL 实现与迁移冻结在 v1.0.2 状态（新增能力通过 trait 默认方法保持编译兼容）。PostgreSQL 消息实现拆分为 `postgresql/message/{mod,history,idempotency,read,changes}.rs`。
-- **版本化迁移**：`bin/server/migrations/{postgres,mysql}` 包含 v1 基线（表/索引/视图/PostgreSQL 触发器）、v2 增量（群成员 `role`、好友申请、群加入申请与已读游标表）、v3 增量（联系人更新时间戳毫秒精度）、v4（消息 `updated_at`/`edited_at`/`recalled`、`message_idempotency` 与变更索引）、v5（`push_tokens`/`push_outbox`）、v6（`push_tokens.provider`，MySQL v7；MySQL v6 清理旧触发器并改由 DB 实现单调推进联系人/群组时间戳）、v7（回复/提及字段、消息变更/会话索引、`push_outbox` 租约字段/索引、群公告字段；仅 PostgreSQL）；服务端启动自动按 `_uchat_migrations` 顺序应用，空库与旧库均可升级。`tools/init_*.py` 复用同一批迁移文件与记录表。
+- **版本化迁移**：`bin/server/migrations/{postgres,mysql}` 包含 v1 基线（表/索引/视图/PostgreSQL 触发器）、v2 增量（群成员 `role`、好友申请、群加入申请与已读游标表）、v3 增量（联系人更新时间戳毫秒精度）、v4（消息 `updated_at`/`edited_at`/`recalled`、`message_idempotency` 与变更索引）、v5（`push_tokens`/`push_outbox`）、v6（`push_tokens.provider`，MySQL v7；MySQL v6 清理旧触发器并改由 DB 实现单调推进联系人/群组时间戳）、v7（回复/提及字段、消息变更/会话索引、`push_outbox` 租约字段/索引、群公告字段；仅 PostgreSQL）、v8（`push_dead_letters` 推送死信表；仅 PostgreSQL）；服务端启动自动按 `_uchat_migrations` 顺序应用，空库与旧库均可升级。`tools/init_*.py` 复用同一批迁移文件与记录表。
 - **SQLx 离线缓存**：`.sqlx/` 仅含 PostgreSQL 缓存；MySQL 全部查询已改为运行时 `sqlx::query*`，可离线 `cargo check --features mysql`；MySQL 8.4 实库已完成迁移 v1~v7、API 与 `live_e2e` 验证。
 - **Session/Cache**：`session-redis` 与 `cache-redis` 默认启用；关闭 feature 时使用内存实现。配置结构体中 `redis.sessions/events/cache` 三个实例字段始终存在；`config.toml.example` 已与配置模型对齐，并新增 `[server].cookie_secure` 与 `[server].session_expire_secs`（有默认值，兼容旧配置）。
-- **对象存储**：`[local].enabled=true` 使用本地文件存储（`/files/{path}` 公开读取，文件写入临时文件 + rename），否则使用 MinIO/S3 并在启动时校验连接/自动建 bucket 与公共读策略；配置 `[minio].base_url` 决定公开 URL 前缀。媒体上传上限 25 MiB，multipart 分块读取并提前拒绝超限，`ObjectStorage::upload` 使用 `bytes::Bytes` 避免 S3 上传前再复制整块数据。
-- **启动与可观测性**：所有初始化错误返回 `anyhow::Result` 并由 `main` 记录后非零退出，不再 panic；启动支持 SIGINT/SIGTERM 优雅关闭；`/healthz`、`/readyz`、请求 ID/耗时日志与管理审计日志已落地；内部管理监听新增 `GET /metrics`（Prometheus 文本格式：HTTP 计数/延迟直方图、WS 连接/帧、消息计数、广播耗时/收件人数、推送队列/成功失败、媒体上传统计），`x-request-id` 支持上游透传并贯穿响应头/日志。内存 SessionManager 支持过期清理。
+- **对象存储与媒体**：`[local].enabled=true` 使用本地文件存储（`/files/{path}` 公开读取，文件写入临时文件 + rename），否则使用 MinIO/S3 并在启动时校验连接/自动建 bucket 与公共读策略；配置 `[minio].base_url` 决定公开 URL 前缀。媒体上传上限 25 MiB，multipart 分块读取并提前拒绝超限，`ObjectStorage::upload` 使用 `bytes::Bytes` 避免 S3 上传前再复制整块数据。上传后尽力生成缩略图（JPEG/PNG 320px，WebP/GIF/视频在安装 ffmpeg 时截取首帧，约定 `uuid_thumb.jpg`）；后台任务每 6 小时清理超过 24 小时且未被消息引用的 `media/` 对象；客户端流式分块上传并上报进度、支持取消。
+- **推送队列**：PostgreSQL `push_outbox` 使用租约字段 + `FOR UPDATE SKIP LOCKED` 多实例领取；达到最大重试或负载无法解析的条目在事务内移入 `push_dead_letters`（迁移 v8）并上报 `uchat_push_dead_letter_total`。
+- **启动与可观测性**：所有初始化错误返回 `anyhow::Result` 并由 `main` 记录后非零退出，不再 panic；启动支持 SIGINT/SIGTERM 优雅关闭；`/healthz`、`/readyz`、请求 ID/耗时日志与管理审计日志已落地；内部管理监听新增 `GET /metrics`（Prometheus 文本格式：HTTP 计数/延迟直方图、WS 连接/帧、消息计数、广播耗时/收件人数、推送队列/成功失败/死信、媒体上传/缩略图/清理统计），`x-request-id` 支持上游透传并贯穿响应头/日志。内存 SessionManager 支持过期清理。
 
 ## 2.8 日志与诊断
 

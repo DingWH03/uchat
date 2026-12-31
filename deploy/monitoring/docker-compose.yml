@@ -1,0 +1,29 @@
+# 可选监控栈（Prometheus + Grafana），与主服务分离部署。
+# 使用: cd deploy/monitoring && docker compose up -d
+# 默认 Prometheus 直接抓取宿主机 127.0.0.1:25598/metrics；
+# 远程部署请修改 prometheus.yml targets 并调整网络模式/端口暴露策略。
+services:
+  prometheus:
+    image: prom/prometheus:latest
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./uchat-alerts.yml:/etc/prometheus/uchat-alerts.yml:ro
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+  grafana:
+    image: grafana/grafana:latest
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-changeme}"
+    ports:
+      - "127.0.0.1:3001:3000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana-dashboard.json:/var/lib/grafana/dashboards/uchat.json:ro

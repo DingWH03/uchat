@@ -41,6 +41,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _loading = true;
   bool _loadingMore = false;
   bool _sending = false;
+  bool _uploading = false;
+  bool _uploadCancelling = false;
+  BigInt? _uploadId;
+  int _uploadSent = 0;
+  int _uploadTotal = 0;
   String? _error;
   ChatMessageDto? _replyTarget;
   String? _announcement;
@@ -170,7 +175,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   Future<void> _sendMessage() async {
     final text = _messageController.text.trim();
-    if (text.isEmpty || _myUserId == null || _sending) return;
+    if (text.isEmpty || _myUserId == null || _sending || _uploading) return;
 
     _messageController.clear();
     final replyTarget = _replyTarget;
@@ -228,19 +233,41 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   Future<void> _sendMedia() async {
-    if (_sending) return;
+    if (_sending || _uploading) return;
     final file = await openFile();
     if (file == null) return;
+    const maxMediaBytes = 25 * 1024 * 1024;
     try {
       final bytes = await file.readAsBytes();
-      setState(() => _sending = true);
+      if (bytes.isEmpty || bytes.length > maxMediaBytes) {
+        if (mounted) {
+          AppToast.error(context, context.tr('文件超过 25 MiB 限制'));
+        }
+        return;
+      }
+      final uploadId = BigInt.from(
+        DateTime.now().microsecondsSinceEpoch * 1000,
+      );
+      if (mounted) {
+        setState(() {
+          _uploading = true;
+          _uploadCancelling = false;
+          _uploadId = uploadId;
+          _uploadSent = 0;
+          _uploadTotal = bytes.length;
+        });
+      }
       final repo = ref.read(chatRepositoryProvider);
-      await repo.sendMediaMessage(
+      final queued = await repo.sendMediaMessageWithProgress(
+        uploadId: uploadId,
         peerId: widget.peerId,
         isGroup: widget.isGroup,
         fileName: file.name,
         bytes: bytes,
       );
+      if (queued && mounted) {
+        AppToast.info(context, context.tr('已加入发送队列'));
+      }
       final messages = await repo.openConversation(
         widget.peerId,
         widget.isGroup,
@@ -250,12 +277,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         _scrollToBottom();
       }
     } catch (e) {
-      if (mounted) {
-        AppToast.error(context, context.tr('发送媒体失败'), detail: e.toString());
+      if (mounted && !_uploadCancelling) {
+        final message = e.toString();
+        if (!message.contains('upload cancelled')) {
+          AppToast.error(context, context.tr('发送媒体失败'), detail: message);
+        }
       }
     } finally {
-      if (mounted) setState(() => _sending = false);
+      if (mounted) {
+        setState(() {
+          _uploading = false;
+          _uploadCancelling = false;
+          _uploadId = null;
+          _uploadSent = 0;
+          _uploadTotal = 0;
+        });
+      }
     }
+  }
+
+  Future<void> _cancelUpload() async {
+    final id = _uploadId;
+    if (id == null) return;
+    setState(() => _uploadCancelling = true);
+    await ref.read(chatRepositoryProvider).cancelMediaUpload(id);
   }
 
   void _appendOrUpdateMessage(ChatMessageDto msg) {
@@ -500,6 +545,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         if (event.peerId != widget.peerId || event.isGroup != widget.isGroup) {
           return;
         }
+        if (event.kind == 'media_upload_progress') {
+          final raw = event.messageJson;
+          if (raw == null) return;
+          try {
+            final data = jsonDecode(raw) as Map<String, dynamic>;
+            final uploadId = BigInt.from(data['upload_id'] ?? 0);
+            if (uploadId != _uploadId) return;
+            if (mounted) {
+              setState(() {
+                _uploadSent = (data['sent'] as num?)?.toInt() ?? 0;
+                _uploadTotal = (data['total'] as num?)?.toInt() ?? 0;
+              });
+            }
+          } catch (_) {}
+          return;
+        }
         if (event.kind == 'new_message' || event.kind == 'message_updated') {
           final msg = ref.read(chatRepositoryProvider).parseEventMessage(event);
           if (msg == null) return;
@@ -655,6 +716,38 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (_uploading && _uploadId != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: LinearProgressIndicator(
+                        minHeight: 4,
+                        value: _uploadTotal > 0
+                            ? (_uploadSent / _uploadTotal).clamp(0.0, 1.0)
+                            : null,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      _uploadTotal > 0
+                          ? '${(_uploadSent * 100 / _uploadTotal).round()}%'
+                          : context.tr('上传中...'),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: context.tr('取消上传'),
+                      onPressed: _uploadCancelling ? null : _cancelUpload,
+                      icon: const Icon(Icons.cancel_outlined, size: 18),
+                    ),
+                  ],
+                ),
+              ),
             if (_replyTarget != null)
               Container(
                 padding: const EdgeInsets.symmetric(

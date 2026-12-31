@@ -347,6 +347,10 @@ pub trait MessageDB: Send + Sync {
         self.add_group_message_idempotent(group_id, sender, message_type, message, client_id)
             .await
     }
+    /// 列出当前所有非文本消息引用的媒体 URL（用于孤儿媒体对象清理）。
+    async fn list_media_urls(&self) -> Result<std::collections::HashSet<String>, DBError> {
+        Err(DBError::Other("media cleanup unsupported".to_string()))
+    }
     /// 获取指定用户可见的消息变更（私聊 + 所在群），按 (updated_at,id,is_group) 排序
     async fn get_message_changes(
         &self,
@@ -431,6 +435,20 @@ pub trait PushDB: Send + Sync {
         last_error: &str,
     ) -> Result<(), DBError>;
     async fn delete_push_entry(&self, id: u64) -> Result<(), DBError>;
+    /// 将超过最大重试次数的推送移入死信表（默认实现仅删除 outbox 记录）。
+    async fn dead_letter_push(
+        &self,
+        entry: &PushOutboxEntry,
+        last_error: &str,
+        failed_at: i64,
+    ) -> Result<(), DBError> {
+        let _ = (last_error, failed_at);
+        self.delete_push_entry(entry.id).await
+    }
+    /// 查询死信数量（用于监控/排查）。
+    async fn count_dead_letter_pushes(&self) -> Result<u64, DBError> {
+        Ok(0)
+    }
 }
 
 // 综合 trait，将所有子 trait 组合起来

@@ -12,6 +12,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+_暂无未发布变更。_
+
+## [1.0.3] - 2026-12-31
+
 ### Performance / Observability (2026-12-31)
 - 新增 Prometheus 指标模块（`bin/server/src/metrics.rs`），内部管理监听提供 `GET /metrics`：HTTP 请求计数/延迟直方图、WS 连接与帧、消息发送/错误、广播耗时与收件人数、推送入队/成功/失败/积压、媒体上传；`x-request-id` 支持上游透传并保留在响应头/请求上下文。
 - WebSocket 热路径优化：握手后连接上下文携带已认证 `user_id`，发送/编辑/撤回/输入状态改用 `*_as` 方法，不再逐条查询 Redis session；连接每 30s 定时复验会话。
@@ -28,6 +32,19 @@ All notable changes to this project will be documented in this file.
 - 群公告：`GroupDetailedInfo.announcement` 与 `PATCH /group/announcement`（群主/管理员），聊天页顶部展示、群管理可编辑。
 - 本地消息搜索：SQLite 关键字/会话过滤/keyset 分页搜索（转义 LIKE 通配符），新增 FRB `searchMessages` 与 Flutter 搜索页，可点击结果进入会话。
 - 文档/OpenAPI：更新架构、开发、部署、迭代计划与 `docs/api/openapi.json`/`openapi.md`。
+
+### Media Experience (2026-12-31)
+- 图片缩略图：服务端使用 `image` crate 为 JPEG/PNG 生成最大 320px JPEG 缩略图；WebP/GIF/视频在安装 `ffmpeg` 时尽力截取首帧；缩略图约定路径 `uuid_thumb.jpg`，生成失败回退原图，不阻塞消息发送。
+- Flutter 媒体消息加载缩略图（失败回退原图），视频消息展示首帧封面与播放标识；新增上传进度条（按字节进度事件更新）与取消上传按钮。
+- 客户端 Rust 新增流式 multipart 上传（64 KiB 分块、`http-body-util` 流、严格进度回调与取消标记）；显式取消不上传/不落 outbox，网络失败自动回退本地 outbox 重试；FRB 新增 `sendMediaMessageWithProgress` / `cancelMediaUpload` 与 `media_upload_progress` 事件。
+- 媒体上传前后端统一 25 MiB 限制；新增孤儿媒体清理任务（每 6 小时，仅清理超过 24 小时且未被消息/缩略图引用的 `media/` 对象），`ObjectStorage` 增加对象列举（本地递归/MinIO 分页），指标新增缩略图与清理计数。
+
+### Operations / Release Hardening (2026-12-31)
+- 旧协议兼容：服务端收到 v3 帧返回 `ServerMessage::Error { code: 426 }` 升级提示后关闭连接，并在 `docs/operations.md` 记录 v4 兼容策略。
+- 推送死信：PostgreSQL 迁移 v8 新增 `push_dead_letters`，达到最大重试或负载无法解析的推送在事务内归档并移出 outbox；新增 `uchat_push_dead_letter_total` 指标与死信排查 SQL。
+- 备份恢复：新增 `deploy/backup.sh`（PostgreSQL `pg_dump -Fc` + 本地存储归档 + SHA256 + 保留策略）与 `deploy/restore.sh`（`--yes` 保护、路径穿越检查、支持仅 DB/仅存储/新库恢复），新增 `docs/backup-restore.md`；本地 Docker 完成备份恢复演练。
+- 可观测性运维：新增 `docs/operations.md`、`deploy/monitoring/`（Prometheus 配置/告警规则/Grafana 仪表盘/Compose），并将 `tools/upgrade_drill.sh` 加入仓库用于 v1.0.2→v1.0.3 升级演练。
+- 升级与发布：版本号升级至 `1.0.3`；补充 v1.0.3 发布流程、旧客户端升级说明与真机/打包冒烟检查清单（`docs/real-device-checklist.md`）。
 
 
 ## [1.0.2] - 2026-12-30

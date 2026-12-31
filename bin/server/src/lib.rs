@@ -8,6 +8,8 @@ mod cache;
 pub mod config;
 mod db;
 mod event_bus;
+mod media_maintenance;
+mod media_thumbnail;
 pub mod metrics;
 mod push;
 #[cfg(feature = "redis-support")]

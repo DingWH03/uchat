@@ -89,12 +89,25 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev
+            clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb
       - name: Build Linux bundle
         working-directory: flutter/uchat_app
         run: |
           flutter --no-version-check pub get --enforce-lockfile
           flutter --no-version-check build linux --release
+      - name: Headless Linux smoke test
+        run: |
+          set +e
+          cd flutter/uchat_app/build/linux/x64/release/bundle
+          timeout 15s xvfb-run -a -s "-screen 0 1280x800x24" ./uchat_app >/tmp/uchat-linux-smoke.log 2>&1
+          code=$?
+          cd -
+          if [[ "$code" != "124" && "$code" != "0" ]]; then
+            echo "Linux headless smoke failed with exit code $code" >&2
+            cat /tmp/uchat-linux-smoke.log >&2
+            exit 1
+          fi
+          echo "Linux headless smoke passed (exit=$code)"
       - name: Package Linux tarball, AppImage and deb
         run: |
           ./packaging/linux/build-tarball.sh x64
@@ -214,6 +227,15 @@ jobs:
             --dart-define="JPUSH_CHANNEL=developer-default"
           cd ../..
           ./packaging/android/collect-apks.sh
+          apksigner="$(find "${ANDROID_SDK_ROOT}/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -1 || true)"
+          if [[ -n "$apksigner" ]]; then
+            for apk in dist/Uchat_*_android-*.apk; do
+              "$apksigner" verify --verbose "$apk" >/dev/null
+              echo "apksigner verified: $apk"
+            done
+          else
+            echo "::warning::apksigner not found; skip APK signature verification"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: release-client-android
