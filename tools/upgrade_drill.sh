@@ -44,14 +44,24 @@ TMPDIR="$(mktemp -d /tmp/uchat-upgrade-drill.XXXXXX)"
 SERVER_PID=""
 
 cleanup() {
+  local rc=$?
+  if [[ $rc -ne 0 ]]; then
+    echo "error: upgrade drill failed (exit=$rc, line=${FAIL_LINE:-?})" >&2
+    if docker inspect "$CONTAINER" >/dev/null 2>&1; then
+      echo "--- postgres container status ---" >&2
+      docker ps -a --filter "name=$CONTAINER" >&2 || true
+      docker logs --tail=50 "$CONTAINER" >&2 || true
+    fi
+  fi
   if [[ -n "$SERVER_PID" ]] && kill -0 "$SERVER_PID" 2>/dev/null; then
     kill "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
   docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
   rm -rf "$TMPDIR"
+  return $rc
 }
-trap cleanup EXIT
+trap 'FAIL_LINE=$LINENO; cleanup' EXIT
 
 if [[ ! -x "$SERVER_BIN" ]]; then
   echo "error: server binary not found: $SERVER_BIN" >&2
@@ -66,13 +76,19 @@ echo "[1/5] starting temporary PostgreSQL container on port $PORT"
 docker run -d --name "$CONTAINER" \
   -e POSTGRES_USER=uchat -e POSTGRES_PASSWORD=drill_password -e POSTGRES_DB=uchat \
   -p "127.0.0.1:$PORT:5432" "$IMAGE" >/dev/null
-for _ in $(seq 1 60); do
-  if docker exec "$CONTAINER" pg_isready -U uchat -d uchat >/dev/null 2>&1; then
+READY=0
+for _ in $(seq 1 90); do
+  if docker exec "$CONTAINER" psql -U uchat -d uchat -c 'SELECT 1' >/dev/null 2>&1; then
+    READY=1
     break
   fi
   sleep 1
 done
-docker exec "$CONTAINER" pg_isready -U uchat -d uchat >/dev/null
+if [[ "$READY" != "1" ]]; then
+  echo "error: PostgreSQL container did not become ready" >&2
+  docker logs --tail=50 "$CONTAINER" >&2 || true
+  exit 1
+fi
 
 psql_exec() {
   docker exec -i "$CONTAINER" psql -U uchat -d uchat -v ON_ERROR_STOP=1 "$@"
