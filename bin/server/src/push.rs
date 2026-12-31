@@ -9,8 +9,11 @@ use uchat_model::MessageType;
 
 use crate::config::model::PushConfig;
 use crate::db::DB;
+use crate::metrics::METRICS;
 
 const PUSH_MAX_ATTEMPTS: u32 = 5;
+const PUSH_BATCH_SIZE: u32 = 20;
+const PUSH_LEASE_MS: i64 = 120_000;
 const JPUSH_DEFAULT_ENDPOINT: &str = "https://api.jpush.cn/v3/push";
 
 #[derive(Clone)]
@@ -52,6 +55,20 @@ pub struct PushPayload {
     pub timestamp: i64,
     #[serde(default)]
     pub tokens: Vec<String>,
+    #[serde(default)]
+    pub mentions: Vec<u32>,
+}
+
+impl PushPayload {
+    fn for_recipient(&self, user_id: u32) -> Self {
+        let mut payload = self.clone();
+        payload.user_id = user_id;
+        payload.tokens.clear();
+        if payload.mentions.contains(&user_id) {
+            payload.title = format!("[有人@你] {}", self.title);
+        }
+        payload
+    }
 }
 
 fn now_ms() -> i64 {
@@ -171,6 +188,7 @@ fn jpush_extras(payload: &PushPayload) -> serde_json::Value {
         "message_id": payload.message_id,
         "message_type": payload.message_type.to_string(),
         "timestamp": payload.timestamp,
+        "mentions": payload.mentions,
     })
 }
 
@@ -274,19 +292,21 @@ impl PushService {
             return;
         }
         tokio::spawn(async move {
+            let mut enqueued = 0usize;
             for user_id in recipients {
-                let mut payload = template.clone();
-                payload.user_id = user_id;
-                payload.tokens.clear();
+                let payload = template.for_recipient(user_id);
                 match serde_json::to_string(&payload) {
                     Ok(json) => {
                         if let Err(e) = client.db.enqueue_push(user_id, &json, now_ms()).await {
                             warn!("写入推送队列失败 user_id={}: {}", user_id, e);
+                        } else {
+                            enqueued += 1;
                         }
                     }
                     Err(e) => warn!("序列化推送负载失败: {}", e),
                 }
             }
+            METRICS.push_enqueued(enqueued);
         });
     }
 
@@ -295,12 +315,25 @@ impl PushService {
         let Some(client) = self.client.clone() else {
             return;
         };
+        let worker_id = format!(
+            "{}:{}:{}",
+            std::env::var("HOSTNAME").unwrap_or_else(|_| "uchat".to_string()),
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        );
         tokio::spawn(async move {
             let mut interval = tokio::time::interval(Duration::from_secs(2));
             loop {
                 interval.tick().await;
                 let now = now_ms();
-                let entries = match client.db.list_due_pushes(now, 20).await {
+                if let Ok(pending) = client.db.count_pending_pushes(now).await {
+                    METRICS.set_push_outbox_pending(pending);
+                }
+                let entries = match client
+                    .db
+                    .claim_due_pushes(&worker_id, now, now + PUSH_LEASE_MS, PUSH_BATCH_SIZE)
+                    .await
+                {
                     Ok(entries) => entries,
                     Err(e) => {
                         warn!("读取推送队列失败: {}", e);
@@ -328,6 +361,7 @@ impl PushService {
                             entry.id, entry.user_id, client.provider
                         );
                         let _ = client.db.mark_push_delivered(entry.id).await;
+                        METRICS.push_skipped();
                         continue;
                     }
                     let result = client.transport.send(&client.client, &payload).await;
@@ -338,8 +372,10 @@ impl PushService {
                                 entry.id, entry.user_id, client.provider
                             );
                             let _ = client.db.mark_push_delivered(entry.id).await;
+                            METRICS.push_delivered();
                         }
                         Err(error) => {
+                            METRICS.push_failed();
                             let attempts = entry.attempts + 1;
                             if attempts >= PUSH_MAX_ATTEMPTS {
                                 warn!(
@@ -384,6 +420,7 @@ mod tests {
             message_type: MessageType::Text,
             timestamp: 1234,
             tokens: vec!["rid-1".to_string(), "rid-2".to_string()],
+            mentions: Vec::new(),
         }
     }
 

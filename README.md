@@ -11,7 +11,7 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 - 消息可靠性：ACK/Error 回执、`(sender_id, client_id)` 服务端幂等、SQLite 文本与媒体离线 outbox 队列（重连自动补发）、消息编辑/撤回与 `/message/changes` 离线增量补偿、输入状态、持久化离线推送队列（设备 token + 指数退避重试，支持通用 Webhook 与极光 JPush 统一推送）与前台提醒
 - 服务端已读游标（`/message/read`）与跨实例事件/消息广播（Redis Pub/Sub）；在线状态区分登录会话与活跃 WebSocket 连接（`ws_online:*`）
 - WebSocket 统一二进制帧、rustls `ws/wss`、客户端自动重连与增量补偿；事件带 `actor_user_id` 并驱动在线状态
-- 数据层支持 PostgreSQL 或 MySQL（Cargo feature 选择）；启动自动执行版本化迁移（PostgreSQL v1~v6 / MySQL v1~v7，含消息幂等/变更、推送 outbox 与推送提供方标记），真实 PostgreSQL 18.7 与 MySQL 8.4 均已验证
+- 数据层支持 PostgreSQL 或 MySQL（Cargo feature 选择）；启动自动执行版本化迁移（PostgreSQL v1~v7 / MySQL 冻结在 v1~v7，含消息幂等/变更、推送 outbox/多实例租约、回复/提及/群公告字段），当前仅维护 PostgreSQL 并已验证；历史 MySQL 8.4 验证保留
 - 会话与缓存支持 Redis 或内存实现；登录失败限速支持 Redis 共享计数（多实例）或内存降级；对象存储支持 MinIO/S3 或本地文件存储
 - Rust 客户端核心：启动自动登录、HTTP/WS、AES-256-GCM 加密会话文件（旧 SQLite 明文会话自动迁移）、SQLite `user_version` 迁移（v3：媒体 outbox 与消息变更游标）、消息编辑/撤回离线补偿、异步阻塞隔离、头像安全缓存
 - Flutter 应用（`material_ui` + 中英文 i18n）：登录/注册、自动登录、会话、通讯录（好友/群组/好友申请/群管理）、聊天（文本/媒体/编辑撤回/输入状态/错误提示/群成员名/原生文件选择器）、个人页（头像/资料/改密）、重连状态横幅、服务器设置与语言切换；关键路径 widget 测试覆盖登录、聊天发送/输入状态与消息气泡
@@ -52,7 +52,7 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 
 - Rust edition 2024，始终跟随最新 stable（`rust-toolchain.toml` 为 `channel = "stable"`，CI 安装最新 stable）
 - Flutter stable（当前容器为 3.50.3 / Dart 3.14.3）与 `flutter_rust_bridge` 2.13.0（用于构建客户端）
-- PostgreSQL 或 MySQL
+- PostgreSQL（当前主维护；MySQL feature 冻结保留）
 - Redis（默认 feature 启用）
 - S3 兼容对象存储（默认）或本地文件存储（`[local].enabled = true`）；本地开发 compose 使用社区兼容分支 `pgsty/silo` 替代已下架的 MinIO 镜像
 - Python 3.11+（运行数据库初始化脚本）
@@ -138,7 +138,7 @@ flutter run -d linux    # 或目标平台
 - 开发规范：[docs/development.md](docs/development.md)
 - 迭代计划与问题：[docs/iteration-plan.md](docs/iteration-plan.md)
 - 后续改进方向：[docs/improvement-directions.md](docs/improvement-directions.md)
-- 当前迭代计划：[docs/next-iteration-plan.md](docs/next-iteration-plan.md)
+- 当前迭代计划（已完成）：[docs/next-iteration-plan.md](docs/next-iteration-plan.md)
 - 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
 
 欢迎提 PR、Issue！

@@ -1,8 +1,9 @@
 //! 跨实例事件/消息广播总线。
 //!
 //! 单实例（未启用 redis-support feature）时仅做本地投递；启用 Redis 后通过
-//! Redis Pub/Sub 将同一帧广播给其他实例，由各实例向本机在线会话投递。
+//! Redis Pub/Sub 将同一帧广播给其他实例，由各实例用本地在线索引批量投递。
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::extract::ws::Message;
 #[cfg(feature = "redis-support")]
@@ -10,6 +11,7 @@ use log::{debug, warn};
 #[cfg(feature = "redis-support")]
 use serde::{Deserialize, Serialize};
 
+use crate::metrics::METRICS;
 use crate::session::{SessionConfig, SessionManagerTrait};
 
 #[cfg(feature = "redis-support")]
@@ -70,7 +72,7 @@ impl EventBus {
         Ok(bus)
     }
 
-    /// 向目标用户集合广播二进制协议帧：本机立即投递，并发布给其他实例。
+    /// 向目标用户集合广播二进制协议帧：本地批量投递，并向其他实例发布一次 Pub/Sub。
     pub async fn broadcast_frame(
         &self,
         sessions: &Arc<dyn SessionManagerTrait<Config = SessionConfig>>,
@@ -80,10 +82,10 @@ impl EventBus {
         if recipients.is_empty() {
             return;
         }
+        let start = Instant::now();
         let msg = Message::Binary(frame.clone().into());
-        for user_id in recipients {
-            sessions.send_to_user(*user_id, msg.clone()).await;
-        }
+        sessions.send_to_users(recipients, msg).await;
+        METRICS.broadcast(recipients.len(), start.elapsed().as_millis() as u64);
 
         #[cfg(feature = "redis-support")]
         if let Some(redis) = &self.redis {
@@ -103,7 +105,7 @@ impl EventBus {
         }
     }
 
-    /// 启动 Redis 订阅任务，接收其他实例发布的广播并投递给本机会话。
+    /// 启动 Redis 订阅任务，接收其他实例发布的广播并批量投递给本机会话。
     pub fn spawn_subscriber(&self, sessions: Arc<dyn SessionManagerTrait<Config = SessionConfig>>) {
         #[cfg(feature = "redis-support")]
         if let Some(redis) = self.redis.clone() {
@@ -140,9 +142,9 @@ impl EventBus {
                                     continue;
                                 }
                                 let frame_msg = Message::Binary(envelope.frame.into());
-                                for user_id in envelope.recipients {
-                                    sessions.send_to_user(user_id, frame_msg.clone()).await;
-                                }
+                                sessions
+                                    .send_to_users(&envelope.recipients, frame_msg)
+                                    .await;
                             }
                         }
                         Err(e) => warn!("连接跨实例广播订阅失败: {}", e),

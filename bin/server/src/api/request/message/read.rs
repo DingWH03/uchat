@@ -1,8 +1,7 @@
-// api/request/messages.rs
-
+//! 消息历史查询与已读游标。
 use std::collections::HashMap;
 
-use super::Request;
+use super::super::Request;
 use log::error;
 use uchat_model::{IdMessagePair, SessionMessage, request::RequestResponse};
 
@@ -35,7 +34,7 @@ impl Request {
         match self.db.get_messages(sender, receiver, offset).await {
             Ok(list) => RequestResponse::ok("获取成功", list),
             Err(e) => {
-                error!("获取群聊聊天记录失败，检查数据库错误: {}", e);
+                error!("获取私聊聊天记录失败，检查数据库错误: {}", e);
                 RequestResponse::err("服务器内部错误")
             }
         }

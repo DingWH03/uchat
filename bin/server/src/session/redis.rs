@@ -161,7 +161,7 @@ impl SessionManagerTrait for RedisSessionManager {
         session_id: &str,
         sender: UnboundedSender<Message>,
     ) {
-        self.sender_store.insert(session_id, sender);
+        self.sender_store.insert(user_id, session_id, sender);
         if let Err(e) = self
             .redis
             .sadd(&format!("ws_online:{}", user_id), session_id)
@@ -207,13 +207,12 @@ impl SessionManagerTrait for RedisSessionManager {
     }
 
     async fn send_to_user(&self, user_id: u32, msg: Message) {
-        if let Ok(session_ids) = self
-            .redis
-            .smembers(&format!("user_sessions:{}", user_id))
-            .await
-        {
-            self.sender_store.broadcast(&session_ids, msg);
-        }
+        // 仅投递到本实例连接；跨实例由 EventBus 单次 Pub/Sub 分发。
+        self.sender_store.send_to_user(user_id, msg);
+    }
+
+    async fn send_to_users(&self, user_ids: &[u32], msg: Message) {
+        self.sender_store.send_to_users(user_ids, msg);
     }
 
     async fn send_to_session(&self, session_id: &str, msg: Message) {

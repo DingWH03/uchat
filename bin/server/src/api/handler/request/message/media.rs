@@ -1,9 +1,13 @@
 use axum::{Extension, extract::multipart::Multipart, response::IntoResponse};
 use axum_extra::extract::TypedHeader;
+use bytes::{Bytes, BytesMut};
 use headers::Cookie;
 use log::warn;
 
-use crate::{api::handler::auth::auth_with_session, server::AppState};
+use crate::api::handler::auth::auth_with_session;
+use crate::api::request::utils::MAX_MEDIA_BYTES;
+use crate::metrics::METRICS;
+use crate::server::AppState;
 
 /// 上传并发送媒体消息（multipart: peer_id, is_group, file）。
 /// 上传并发送媒体消息（multipart: peer_id / is_group / file）
@@ -27,11 +31,11 @@ pub async fn handle_send_media(
     auth_with_session(&state, &cookies, move |req, uid| async move {
         let mut peer_id: Option<u32> = None;
         let mut is_group: Option<bool> = None;
-        let mut file: Option<(String, axum::body::Bytes)> = None;
+        let mut file: Option<(String, Bytes)> = None;
 
         loop {
             match multipart.next_field().await {
-                Ok(Some(field)) => {
+                Ok(Some(mut field)) => {
                     let name = field.name().unwrap_or("").to_string();
                     match name.as_str() {
                         "peer_id" => {
@@ -54,13 +58,24 @@ pub async fn handle_send_media(
                         }
                         "file" => {
                             let file_name = field.file_name().unwrap_or("file").to_string();
-                            match field.bytes().await {
-                                Ok(bytes) => file = Some((file_name, bytes)),
-                                Err(e) => {
-                                    warn!("读取媒体文件失败: {}", e);
-                                    return uchat_model::request::RequestResponse::<uchat_model::SessionMessage>::bad_request("读取上传文件失败");
+                            let mut buf = BytesMut::new();
+                            loop {
+                                match field.chunk().await {
+                                    Ok(Some(chunk)) => {
+                                        if buf.len().saturating_add(chunk.len()) > MAX_MEDIA_BYTES {
+                                            METRICS.media_rejected();
+                                            return uchat_model::request::RequestResponse::<uchat_model::SessionMessage>::bad_request("媒体文件大小超出限制（最大 25 MiB）");
+                                        }
+                                        buf.extend_from_slice(&chunk);
+                                    }
+                                    Ok(None) => break,
+                                    Err(e) => {
+                                        warn!("读取媒体文件失败: {}", e);
+                                        return uchat_model::request::RequestResponse::<uchat_model::SessionMessage>::bad_request("读取上传文件失败");
+                                    }
                                 }
                             }
+                            file = Some((file_name, buf.freeze()));
                         }
                         _ => {}
                     }

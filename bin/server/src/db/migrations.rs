@@ -33,6 +33,11 @@ const POSTGRES_MIGRATIONS: &[(i32, &str, &str)] = &[
         "push_provider",
         include_str!("../../migrations/postgres/0006_push_provider.sql"),
     ),
+    (
+        7,
+        "next_iteration",
+        include_str!("../../migrations/postgres/0007_next_iteration.sql"),
+    ),
 ];
 
 #[cfg_attr(not(feature = "mysql"), allow(dead_code))]

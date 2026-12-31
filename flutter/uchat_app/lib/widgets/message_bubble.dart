@@ -11,6 +11,8 @@ class MessageBubble extends StatelessWidget {
   final bool isMine;
   final String? avatarPath;
   final String? senderName;
+  final String? replyPreview;
+  final bool mentionedMe;
 
   const MessageBubble({
     super.key,
@@ -18,6 +20,8 @@ class MessageBubble extends StatelessWidget {
     required this.isMine,
     this.avatarPath,
     this.senderName,
+    this.replyPreview,
+    this.mentionedMe = false,
   });
 
   @override
@@ -26,17 +30,22 @@ class MessageBubble extends StatelessWidget {
     final timeStr = DateFormat.Hm().format(time);
     final colorScheme = Theme.of(context).colorScheme;
 
-    final bubbleColor = isMine
+    final bubbleColor = mentionedMe && !isMine
+        ? colorScheme.tertiaryContainer
+        : isMine
         ? colorScheme.primaryContainer
         : colorScheme.surfaceContainerHighest;
 
-    final alignment = isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
+    final alignment = isMine
+        ? CrossAxisAlignment.end
+        : CrossAxisAlignment.start;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
-        mainAxisAlignment:
-            isMine ? MainAxisAlignment.end : MainAxisAlignment.start,
+        mainAxisAlignment: isMine
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (!isMine) ...[
@@ -60,7 +69,10 @@ class MessageBubble extends StatelessWidget {
                     ),
                   ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
                   decoration: BoxDecoration(
                     color: bubbleColor,
                     borderRadius: BorderRadius.only(
@@ -73,13 +85,39 @@ class MessageBubble extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: alignment,
                     children: [
+                      if (replyPreview != null) ...[
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.surface.withValues(alpha: 0.6),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border(
+                              left: BorderSide(
+                                color: colorScheme.primary,
+                                width: 3,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            replyPreview!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ],
                       _buildContent(context, colorScheme),
                       const SizedBox(height: 4),
                       Text(
                         timeStr,
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              color: colorScheme.outline,
-                            ),
+                          color: colorScheme.outline,
+                        ),
                       ),
                     ],
                   ),

@@ -7,7 +7,7 @@ import 'frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `connection_state_name`, `event_to_dto`, `get_client`, `init_logging`, `replace_client`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`
 
 /// 将 Flutter UI 日志转发到前后端共享的持久化日志。
 void logMessage({
@@ -79,12 +79,50 @@ Future<void> sendMessage({required int receiver, required String message}) =>
       message: message,
     );
 
+Future<void> sendMessageWithReply({
+  required int receiver,
+  required String message,
+  BigInt? replyToMessageId,
+}) => RustLib.instance.api.crateApiSendMessageWithReply(
+  receiver: receiver,
+  message: message,
+  replyToMessageId: replyToMessageId,
+);
+
 Future<void> sendGroupMessage({
   required int groupId,
   required String message,
 }) => RustLib.instance.api.crateApiSendGroupMessage(
   groupId: groupId,
   message: message,
+);
+
+Future<void> sendGroupMessageWithMeta({
+  required int groupId,
+  required String message,
+  BigInt? replyToMessageId,
+  required List<int> mentions,
+}) => RustLib.instance.api.crateApiSendGroupMessageWithMeta(
+  groupId: groupId,
+  message: message,
+  replyToMessageId: replyToMessageId,
+  mentions: mentions,
+);
+
+Future<List<SearchMessageDto>> searchMessages({
+  required String query,
+  int? peerId,
+  bool? isGroup,
+  PlatformInt64? beforeTs,
+  BigInt? beforeId,
+  required int limit,
+}) => RustLib.instance.api.crateApiSearchMessages(
+  query: query,
+  peerId: peerId,
+  isGroup: isGroup,
+  beforeTs: beforeTs,
+  beforeId: beforeId,
+  limit: limit,
 );
 
 Future<ContactListDto> getContactsLocal() =>
@@ -98,6 +136,33 @@ Future<void> addFriend({required int userId}) =>
 
 Future<int> createGroup({required String name, required List<int> members}) =>
     RustLib.instance.api.crateApiCreateGroup(name: name, members: members);
+
+Future<String> getGroupInfoJson({required int groupId}) =>
+    RustLib.instance.api.crateApiGetGroupInfoJson(groupId: groupId);
+
+Future<void> joinGroup({required int groupId}) =>
+    RustLib.instance.api.crateApiJoinGroup(groupId: groupId);
+
+Future<String> getGroupJoinRequestsJson({required int groupId}) =>
+    RustLib.instance.api.crateApiGetGroupJoinRequestsJson(groupId: groupId);
+
+Future<void> reviewGroupJoinRequest({
+  required int groupId,
+  required int userId,
+  required bool approve,
+}) => RustLib.instance.api.crateApiReviewGroupJoinRequest(
+  groupId: groupId,
+  userId: userId,
+  approve: approve,
+);
+
+Future<void> updateGroupAnnouncement({
+  required int groupId,
+  required String announcement,
+}) => RustLib.instance.api.crateApiUpdateGroupAnnouncement(
+  groupId: groupId,
+  announcement: announcement,
+);
 
 Future<List<ConversationDto>> getConversations() =>
     RustLib.instance.api.crateApiGetConversations();
@@ -229,6 +294,8 @@ class ChatMessageDto {
   final String message;
   final PlatformInt64 timestamp;
   final String messageType;
+  final BigInt? replyToMessageId;
+  final Uint32List mentions;
 
   const ChatMessageDto({
     required this.messageId,
@@ -236,6 +303,8 @@ class ChatMessageDto {
     required this.message,
     required this.timestamp,
     required this.messageType,
+    this.replyToMessageId,
+    required this.mentions,
   });
 
   @override
@@ -244,7 +313,9 @@ class ChatMessageDto {
       senderId.hashCode ^
       message.hashCode ^
       timestamp.hashCode ^
-      messageType.hashCode;
+      messageType.hashCode ^
+      replyToMessageId.hashCode ^
+      mentions.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -255,7 +326,9 @@ class ChatMessageDto {
           senderId == other.senderId &&
           message == other.message &&
           timestamp == other.timestamp &&
-          messageType == other.messageType;
+          messageType == other.messageType &&
+          replyToMessageId == other.replyToMessageId &&
+          mentions == other.mentions;
 }
 
 class ClientEventDto {
@@ -418,6 +491,57 @@ class GroupDto {
           runtimeType == other.runtimeType &&
           groupId == other.groupId &&
           title == other.title;
+}
+
+class SearchMessageDto {
+  final int peerId;
+  final bool isGroup;
+  final BigInt messageId;
+  final int senderId;
+  final String message;
+  final PlatformInt64 timestamp;
+  final String messageType;
+  final BigInt? replyToMessageId;
+  final Uint32List mentions;
+
+  const SearchMessageDto({
+    required this.peerId,
+    required this.isGroup,
+    required this.messageId,
+    required this.senderId,
+    required this.message,
+    required this.timestamp,
+    required this.messageType,
+    this.replyToMessageId,
+    required this.mentions,
+  });
+
+  @override
+  int get hashCode =>
+      peerId.hashCode ^
+      isGroup.hashCode ^
+      messageId.hashCode ^
+      senderId.hashCode ^
+      message.hashCode ^
+      timestamp.hashCode ^
+      messageType.hashCode ^
+      replyToMessageId.hashCode ^
+      mentions.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SearchMessageDto &&
+          runtimeType == other.runtimeType &&
+          peerId == other.peerId &&
+          isGroup == other.isGroup &&
+          messageId == other.messageId &&
+          senderId == other.senderId &&
+          message == other.message &&
+          timestamp == other.timestamp &&
+          messageType == other.messageType &&
+          replyToMessageId == other.replyToMessageId &&
+          mentions == other.mentions;
 }
 
 class UserInfoDto {

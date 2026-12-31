@@ -71,6 +71,7 @@ fn client_message_roundtrip_and_limits() {
         client_id: 1001,
         receiver: 42,
         message: "hello 世界".to_string(),
+        reply_to_message_id: Some(77),
     };
     let frame = private.to_frame().unwrap();
     match ClientMessage::from_frame(&frame).unwrap() {
@@ -78,10 +79,12 @@ fn client_message_roundtrip_and_limits() {
             client_id,
             receiver,
             message,
+            reply_to_message_id,
         } => {
             assert_eq!(client_id, 1001);
             assert_eq!(receiver, 42);
             assert_eq!(message, "hello 世界");
+            assert_eq!(reply_to_message_id, Some(77));
         }
         other => panic!("unexpected message: {other:?}"),
     }
@@ -90,6 +93,8 @@ fn client_message_roundtrip_and_limits() {
         client_id: 1002,
         group_id: 9,
         message: "group".to_string(),
+        reply_to_message_id: None,
+        mentions: vec![1, 2],
     };
     let frame = group.to_frame().unwrap();
     match ClientMessage::from_frame(&frame).unwrap() {
@@ -97,10 +102,14 @@ fn client_message_roundtrip_and_limits() {
             client_id,
             group_id,
             message,
+            reply_to_message_id,
+            mentions,
         } => {
             assert_eq!(client_id, 1002);
             assert_eq!(group_id, 9);
             assert_eq!(message, "group");
+            assert_eq!(reply_to_message_id, None);
+            assert_eq!(mentions, vec![1, 2]);
         }
         other => panic!("unexpected message: {other:?}"),
     }
@@ -173,6 +182,7 @@ fn server_message_roundtrip_and_limits() {
         receiver: 2,
         message: "hi".to_string(),
         timestamp: 1_700_000_000_000,
+        reply_to_message_id: Some(55),
     };
     let frame = private.to_frame().unwrap();
     match ServerMessage::from_frame(&frame).unwrap() {
@@ -182,12 +192,14 @@ fn server_message_roundtrip_and_limits() {
             receiver,
             message,
             timestamp,
+            reply_to_message_id,
         } => {
             assert_eq!(message_id, 123);
             assert_eq!(sender, 1);
             assert_eq!(receiver, 2);
             assert_eq!(message, "hi");
             assert_eq!(timestamp, 1_700_000_000_000);
+            assert_eq!(reply_to_message_id, Some(55));
         }
         other => panic!("unexpected message: {other:?}"),
     }
@@ -198,16 +210,22 @@ fn server_message_roundtrip_and_limits() {
         group_id: 3,
         message: "group".to_string(),
         timestamp: 10,
+        reply_to_message_id: Some(1),
+        mentions: vec![9, 10],
     };
     let frame = group.to_frame().unwrap();
     match ServerMessage::from_frame(&frame).unwrap() {
         ServerMessage::SendGroupMessage {
             message_id,
             group_id,
+            reply_to_message_id,
+            mentions,
             ..
         } => {
             assert_eq!(message_id, 5);
             assert_eq!(group_id, 3);
+            assert_eq!(reply_to_message_id, Some(1));
+            assert_eq!(mentions, vec![9, 10]);
         }
         other => panic!("unexpected message: {other:?}"),
     }

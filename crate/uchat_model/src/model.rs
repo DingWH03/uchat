@@ -52,6 +52,8 @@ pub struct GroupSimpleInfo {
 pub struct GroupDetailedInfo {
     pub group_id: GroupId,
     pub title: String,
+    #[serde(default)]
+    pub announcement: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -61,6 +63,12 @@ pub struct SessionMessage {
     pub sender_id: UserId,
     pub message: String,
     pub timestamp: Timestamp,
+    /// 被回复消息的 ID（无则为 None）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply_to_message_id: Option<MessageId>,
+    /// 被 @ 提及的群成员 ID 列表（仅群聊使用）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mentions: Vec<UserId>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -284,6 +292,27 @@ pub struct GroupMemberRemoval {
 pub struct GroupNameUpdate {
     pub group_id: GroupId,
     pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct GroupAnnouncementUpdate {
+    pub group_id: GroupId,
+    pub announcement: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct GroupJoinRequestInfo {
+    pub user_id: UserId,
+    pub username: String,
+    pub avatar_url: String,
+    pub created_at: Timestamp,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct GroupJoinRequestReview {
+    pub group_id: GroupId,
+    pub user_id: UserId,
+    pub approve: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

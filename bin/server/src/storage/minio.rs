@@ -48,8 +48,14 @@ impl MinioStorage {
 
 #[async_trait]
 impl ObjectStorage for MinioStorage {
-    async fn upload(&self, object_path: &str, data: &[u8], content_type: &str) -> Result<String> {
-        let body = ByteStream::from(data.to_vec());
+    async fn upload(
+        &self,
+        object_path: &str,
+        data: &bytes::Bytes,
+        content_type: &str,
+    ) -> Result<String> {
+        // Bytes 克隆为引用计数共享，避免再次复制整块媒体数据。
+        let body = ByteStream::from(data.clone());
 
         self.client
             .put_object()

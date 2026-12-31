@@ -40,8 +40,10 @@ use crate::api::handler::request::group::join_group::__path_handle_join_group;
 use crate::api::handler::request::group::leave_group::__path_handle_leave_group;
 use crate::api::handler::request::group::list_group::__path_handle_list_group;
 use crate::api::handler::request::group::manage::{
-    __path_handle_group_members_detail, __path_handle_remove_group_member,
-    __path_handle_set_group_role, __path_handle_update_group_name,
+    __path_handle_group_join_requests, __path_handle_group_members_detail,
+    __path_handle_remove_group_member, __path_handle_review_group_join_request,
+    __path_handle_set_group_role, __path_handle_update_group_announcement,
+    __path_handle_update_group_name,
 };
 use crate::api::handler::request::group::members_group::__path_handle_members_group;
 use crate::api::handler::request::message::group::__path_handle_get_all_group_messages_after_timestamp;
@@ -87,7 +89,9 @@ use utoipa::OpenApi;
         handle_info_friend, handle_add_friend, handle_list_friend, handle_list_friend_with_status, handle_get_status_by_userid,
         handle_creat_group, handle_info_group, handle_join_group, handle_leave_group, handle_list_group, handle_members_group,
         handle_get_friend_requests, handle_accept_friend_request, handle_reject_friend_request, handle_delete_friend,
-        handle_group_members_detail, handle_update_group_name, handle_remove_group_member, handle_set_group_role,
+        handle_group_members_detail, handle_update_group_name, handle_update_group_announcement,
+        handle_group_join_requests, handle_review_group_join_request,
+        handle_remove_group_member, handle_set_group_role,
         handle_send_media, handle_mark_read, handle_get_read, handle_get_message_changes, handle_register_push_token, handle_unregister_push_token, handle_healthz, handle_readyz,
         // 下面都是manager接口，即必须管理员权限才能访问的api
         // ----------------message----------------
@@ -116,6 +120,10 @@ use utoipa::OpenApi;
             uchat_model::FriendRequestInfo,
             uchat_model::GroupMemberInfo,
             uchat_model::GroupNameUpdate,
+            uchat_model::GroupAnnouncementUpdate,
+            uchat_model::GroupJoinRequestInfo,
+            uchat_model::GroupJoinRequestReview,
+            uchat_model::GroupDetailedInfo,
             uchat_model::GroupMemberRemoval,
             uchat_model::GroupRoleUpdate,
             uchat_model::MarkConversationRead,

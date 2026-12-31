@@ -1,10 +1,11 @@
 use log::{error, warn};
 use uchat_model::{
-    GroupDetailedInfo, GroupMemberInfo, GroupSimpleInfo, UserSimpleInfo, request::RequestResponse,
+    GroupDetailedInfo, GroupJoinRequestInfo, GroupMemberInfo, GroupSimpleInfo, UserSimpleInfo,
+    request::RequestResponse,
 };
 
 use super::Request;
-use super::utils::{MAX_GROUP_MEMBERS, validate_group_name};
+use super::utils::{MAX_GROUP_MEMBERS, validate_announcement, validate_group_name};
 
 impl Request {
     /// 判断用户是否为群成员（经由缓存查询，群成员变更时缓存失效）。
@@ -49,16 +50,101 @@ impl Request {
             }
         }
     }
-    /// 用户申请加入群聊
+    /// 用户提交加入群聊申请（需群主/管理员审批）。
     pub async fn join_group(&self, user_id: u32, group_id: u32) -> RequestResponse<()> {
-        match self.db.join_group(user_id, group_id).await {
-            Ok(_) => {
-                self.cache.invalidate_group_members(group_id).await;
-                RequestResponse::ok("加入成功", ())
-            }
+        match self.db.get_groupinfo(group_id).await {
+            Ok(Some(_)) => {}
+            Ok(None) => return RequestResponse::not_found(),
             Err(e) => {
-                error!("加入群聊失败：{}", e);
-                RequestResponse::bad_request("群聊不存在或服务器错误")
+                error!("查询群聊 {} 失败: {}", group_id, e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        }
+        match self.db.get_group_member_role(group_id, user_id).await {
+            Ok(Some(_)) => return RequestResponse::bad_request("你已在群聊中"),
+            Ok(None) => {}
+            Err(e) => {
+                error!("查询群成员关系失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        }
+        match self.db.create_group_join_request(group_id, user_id).await {
+            Ok(()) => RequestResponse::ok("申请已提交，等待管理员审批", ()),
+            Err(e) => {
+                error!("提交加入群聊申请失败：{}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
+    }
+
+    async fn ensure_group_admin_or_owner(
+        &self,
+        group_id: u32,
+        user_id: u32,
+    ) -> RequestResponse<()> {
+        match self.db.get_group_member_role(group_id, user_id).await {
+            Ok(Some(role)) if role == "owner" || role == "admin" => RequestResponse::ok("", ()),
+            Ok(_) => RequestResponse::forbidden(),
+            Err(e) => {
+                error!("查询群成员角色失败: {}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
+    }
+
+    /// 待审批的入群申请列表（仅群主/管理员）。
+    pub async fn get_group_join_requests(
+        &self,
+        user_id: u32,
+        group_id: u32,
+    ) -> RequestResponse<Vec<GroupJoinRequestInfo>> {
+        let check = self.ensure_group_admin_or_owner(group_id, user_id).await;
+        if !check.status {
+            return RequestResponse::forbidden();
+        }
+        match self.db.get_group_join_requests(group_id).await {
+            Ok(list) => RequestResponse::ok("获取成功", list),
+            Err(e) => {
+                error!("获取群加入申请失败: {}", e);
+                RequestResponse::err("服务器内部错误")
+            }
+        }
+    }
+
+    /// 审批入群申请（仅群主/管理员）。
+    pub async fn review_group_join_request(
+        &self,
+        user_id: u32,
+        group_id: u32,
+        target_user_id: u32,
+        approve: bool,
+    ) -> RequestResponse<()> {
+        let check = self.ensure_group_admin_or_owner(group_id, user_id).await;
+        if !check.status {
+            return RequestResponse::forbidden();
+        }
+        match self
+            .db
+            .review_group_join_request(group_id, target_user_id, approve)
+            .await
+        {
+            Ok(()) => {
+                if approve {
+                    self.cache.invalidate_group_members(group_id).await;
+                }
+                RequestResponse::ok(
+                    if approve {
+                        "已同意加入申请"
+                    } else {
+                        "已拒绝加入申请"
+                    },
+                    (),
+                )
+            }
+            Err(crate::db::error::DBError::NotFound) => RequestResponse::not_found(),
+            Err(e) => {
+                error!("审批群加入申请失败: {}", e);
+                RequestResponse::err("服务器内部错误")
             }
         }
     }
@@ -89,6 +175,54 @@ impl Request {
             Err(e) => {
                 error!("退出群聊失败：{}", e);
                 RequestResponse::bad_request("群聊不存在或服务器错误")
+            }
+        }
+    }
+
+    /// 修改群公告（仅群主/管理员）。
+    pub async fn update_group_announcement(
+        &self,
+        user_id: u32,
+        group_id: u32,
+        announcement: &str,
+    ) -> RequestResponse<()> {
+        let announcement = match validate_announcement(announcement) {
+            Ok(text) => text,
+            Err(message) => return RequestResponse::bad_request(message),
+        };
+        let check = self.ensure_group_admin_or_owner(group_id, user_id).await;
+        if !check.status {
+            return RequestResponse::forbidden();
+        }
+        match self
+            .db
+            .update_group_announcement(group_id, &announcement)
+            .await
+        {
+            Ok(()) => {
+                let ev = uchat_model::event::Event {
+                    event_id: uchat_model::event::Event::next_id(),
+                    timestamp: chrono::Utc::now().timestamp_millis(),
+                    actor_kind: uchat_model::event::ActorKind::Group,
+                    actor_user_id: Some(user_id),
+                    actor_group_id: Some(group_id),
+                    event_kind: uchat_model::event::EventKind::UpdateProfile,
+                    content: Some(uchat_model::event::EventContent::UpdateProfile(
+                        uchat_model::event::content::private::ProfileInfo {
+                            user_id: None,
+                            group_id: Some(group_id),
+                        },
+                    )),
+                };
+                if let Err(e) = self.group_event_broadcast(group_id, ev.to_public()).await {
+                    error!("广播群 {} 公告更新事件失败: {}", group_id, e);
+                }
+                RequestResponse::ok("修改成功", ())
+            }
+            Err(crate::db::error::DBError::NotFound) => RequestResponse::not_found(),
+            Err(e) => {
+                error!("修改群公告失败: {}", e);
+                RequestResponse::err("服务器内部错误")
             }
         }
     }

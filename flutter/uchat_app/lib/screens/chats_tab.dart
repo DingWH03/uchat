@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/app_providers.dart';
 import '../widgets/conversation_tile.dart';
 import 'chat_screen.dart';
+import 'search_screen.dart';
 
 class ChatsTab extends ConsumerWidget {
   const ChatsTab({super.key});
@@ -19,6 +20,13 @@ class ChatsTab extends ConsumerWidget {
         title: Text(context.tr('会话')),
         actions: [
           IconButton(
+            icon: const Icon(Icons.search),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const SearchScreen())),
+            tooltip: context.tr('搜索消息'),
+          ),
+          IconButton(
             icon: const Icon(Icons.sync),
             onPressed: () => ref.read(conversationsProvider.notifier).refresh(),
             tooltip: context.tr('同步'),
@@ -31,10 +39,14 @@ class ChatsTab extends ConsumerWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text('$e', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              Text(
+                '$e',
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
               const SizedBox(height: 16),
               FilledButton(
-                onPressed: () => ref.read(conversationsProvider.notifier).refresh(),
+                onPressed: () =>
+                    ref.read(conversationsProvider.notifier).refresh(),
                 child: Text(context.tr('重试')),
               ),
             ],

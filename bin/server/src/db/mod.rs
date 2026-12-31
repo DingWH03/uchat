@@ -22,9 +22,9 @@ pub struct PushOutboxEntry {
 
 use uchat_model::{
     ConversationReadCursor, FriendRequestInfo, FullGroupMessage, FullPrivateMessage,
-    GroupDetailedInfo, GroupMemberInfo, GroupSimpleInfo, IdMessagePair, ManagerUserSimpleInfo,
-    MessageChange, MessageMeta, MessageType, PreviewPrivateMessage, RoleType, SessionMessage,
-    UpdateTimestamps, UserDetailedInfo, UserSimpleInfo,
+    GroupDetailedInfo, GroupJoinRequestInfo, GroupMemberInfo, GroupSimpleInfo, IdMessagePair,
+    ManagerUserSimpleInfo, MessageChange, MessageMeta, MessageType, PreviewPrivateMessage,
+    RoleType, SessionMessage, UpdateTimestamps, UserDetailedInfo, UserSimpleInfo,
     request::{PatchUserRequest, UpdateUserRequest},
 };
 
@@ -132,6 +132,38 @@ pub trait GroupDB: Send + Sync {
     ) -> Result<Vec<GroupMemberInfo>, DBError>;
     /// 修改群名称
     async fn update_group_name(&self, group_id: u32, title: &str) -> Result<(), DBError>;
+    /// 修改群公告
+    async fn update_group_announcement(
+        &self,
+        _group_id: u32,
+        _announcement: &str,
+    ) -> Result<(), DBError> {
+        Err(DBError::NotFound)
+    }
+    /// 提交群加入申请（已存在时保持幂等）
+    async fn create_group_join_request(
+        &self,
+        _group_id: u32,
+        _user_id: u32,
+    ) -> Result<(), DBError> {
+        Err(DBError::NotFound)
+    }
+    /// 查询群待审批加入申请
+    async fn get_group_join_requests(
+        &self,
+        _group_id: u32,
+    ) -> Result<Vec<GroupJoinRequestInfo>, DBError> {
+        Ok(Vec::new())
+    }
+    /// 审批群加入申请；approve=false 表示拒绝并删除申请
+    async fn review_group_join_request(
+        &self,
+        _group_id: u32,
+        _user_id: u32,
+        _approve: bool,
+    ) -> Result<(), DBError> {
+        Err(DBError::NotFound)
+    }
     /// 移除群成员
     async fn remove_group_member(&self, group_id: u32, user_id: u32) -> Result<(), DBError>;
     /// 设置群成员角色
@@ -278,6 +310,20 @@ pub trait MessageDB: Send + Sync {
         message: &str,
         client_id: u64,
     ) -> Result<(i64, u64, bool), DBError>;
+    /// 带回复/提及元数据的幂等消息写入（默认回退到不支持元数据的旧实现）。
+    async fn add_message_idempotent_with_meta(
+        &self,
+        sender: u32,
+        receiver: u32,
+        message_type: MessageType,
+        message: &str,
+        client_id: u64,
+        _reply_to_message_id: Option<u64>,
+        _mentions: &[u32],
+    ) -> Result<(i64, u64, bool), DBError> {
+        self.add_message_idempotent(sender, receiver, message_type, message, client_id)
+            .await
+    }
     /// 幂等添加群聊消息
     async fn add_group_message_idempotent(
         &self,
@@ -287,6 +333,20 @@ pub trait MessageDB: Send + Sync {
         message: &str,
         client_id: u64,
     ) -> Result<(i64, u64, bool), DBError>;
+    /// 带回复/@提及元数据的群聊幂等写入。
+    async fn add_group_message_idempotent_with_meta(
+        &self,
+        group_id: u32,
+        sender: u32,
+        message_type: MessageType,
+        message: &str,
+        client_id: u64,
+        _reply_to_message_id: Option<u64>,
+        _mentions: &[u32],
+    ) -> Result<(i64, u64, bool), DBError> {
+        self.add_group_message_idempotent(group_id, sender, message_type, message, client_id)
+            .await
+    }
     /// 获取指定用户可见的消息变更（私聊 + 所在群），按 (updated_at,id,is_group) 排序
     async fn get_message_changes(
         &self,
@@ -348,6 +408,20 @@ pub trait PushDB: Send + Sync {
     async fn list_push_tokens(&self, user_id: u32, provider: &str) -> Result<Vec<String>, DBError>;
     async fn enqueue_push(&self, user_id: u32, payload: &str, now: i64) -> Result<(), DBError>;
     async fn list_due_pushes(&self, now: i64, limit: u32) -> Result<Vec<PushOutboxEntry>, DBError>;
+    /// 多实例安全地领取到期推送任务并加租约；默认回退为无租约列表查询。
+    async fn claim_due_pushes(
+        &self,
+        _worker_id: &str,
+        now: i64,
+        _lease_until: i64,
+        limit: u32,
+    ) -> Result<Vec<PushOutboxEntry>, DBError> {
+        self.list_due_pushes(now, limit).await
+    }
+    /// 统计当前到期/积压推送数量（用于监控指标）。
+    async fn count_pending_pushes(&self, _now: i64) -> Result<u64, DBError> {
+        Ok(0)
+    }
     async fn mark_push_delivered(&self, id: u64) -> Result<(), DBError>;
     async fn mark_push_failed(
         &self,

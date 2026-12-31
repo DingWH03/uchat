@@ -1,7 +1,7 @@
 use crate::db::GroupDB;
 use crate::db::error::DBError;
 use crate::db::postgresql::PgSqlDB;
-use uchat_model::{GroupDetailedInfo, GroupSimpleInfo, UserSimpleInfo};
+use uchat_model::{GroupDetailedInfo, GroupJoinRequestInfo, GroupSimpleInfo, UserSimpleInfo};
 
 use anyhow::Result;
 use async_trait::async_trait;
@@ -10,16 +10,16 @@ use async_trait::async_trait;
 impl GroupDB for PgSqlDB {
     /// 根据group_id获取群聊详细信息
     async fn get_groupinfo(&self, group_id: u32) -> Result<Option<GroupDetailedInfo>, DBError> {
-        let row = sqlx::query!(
-            "SELECT id AS group_id, name AS title FROM ugroups WHERE id = $1",
-            group_id as i32
+        let row: Option<(i32, String, String)> = sqlx::query_as(
+            "SELECT id, name, COALESCE(announcement, '') FROM ugroups WHERE id = $1",
         )
+        .bind(group_id as i32)
         .fetch_optional(&self.pool)
         .await?;
-
-        Ok(row.map(|r| GroupDetailedInfo {
-            group_id: r.group_id as u32,
-            title: r.title,
+        Ok(row.map(|(id, title, announcement)| GroupDetailedInfo {
+            group_id: id as u32,
+            title,
+            announcement,
         }))
     }
 
@@ -226,6 +226,101 @@ impl GroupDB for PgSqlDB {
             .bind(user_id as i32)
             .execute(&self.pool)
             .await?;
+        Ok(())
+    }
+
+    async fn update_group_announcement(
+        &self,
+        group_id: u32,
+        announcement: &str,
+    ) -> Result<(), DBError> {
+        let result = sqlx::query("UPDATE ugroups SET announcement = $1 WHERE id = $2")
+            .bind(announcement)
+            .bind(group_id as i32)
+            .execute(&self.pool)
+            .await?;
+        if result.rows_affected() == 0 {
+            return Err(DBError::NotFound);
+        }
+        sqlx::query(
+            "UPDATE users SET groups_updated_at = NOW()
+             WHERE id IN (SELECT user_id FROM group_members WHERE group_id = $1)",
+        )
+        .bind(group_id as i32)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn create_group_join_request(&self, group_id: u32, user_id: u32) -> Result<(), DBError> {
+        sqlx::query(
+            "INSERT INTO group_join_requests (group_id, user_id)
+             VALUES ($1, $2)
+             ON CONFLICT (group_id, user_id) DO NOTHING",
+        )
+        .bind(group_id as i32)
+        .bind(user_id as i32)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn get_group_join_requests(
+        &self,
+        group_id: u32,
+    ) -> Result<Vec<GroupJoinRequestInfo>, DBError> {
+        let rows = sqlx::query(
+            "SELECT r.user_id, u.username, COALESCE(u.avatar_url, ''),
+                    COALESCE((EXTRACT(EPOCH FROM r.created_at) * 1000)::bigint, 0)
+             FROM group_join_requests r
+             JOIN users u ON u.id = r.user_id
+             WHERE r.group_id = $1
+             ORDER BY r.created_at ASC, r.user_id ASC",
+        )
+        .bind(group_id as i32)
+        .fetch_all(&self.pool)
+        .await?;
+        use sqlx::Row;
+        Ok(rows
+            .into_iter()
+            .map(|r| GroupJoinRequestInfo {
+                user_id: r.get::<i32, _>(0) as u32,
+                username: r.get::<String, _>(1),
+                avatar_url: r.get::<String, _>(2),
+                created_at: r.get::<i64, _>(3),
+            })
+            .collect())
+    }
+
+    async fn review_group_join_request(
+        &self,
+        group_id: u32,
+        user_id: u32,
+        approve: bool,
+    ) -> Result<(), DBError> {
+        let mut tx = self.pool.begin().await?;
+        let removed =
+            sqlx::query("DELETE FROM group_join_requests WHERE group_id = $1 AND user_id = $2")
+                .bind(group_id as i32)
+                .bind(user_id as i32)
+                .execute(&mut *tx)
+                .await?;
+        if removed.rows_affected() == 0 {
+            tx.rollback().await?;
+            return Err(DBError::NotFound);
+        }
+        if approve {
+            sqlx::query(
+                "INSERT INTO group_members (group_id, user_id, role)
+                 VALUES ($1, $2, 'member')
+                 ON CONFLICT (group_id, user_id) DO NOTHING",
+            )
+            .bind(group_id as i32)
+            .bind(user_id as i32)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 }

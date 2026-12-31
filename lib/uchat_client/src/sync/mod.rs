@@ -354,6 +354,8 @@ mod tests {
                 sender_id: 1,
                 message: "x".to_string(),
                 timestamp: ts,
+                reply_to_message_id: None,
+                mentions: Vec::new(),
             },
         }
     }

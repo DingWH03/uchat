@@ -28,7 +28,7 @@
 - [deployment.md](deployment.md)：服务端 deb/curl 脚本/tarball/Docker 部署、systemd、反向代理、客户端安装与 MySQL 构建说明。
 - [release-process.md](release-process.md)：版本/tag、Release 工作流、secrets、产物校验与发布步骤。
 - [improvement-directions.md](improvement-directions.md)：v1.0.2 之后服务端、客户端与工程发布的优先级改进方向。
-- [next-iteration-plan.md](next-iteration-plan.md)：当前进行中的性能优化与功能扩展迭代拆分（PostgreSQL-only 数据库策略）。
+- [next-iteration-plan.md](next-iteration-plan.md)：已完成的下一次性能优化与功能扩展迭代记录（PostgreSQL-only 数据库策略）。
 - [iteration-plan.md](iteration-plan.md)：活跃问题唯一登记入口，包含优先级/状态/编号规则、问题总表、建议执行批次与验收标准。
 - [feature-roadmap.md](feature-roadmap.md)：新功能候选池与产品路线想法，不混入活跃缺陷表。
 - [adr/README.md](adr/README.md)：架构决策记录索引、模板与状态约定。

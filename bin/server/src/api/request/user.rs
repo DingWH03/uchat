@@ -381,7 +381,11 @@ impl Request {
         // 上传到 MinIO（或其他实现）
         let result = self
             .storage
-            .upload(&object_path, file_bytes, content_type)
+            .upload(
+                &object_path,
+                &bytes::Bytes::copy_from_slice(file_bytes),
+                content_type,
+            )
             .await;
 
         let url = match result {

@@ -1,7 +1,8 @@
 use super::ApiClient;
 use uchat_model::{
-    GroupDetailedInfo, GroupMemberInfo, GroupMemberRemoval, GroupNameUpdate, GroupRoleUpdate,
-    GroupSimpleInfo, UserSimpleInfo,
+    GroupAnnouncementUpdate, GroupDetailedInfo, GroupJoinRequestInfo, GroupJoinRequestReview,
+    GroupMemberInfo, GroupMemberRemoval, GroupNameUpdate, GroupRoleUpdate, GroupSimpleInfo,
+    UserSimpleInfo,
     request::{CreateGroupRequest, GroupRequest},
 };
 
@@ -36,6 +37,57 @@ impl ApiClient {
         let resp = self
             .client
             .post(self.url("/group/join"))
+            .json(&body)
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
+    }
+
+    pub async fn get_group_join_requests(
+        &self,
+        group_id: u32,
+    ) -> anyhow::Result<Vec<GroupJoinRequestInfo>> {
+        let resp = self
+            .client
+            .get(self.url("/group/join/requests"))
+            .query(&GroupRequest { id: group_id })
+            .send()
+            .await?;
+        self.handle_response(resp).await
+    }
+
+    pub async fn review_group_join_request(
+        &self,
+        group_id: u32,
+        user_id: u32,
+        approve: bool,
+    ) -> anyhow::Result<()> {
+        let body = GroupJoinRequestReview {
+            group_id,
+            user_id,
+            approve,
+        };
+        let resp = self
+            .client
+            .post(self.url("/group/join/review"))
+            .json(&body)
+            .send()
+            .await?;
+        self.handle_empty_response(resp).await
+    }
+
+    pub async fn update_group_announcement(
+        &self,
+        group_id: u32,
+        announcement: &str,
+    ) -> anyhow::Result<()> {
+        let body = GroupAnnouncementUpdate {
+            group_id,
+            announcement: announcement.to_string(),
+        };
+        let resp = self
+            .client
+            .patch(self.url("/group/announcement"))
             .json(&body)
             .send()
             .await?;

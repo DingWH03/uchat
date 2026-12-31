@@ -482,6 +482,47 @@
     - `message`: string
     - `status`: boolean
 
+### /group/announcement
+
+- **方法**: PATCH
+- **标签**: request/group
+- **摘要**: 修改群公告（群主/管理员）
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `announcement`: string
+    - `group_id`: object
+- **响应**:
+  - **200**: 修改成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **400**: 公告非法
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /group/info
 
 - **方法**: GET
@@ -496,6 +537,7 @@
     - **返回结构**:
     - `code`: integer
     - `data`: object
+    - `announcement`: string
     - `group_id`: object
     - `title`: string
     - `message`: string
@@ -567,7 +609,7 @@
 
 - **方法**: POST
 - **标签**: request/group
-- **摘要**: 加入群组
+- **摘要**: 提交加入群组申请（需要群主/管理员审批）
 - **描述**:
 - **请求体**:
   - **application/json**:
@@ -596,6 +638,79 @@
     - `message`: string
     - `status`: boolean
   - **500**: 服务器错误
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /group/join/requests
+
+- **方法**: GET
+- **标签**: request/group
+- **摘要**: 待审批的入群申请（群主/管理员）
+- **描述**:
+- **参数**:
+  - **id** (query, integer, required):
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
+### /group/join/review
+
+- **方法**: POST
+- **标签**: request/group
+- **摘要**: 审批入群申请（群主/管理员）
+- **描述**:
+- **请求体**:
+  - **application/json**:
+    - **字段**:
+    - `approve`: boolean
+    - `group_id`: object
+    - `user_id`: object
+- **响应**:
+  - **200**: 审批成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **403**: 权限不足
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+  - **404**: 申请不存在
     - **返回类型**: `application/json`
     - **返回结构**:
     - `code`: integer
@@ -1711,9 +1826,11 @@
     - **返回结构**:
     - `code`: integer
     - `data`: object
+    - `mentions`: array
     - `message`: string
     - `message_id`: object
     - `message_type`: object
+    - `reply_to_message_id`: object
     - `sender_id`: object
     - `timestamp`: object
     - `message`: string

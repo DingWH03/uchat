@@ -28,6 +28,15 @@ pub struct OutboxMessage {
     pub message_type: String,
     pub file_name: Option<String>,
     pub payload: Option<Vec<u8>>,
+    pub reply_to_message_id: Option<u64>,
+    pub mentions: Vec<u32>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct MessageSearchHit {
+    pub peer_id: u32,
+    pub is_group: bool,
+    pub message: SessionMessage,
 }
 
 #[derive(Clone)]
@@ -36,7 +45,7 @@ pub struct Storage {
     conn: Arc<Mutex<Connection>>,
 }
 
-const SCHEMA_VERSION: i32 = 3;
+const SCHEMA_VERSION: i32 = 4;
 const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
 const MAX_AVATAR_CACHE_BYTES: u64 = 64 * 1024 * 1024;
 
@@ -137,6 +146,16 @@ impl Storage {
                  ALTER TABLE outbox ADD COLUMN payload BLOB;",
             )?;
             conn.pragma_update(None, "user_version", 3)?;
+            version = 3;
+        }
+        if version < 4 {
+            conn.execute_batch(
+                "ALTER TABLE messages ADD COLUMN reply_to_message_id INTEGER;
+                 ALTER TABLE messages ADD COLUMN mentions TEXT NOT NULL DEFAULT '[]';
+                 ALTER TABLE outbox ADD COLUMN reply_to_message_id INTEGER;
+                 ALTER TABLE outbox ADD COLUMN mentions TEXT NOT NULL DEFAULT '[]';",
+            )?;
+            conn.pragma_update(None, "user_version", 4)?;
         }
         Ok(())
     }
@@ -562,11 +581,13 @@ impl Storage {
         let mut last_message = String::new();
         for msg in messages {
             tx.execute(
-                "INSERT INTO messages (message_id, peer_id, is_group, sender_id, content, timestamp, message_type)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                "INSERT INTO messages (message_id, peer_id, is_group, sender_id, content, timestamp, message_type, reply_to_message_id, mentions)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                  ON CONFLICT(is_group, message_id) DO UPDATE SET
                    content = excluded.content,
-                   message_type = excluded.message_type",
+                   message_type = excluded.message_type,
+                   reply_to_message_id = excluded.reply_to_message_id,
+                   mentions = excluded.mentions",
                 params![
                     msg.message_id as i64,
                     peer_id,
@@ -575,6 +596,8 @@ impl Storage {
                     msg.message,
                     msg.timestamp,
                     msg.message_type.to_string(),
+                    msg.reply_to_message_id.and_then(|v| i64::try_from(v).ok()),
+                    mentions_to_json(&msg.mentions),
                 ],
             )?;
             let key = (msg.timestamp, msg.message_id);
@@ -610,7 +633,7 @@ impl Storage {
             let messages = match (before_ts, before_id) {
                 (Some(ts), Some(id)) => {
                     let mut stmt = conn.prepare(
-                        "SELECT message_id, sender_id, content, timestamp, message_type
+                        "SELECT message_id, sender_id, content, timestamp, message_type, reply_to_message_id, mentions
                          FROM messages
                          WHERE peer_id = ?1 AND is_group = ?2
                            AND (timestamp < ?3 OR (timestamp = ?3 AND message_id < ?4))
@@ -624,7 +647,7 @@ impl Storage {
                 }
                 (Some(ts), None) => {
                     let mut stmt = conn.prepare(
-                        "SELECT message_id, sender_id, content, timestamp, message_type
+                        "SELECT message_id, sender_id, content, timestamp, message_type, reply_to_message_id, mentions
                          FROM messages
                          WHERE peer_id = ?1 AND is_group = ?2 AND timestamp < ?3
                          ORDER BY timestamp DESC, message_id DESC LIMIT ?4",
@@ -637,7 +660,7 @@ impl Storage {
                 }
                 (None, _) => {
                     let mut stmt = conn.prepare(
-                        "SELECT message_id, sender_id, content, timestamp, message_type
+                        "SELECT message_id, sender_id, content, timestamp, message_type, reply_to_message_id, mentions
                          FROM messages
                          WHERE peer_id = ?1 AND is_group = ?2
                          ORDER BY timestamp DESC, message_id DESC LIMIT ?3",
@@ -663,7 +686,7 @@ impl Storage {
         self.run_blocking(move |conn| {
             let start = (offset * limit) as i64;
             let mut stmt = conn.prepare(
-                "SELECT message_id, sender_id, content, timestamp, message_type
+                "SELECT message_id, sender_id, content, timestamp, message_type, reply_to_message_id, mentions
                  FROM messages
                  WHERE peer_id = ?1 AND is_group = ?2
                  ORDER BY timestamp ASC, message_id ASC LIMIT ?3 OFFSET ?4",
@@ -761,6 +784,60 @@ impl Storage {
         self.upsert_contacts(contacts).await
     }
 
+    /// 本地消息搜索：关键字 + 可选会话过滤 + keyset 分页（按时间倒序）。
+    pub async fn search_messages(
+        &self,
+        query: &str,
+        peer_id: Option<u32>,
+        is_group: Option<bool>,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        limit: u32,
+    ) -> anyhow::Result<Vec<MessageSearchHit>> {
+        let trimmed = query.trim();
+        if trimmed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let escaped = trimmed
+            .replace('\\', "\\\\")
+            .replace('%', "\\%")
+            .replace('_', "\\_");
+        let pattern = format!("%{escaped}%");
+        let limit = limit.clamp(1, 100) as i64;
+        let before_id = before_id.and_then(|v| i64::try_from(v).ok());
+        self.run_blocking(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT peer_id, is_group, message_id, sender_id, content, timestamp,
+                        message_type, reply_to_message_id, mentions
+                 FROM messages
+                 WHERE content LIKE ?1 ESCAPE '\\'
+                   AND (?2 IS NULL OR peer_id = ?2)
+                   AND (?3 IS NULL OR is_group = ?3)
+                   AND (?4 IS NULL OR timestamp < ?4 OR
+                        (timestamp = ?4 AND message_id < COALESCE(?5, 9223372036854775807)))
+                 ORDER BY timestamp DESC, message_id DESC
+                 LIMIT ?6",
+            )?;
+            let rows = stmt.query_map(
+                params![
+                    pattern,
+                    peer_id,
+                    is_group.map(|v| if v { 1 } else { 0 }),
+                    before_ts,
+                    before_id,
+                    limit,
+                ],
+                map_search_row,
+            )?;
+            let mut result = Vec::new();
+            for row in rows {
+                result.push(row?);
+            }
+            Ok(result)
+        })
+        .await
+    }
+
     /// 应用消息变更（编辑/撤回）并推进变更游标，事务保证原子一致。
     pub async fn apply_message_changes(
         &self,
@@ -774,11 +851,13 @@ impl Storage {
                 let msg = &change.message;
                 tx.execute(
                     "INSERT INTO messages
-                       (message_id, peer_id, is_group, sender_id, content, timestamp, message_type)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                       (message_id, peer_id, is_group, sender_id, content, timestamp, message_type, reply_to_message_id, mentions)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                      ON CONFLICT(is_group, message_id) DO UPDATE SET
                        content = excluded.content,
-                       message_type = excluded.message_type",
+                       message_type = excluded.message_type,
+                       reply_to_message_id = excluded.reply_to_message_id,
+                       mentions = excluded.mentions",
                     params![
                         msg.message_id as i64,
                         change.peer_id,
@@ -787,6 +866,8 @@ impl Storage {
                         msg.message,
                         msg.timestamp,
                         msg.message_type.to_string(),
+                        msg.reply_to_message_id.and_then(|v| i64::try_from(v).ok()),
+                        mentions_to_json(&msg.mentions),
                     ],
                 )?;
                 tx.execute(
@@ -822,18 +903,37 @@ impl Storage {
         content: &str,
         created_at: i64,
     ) -> anyhow::Result<()> {
+        self.enqueue_message_outbox(client_id, peer_id, is_group, content, created_at, None, &[])
+            .await
+    }
+
+    pub async fn enqueue_message_outbox(
+        &self,
+        client_id: u64,
+        peer_id: u32,
+        is_group: bool,
+        content: &str,
+        created_at: i64,
+        reply_to_message_id: Option<u64>,
+        mentions: &[u32],
+    ) -> anyhow::Result<()> {
         let content = content.to_string();
+        let reply = reply_to_message_id.and_then(|v| i64::try_from(v).ok());
+        let mentions = mentions_to_json(mentions);
         self.run_blocking(move |conn| {
             conn.execute(
                 "INSERT OR REPLACE INTO outbox
-                 (client_id, peer_id, is_group, content, created_at, attempts, message_type)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 0, 'text')",
+                 (client_id, peer_id, is_group, content, created_at, attempts,
+                  message_type, reply_to_message_id, mentions)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 0, 'text', ?6, ?7)",
                 params![
                     client_id as i64,
                     peer_id,
                     is_group as i32,
                     content,
-                    created_at
+                    created_at,
+                    reply,
+                    mentions,
                 ],
             )?;
             Ok(())
@@ -898,7 +998,7 @@ impl Storage {
         self.run_blocking(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT client_id, peer_id, is_group, content, created_at, attempts,
-                        message_type, file_name, payload
+                        message_type, file_name, payload, reply_to_message_id, mentions
                  FROM outbox ORDER BY created_at ASC",
             )?;
             let rows = stmt.query_map([], |row| {
@@ -912,6 +1012,10 @@ impl Storage {
                     message_type: row.get(6)?,
                     file_name: row.get(7)?,
                     payload: row.get(8)?,
+                    reply_to_message_id: row
+                        .get::<_, Option<i64>>(9)?
+                        .and_then(|v| u64::try_from(v).ok()),
+                    mentions: mentions_from_json(&row.get::<_, String>(10)?),
                 })
             })?;
             let mut list = Vec::new();
@@ -936,7 +1040,7 @@ impl Storage {
             let tx = conn.unchecked_transaction()?;
             let existing = {
                 let mut stmt = tx.prepare(
-                    "SELECT message_id, sender_id, timestamp, message_type
+                    "SELECT message_id, sender_id, timestamp, message_type, reply_to_message_id, mentions
                      FROM messages
                      WHERE peer_id = ?1 AND is_group = ?2 AND message_id = ?3",
                 )?;
@@ -949,6 +1053,10 @@ impl Storage {
                         message: content.clone(),
                         timestamp: row.get(2)?,
                         message_type: type_str.parse().unwrap_or(MessageType::Text),
+                        reply_to_message_id: row
+                            .get::<_, Option<i64>>(4)?
+                            .and_then(|v| u64::try_from(v).ok()),
+                        mentions: mentions_from_json(&row.get::<_, String>(5)?),
                     })
                 } else {
                     None
@@ -1027,8 +1135,8 @@ impl Storage {
             // 直接复用当前外层事务写入。
             for msg in &store.messages {
                 tx.execute(
-                    "INSERT INTO messages (message_id, peer_id, is_group, sender_id, content, timestamp, message_type)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                    "INSERT INTO messages (message_id, peer_id, is_group, sender_id, content, timestamp, message_type, reply_to_message_id, mentions)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
                      ON CONFLICT(is_group, message_id) DO NOTHING",
                     params![
                         msg.message_id as i64,
@@ -1038,6 +1146,8 @@ impl Storage {
                         msg.message,
                         msg.timestamp,
                         msg.message_type.to_string(),
+                        msg.reply_to_message_id.and_then(|v| i64::try_from(v).ok()),
+                        mentions_to_json(&msg.mentions),
                     ],
                 )?;
             }
@@ -1126,13 +1236,46 @@ fn prune_avatar_cache(dir: &Path, max_bytes: u64) -> anyhow::Result<()> {
 fn map_message_row(row: &rusqlite::Row) -> rusqlite::Result<SessionMessage> {
     let message_type_str: String = row.get(4)?;
     let message_type = message_type_str.parse().unwrap_or(MessageType::Text);
+    let mentions_json: String = row.get(6)?;
     Ok(SessionMessage {
         message_id: row.get::<_, i64>(0)? as u64,
         sender_id: row.get(1)?,
         message: row.get(2)?,
         timestamp: row.get(3)?,
         message_type,
+        reply_to_message_id: row
+            .get::<_, Option<i64>>(5)?
+            .and_then(|v| u64::try_from(v).ok()),
+        mentions: mentions_from_json(&mentions_json),
     })
+}
+
+fn map_search_row(row: &rusqlite::Row) -> rusqlite::Result<MessageSearchHit> {
+    let message_type_str: String = row.get(6)?;
+    let mentions_json: String = row.get(8)?;
+    Ok(MessageSearchHit {
+        peer_id: row.get(0)?,
+        is_group: row.get::<_, i32>(1)? != 0,
+        message: SessionMessage {
+            message_id: row.get::<_, i64>(2)? as u64,
+            sender_id: row.get(3)?,
+            message: row.get(4)?,
+            timestamp: row.get(5)?,
+            message_type: message_type_str.parse().unwrap_or(MessageType::Text),
+            reply_to_message_id: row
+                .get::<_, Option<i64>>(7)?
+                .and_then(|v| u64::try_from(v).ok()),
+            mentions: mentions_from_json(&mentions_json),
+        },
+    })
+}
+
+fn mentions_to_json(mentions: &[u32]) -> String {
+    serde_json::to_string(mentions).unwrap_or_else(|_| "[]".to_string())
+}
+
+fn mentions_from_json(value: &str) -> Vec<u32> {
+    serde_json::from_str(value).unwrap_or_default()
 }
 
 fn collect_messages(
@@ -1178,6 +1321,8 @@ mod tests {
             sender_id: 1,
             message: text.to_string(),
             timestamp,
+            reply_to_message_id: None,
+            mentions: Vec::new(),
         }
     }
 
@@ -1515,6 +1660,90 @@ mod tests {
         assert_eq!(media[0].payload.as_deref(), Some(b"png-bytes".as_slice()));
         storage.remove_outbox(43).await.unwrap();
         assert!(storage.list_outbox().await.unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn reply_and_mentions_roundtrip_and_search() {
+        let (storage, dir) = temp_storage().await;
+        let mut first = msg(1, 1000, "hello 100% world");
+        first.reply_to_message_id = Some(99);
+        first.mentions = vec![2, 3];
+        let mut second = msg(2, 2000, "second msg");
+        second.sender_id = 2;
+        storage
+            .upsert_messages(7, true, &[first.clone(), second])
+            .await
+            .unwrap();
+        let loaded = storage
+            .query_messages(7, true, None, None, 10)
+            .await
+            .unwrap();
+        assert_eq!(loaded[0].reply_to_message_id, Some(99));
+        assert_eq!(loaded[0].mentions, vec![2, 3]);
+
+        // 编辑内容后保留回复/提及元数据。
+        let updated = storage
+            .update_message_content(7, true, 1, "edited 100% world")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(updated.reply_to_message_id, Some(99));
+        assert_eq!(updated.mentions, vec![2, 3]);
+
+        // 关键字搜索需转义 LIKE 通配符，并支持会话过滤与分页。
+        let hit = storage
+            .search_messages("100%", Some(7), Some(true), None, None, 10)
+            .await
+            .unwrap();
+        assert_eq!(hit.len(), 1);
+        assert_eq!(hit[0].message.message_id, 1);
+        assert!(
+            storage
+                .search_messages("100%", Some(8), Some(true), None, None, 10)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let page1 = storage
+            .search_messages("msg", None, None, None, None, 1)
+            .await
+            .unwrap();
+        assert_eq!(page1.len(), 1);
+        assert_eq!(page1[0].message.message_id, 2);
+        let page2 = storage
+            .search_messages(
+                "msg",
+                None,
+                None,
+                Some(page1[0].message.timestamp),
+                Some(page1[0].message.message_id),
+                10,
+            )
+            .await
+            .unwrap();
+        assert!(page2.is_empty());
+        assert!(
+            storage
+                .search_messages("   ", None, None, None, None, 10)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn outbox_persists_reply_and_mentions() {
+        let (storage, dir) = temp_storage().await;
+        storage
+            .enqueue_message_outbox(77, 9, true, "hi @bob", 456, Some(12), &[3, 4])
+            .await
+            .unwrap();
+        let list = storage.list_outbox().await.unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].reply_to_message_id, Some(12));
+        assert_eq!(list[0].mentions, vec![3, 4]);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

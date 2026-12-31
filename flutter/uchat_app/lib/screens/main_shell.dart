@@ -38,11 +38,7 @@ const _destinations = [
     selectedIcon: Icons.contacts,
     label: '通讯录',
   ),
-  _NavDest(
-    icon: Icons.person_outline,
-    selectedIcon: Icons.person,
-    label: '我的',
-  ),
+  _NavDest(icon: Icons.person_outline, selectedIcon: Icons.person, label: '我的'),
 ];
 
 class MainShell extends ConsumerStatefulWidget {
@@ -79,7 +75,8 @@ class _MainShellState extends ConsumerState<MainShell> {
           case 'new_message':
             ref.invalidate(conversationsProvider);
             final active = ref.read(activeChatProvider);
-            final sameChat = active != null &&
+            final sameChat =
+                active != null &&
                 active.peerId == event.peerId &&
                 active.isGroup == event.isGroup;
             if (!sameChat && event.peerId != null && event.isGroup != null) {
@@ -91,9 +88,10 @@ class _MainShellState extends ConsumerState<MainShell> {
                 final preview = msg.messageType == 'image'
                     ? context.tr('收到图片')
                     : msg.message;
+                final mentioned = myId != null && msg.mentions.contains(myId);
                 AppToast.info(
                   context,
-                  context.tr('新消息'),
+                  mentioned ? context.tr('有人@你') : context.tr('新消息'),
                   detail: preview,
                 );
               }
@@ -108,18 +106,15 @@ class _MainShellState extends ConsumerState<MainShell> {
             ref.invalidate(contactsProvider);
           case 'connection_state':
             setState(() {
-              _connectionState =
-                  _connectionState == 'online' ? null : event.messageJson;
+              _connectionState = _connectionState == 'online'
+                  ? null
+                  : event.messageJson;
             });
         }
       });
     });
 
-    final tabs = [
-      const ChatsTab(),
-      const ContactsTab(),
-      const ProfileTab(),
-    ];
+    final tabs = [const ChatsTab(), const ContactsTab(), const ProfileTab()];
     final bannerText = _connectionBannerText();
     final banner = bannerText == null
         ? null
@@ -130,7 +125,10 @@ class _MainShellState extends ConsumerState<MainShell> {
             child: SafeArea(
               bottom: false,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
                 child: Row(
                   children: [
                     Icon(
@@ -157,10 +155,7 @@ class _MainShellState extends ConsumerState<MainShell> {
               children: [
                 ?banner,
                 Expanded(
-                  child: IndexedStack(
-                    index: _index,
-                    children: tabs,
-                  ),
+                  child: IndexedStack(index: _index, children: tabs),
                 ),
               ],
             ),
@@ -210,10 +205,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                     ),
                     const VerticalDivider(thickness: 1, width: 1),
                     Expanded(
-                      child: IndexedStack(
-                        index: _index,
-                        children: tabs,
-                      ),
+                      child: IndexedStack(index: _index, children: tabs),
                     ),
                   ],
                 ),

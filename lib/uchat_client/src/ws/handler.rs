@@ -27,6 +27,7 @@ pub async fn handle_binary_message(data: &[u8], ctx: &WsContext) {
                 receiver,
                 message,
                 timestamp,
+                reply_to_message_id,
             } => {
                 let peer_id = if sender == ctx.my_user_id {
                     receiver
@@ -43,6 +44,8 @@ pub async fn handle_binary_message(data: &[u8], ctx: &WsContext) {
                         sender_id: sender,
                         message,
                         timestamp,
+                        reply_to_message_id,
+                        mentions: Vec::new(),
                     },
                 )
                 .await;
@@ -53,6 +56,8 @@ pub async fn handle_binary_message(data: &[u8], ctx: &WsContext) {
                 group_id,
                 message,
                 timestamp,
+                reply_to_message_id,
+                mentions,
             } => {
                 save_incoming_message(
                     ctx,
@@ -64,6 +69,8 @@ pub async fn handle_binary_message(data: &[u8], ctx: &WsContext) {
                         sender_id: sender,
                         message,
                         timestamp,
+                        reply_to_message_id,
+                        mentions,
                     },
                 )
                 .await;
@@ -91,6 +98,8 @@ pub async fn handle_binary_message(data: &[u8], ctx: &WsContext) {
                         sender_id: sender,
                         message,
                         timestamp,
+                        reply_to_message_id: None,
+                        mentions: Vec::new(),
                     },
                 )
                 .await;
@@ -113,6 +122,8 @@ pub async fn handle_binary_message(data: &[u8], ctx: &WsContext) {
                         sender_id: sender,
                         message,
                         timestamp,
+                        reply_to_message_id: None,
+                        mentions: Vec::new(),
                     },
                 )
                 .await;

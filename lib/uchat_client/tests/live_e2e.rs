@@ -314,6 +314,7 @@ async fn live_private_group_ws_events_and_cursor() {
             client_id,
             receiver: id2,
             message: "idempotent replay".to_string(),
+            reply_to_message_id: None,
         }
         .to_frame()
         .unwrap();
@@ -421,4 +422,171 @@ async fn live_private_group_ws_events_and_cursor() {
 
     let _ = std::fs::remove_dir_all(dir1);
     let _ = std::fs::remove_dir_all(dir2);
+}
+
+#[tokio::test]
+async fn live_reply_mentions_group_approval_announcement_and_search() {
+    let Ok(base_url) = std::env::var("UCHAT_LIVE_URL") else {
+        eprintln!("skip live e2e: UCHAT_LIVE_URL not set");
+        return;
+    };
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let password = "e2e-test-password-123";
+
+    let dir1 = temp_dir("iter1");
+    let dir2 = temp_dir("iter2");
+    let dir3 = temp_dir("iter3");
+    let c1 = UchatClient::new(&base_url, &dir1.to_string_lossy())
+        .await
+        .unwrap();
+    let c2 = UchatClient::new(&base_url, &dir2.to_string_lossy())
+        .await
+        .unwrap();
+    let c3 = UchatClient::new(&base_url, &dir3.to_string_lossy())
+        .await
+        .unwrap();
+    let id1 = c1
+        .api
+        .register(&format!("iter_user1_{unique}"), password)
+        .await
+        .unwrap();
+    let id2 = c2
+        .api
+        .register(&format!("iter_user2_{unique}"), password)
+        .await
+        .unwrap();
+    let id3 = c3
+        .api
+        .register(&format!("iter_user3_{unique}"), password)
+        .await
+        .unwrap();
+    c1.login(id1, password).await.unwrap();
+    c2.login(id2, password).await.unwrap();
+    c3.login(id3, password).await.unwrap();
+
+    // B3: 提交入群申请 -> 管理员审批 -> 入群；拒绝则不入群。
+    let group_id = c1
+        .api
+        .create_group(&format!("iter_group_{unique}"), vec![id3])
+        .await
+        .unwrap();
+    c2.api.join_group(group_id).await.unwrap();
+    let requests = c1.list_group_join_requests(group_id).await.unwrap();
+    assert!(requests.iter().any(|r| r.user_id == id2));
+    c1.review_group_join_request(group_id, id2, true)
+        .await
+        .unwrap();
+    c2.refresh_groups().await.unwrap();
+    assert!(
+        c2.get_contacts_local()
+            .await
+            .unwrap()
+            .groups
+            .iter()
+            .any(|g| g.group_id == group_id)
+    );
+    c3.api.join_group(group_id).await.unwrap_err(); // 已是成员
+    // 另一个用户申请后被拒绝。
+    let id4 = c1
+        .api
+        .register(&format!("iter_user4_{unique}"), password)
+        .await
+        .unwrap();
+    let c4 = UchatClient::new(&base_url, &temp_dir("iter4").to_string_lossy())
+        .await
+        .unwrap();
+    c4.login(id4, password).await.unwrap();
+    c4.request_join_group(group_id).await.unwrap();
+    c1.review_group_join_request(group_id, id4, false)
+        .await
+        .unwrap();
+    assert!(
+        c1.list_group_join_requests(group_id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // B4: 群公告。
+    c1.update_group_announcement(group_id, "  iteration announcement  ")
+        .await
+        .unwrap();
+    let info1 = c1.get_group_info(group_id).await.unwrap();
+    assert_eq!(info1.announcement, "iteration announcement");
+    let info2 = c2.get_group_info(group_id).await.unwrap();
+    assert_eq!(info2.announcement, "iteration announcement");
+    c2.update_group_announcement(group_id, "hack")
+        .await
+        .unwrap_err(); // 普通成员无权限
+
+    // B1/B2: 引用回复 + @提及 + 本地搜索。
+    let mut events1 = c1.subscribe_events();
+    let mut events2 = c2.subscribe_events();
+    c1.connect_ws().await.unwrap();
+    c2.connect_ws().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    c1.send_group_message(group_id, "first group message")
+        .await
+        .unwrap();
+    let event2 = wait_for_event(&mut events2, |event| {
+        matches!(
+            event,
+            ClientEvent::NewMessage { peer_id, is_group: true, message }
+                if *peer_id == group_id && message.message == "first group message"
+        )
+    })
+    .await;
+    let ClientEvent::NewMessage { message: first, .. } = event2 else {
+        unreachable!()
+    };
+
+    c2.send_group_message_with_meta(
+        group_id,
+        "reply with mention",
+        Some(first.message_id),
+        &[id1],
+    )
+    .await
+    .unwrap();
+    let event1 = wait_for_event(&mut events1, |event| {
+        matches!(
+            event,
+            ClientEvent::NewMessage { peer_id, is_group: true, message }
+                if *peer_id == group_id && message.message == "reply with mention"
+        )
+    })
+    .await;
+    let ClientEvent::NewMessage { message: reply, .. } = event1 else {
+        unreachable!()
+    };
+    assert_eq!(reply.reply_to_message_id, Some(first.message_id));
+    assert_eq!(reply.mentions, vec![id1]);
+
+    // 同步接口也返回回复/提及元数据。
+    let synced = c1
+        .api
+        .get_group_messages_after(group_id, 0, None, 100)
+        .await
+        .unwrap();
+    let synced_reply = synced
+        .iter()
+        .find(|m| m.message_id == reply.message_id)
+        .expect("synced reply message");
+    assert_eq!(synced_reply.reply_to_message_id, Some(first.message_id));
+    assert_eq!(synced_reply.mentions, vec![id1]);
+
+    let hits = c2
+        .search_messages("mention", Some(group_id), Some(true), None, None, 20)
+        .await
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].message.message_id, reply.message_id);
+    c1.shutdown().await;
+    c2.shutdown().await;
+    c3.shutdown().await;
+    c4.shutdown().await;
 }

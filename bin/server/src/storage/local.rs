@@ -42,18 +42,23 @@ impl LocalStorage {
 
 #[async_trait]
 impl ObjectStorage for LocalStorage {
-    async fn upload(&self, object_path: &str, data: &[u8], _content_type: &str) -> Result<String> {
+    async fn upload(
+        &self,
+        object_path: &str,
+        data: &bytes::Bytes,
+        _content_type: &str,
+    ) -> Result<String> {
         let path = self.safe_path(object_path)?;
         if let Some(parent) = path.parent() {
             tokio::fs::create_dir_all(parent).await?;
         }
-        let data = data.to_vec();
+        let data = data.clone();
         tokio::task::spawn_blocking(move || -> Result<()> {
             let tmp = path.with_extension(format!(
                 "{}.tmp",
                 path.extension().and_then(|e| e.to_str()).unwrap_or("bin")
             ));
-            std::fs::write(&tmp, &data)?;
+            std::fs::write(&tmp, data.as_ref())?;
             std::fs::rename(&tmp, &path)?;
             Ok(())
         })

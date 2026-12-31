@@ -717,6 +717,67 @@
         }
       }
     },
+    "/group/announcement": {
+      "patch": {
+        "tags": [
+          "request/group"
+        ],
+        "summary": "修改群公告（群主/管理员）",
+        "operationId": "handle_update_group_announcement",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupAnnouncementUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "修改成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "公告非法",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/group/info": {
       "get": {
         "tags": [
@@ -844,7 +905,7 @@
         "tags": [
           "request/group"
         ],
-        "summary": "加入群组",
+        "summary": "提交加入群组申请（需要群主/管理员审批）",
         "operationId": "handle_join_group",
         "requestBody": {
           "content": {
@@ -889,6 +950,120 @@
           },
           "500": {
             "description": "服务器错误",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/group/join/requests": {
+      "get": {
+        "tags": [
+          "request/group"
+        ],
+        "summary": "待审批的入群申请（群主/管理员）",
+        "operationId": "handle_group_join_requests",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Vec_GroupJoinRequestInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/group/join/review": {
+      "post": {
+        "tags": [
+          "request/group"
+        ],
+        "summary": "审批入群申请（群主/管理员）",
+        "operationId": "handle_review_group_join_request",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupJoinRequestReview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "审批成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "申请不存在",
             "content": {
               "application/json": {
                 "schema": {
@@ -3851,6 +4026,21 @@
           }
         }
       },
+      "GroupAnnouncementUpdate": {
+        "type": "object",
+        "required": [
+          "group_id",
+          "announcement"
+        ],
+        "properties": {
+          "announcement": {
+            "type": "string"
+          },
+          "group_id": {
+            "$ref": "#/components/schemas/u32"
+          }
+        }
+      },
       "GroupDetailedInfo": {
         "type": "object",
         "required": [
@@ -3858,11 +4048,56 @@
           "title"
         ],
         "properties": {
+          "announcement": {
+            "type": "string"
+          },
           "group_id": {
             "$ref": "#/components/schemas/u32"
           },
           "title": {
             "type": "string"
+          }
+        }
+      },
+      "GroupJoinRequestInfo": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "username",
+          "avatar_url",
+          "created_at"
+        ],
+        "properties": {
+          "avatar_url": {
+            "type": "string"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/i64"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/u32"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "GroupJoinRequestReview": {
+        "type": "object",
+        "required": [
+          "group_id",
+          "user_id",
+          "approve"
+        ],
+        "properties": {
+          "approve": {
+            "type": "boolean"
+          },
+          "group_id": {
+            "$ref": "#/components/schemas/u32"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/u32"
           }
         }
       },
@@ -4868,6 +5103,9 @@
               "title"
             ],
             "properties": {
+              "announcement": {
+                "type": "string"
+              },
               "group_id": {
                 "$ref": "#/components/schemas/u32"
               },
@@ -5054,6 +5292,13 @@
               "timestamp"
             ],
             "properties": {
+              "mentions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/u32"
+                },
+                "description": "被 @ 提及的群成员 ID 列表（仅群聊使用）。"
+              },
               "message": {
                 "type": "string"
               },
@@ -5062,6 +5307,17 @@
               },
               "message_type": {
                 "$ref": "#/components/schemas/MessageType"
+              },
+              "reply_to_message_id": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/u64",
+                    "description": "被回复消息的 ID（无则为 None）。"
+                  }
+                ]
               },
               "sender_id": {
                 "$ref": "#/components/schemas/u32"
@@ -5252,6 +5508,53 @@
                   "type": "string"
                 },
                 "from_user_id": {
+                  "$ref": "#/components/schemas/u32"
+                },
+                "username": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RequestResponse_Vec_GroupJoinRequestInfo": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "user_id",
+                "username",
+                "avatar_url",
+                "created_at"
+              ],
+              "properties": {
+                "avatar_url": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "$ref": "#/components/schemas/i64"
+                },
+                "user_id": {
                   "$ref": "#/components/schemas/u32"
                 },
                 "username": {
@@ -5470,6 +5773,13 @@
                 "timestamp"
               ],
               "properties": {
+                "mentions": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/u32"
+                  },
+                  "description": "被 @ 提及的群成员 ID 列表（仅群聊使用）。"
+                },
                 "message": {
                   "type": "string"
                 },
@@ -5478,6 +5788,17 @@
                 },
                 "message_type": {
                   "$ref": "#/components/schemas/MessageType"
+                },
+                "reply_to_message_id": {
+                  "oneOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "$ref": "#/components/schemas/u64",
+                      "description": "被回复消息的 ID（无则为 None）。"
+                    }
+                  ]
                 },
                 "sender_id": {
                   "$ref": "#/components/schemas/u32"
@@ -5661,6 +5982,13 @@
           "timestamp"
         ],
         "properties": {
+          "mentions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/u32"
+            },
+            "description": "被 @ 提及的群成员 ID 列表（仅群聊使用）。"
+          },
           "message": {
             "type": "string"
           },
@@ -5669,6 +5997,17 @@
           },
           "message_type": {
             "$ref": "#/components/schemas/MessageType"
+          },
+          "reply_to_message_id": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/u64",
+                "description": "被回复消息的 ID（无则为 None）。"
+              }
+            ]
           },
           "sender_id": {
             "$ref": "#/components/schemas/u32"

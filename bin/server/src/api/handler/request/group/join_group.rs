@@ -9,7 +9,7 @@ use uchat_model::{
     request::{GroupRequest, RequestResponse},
 };
 
-/// 加入群组
+/// 提交加入群组申请（需要群主/管理员审批）
 #[utoipa::path(
     post,
     path = "/group/join",

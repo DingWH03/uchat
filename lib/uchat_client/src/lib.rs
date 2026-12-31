@@ -88,11 +88,22 @@ async fn flush_outbox_with(
             continue;
         };
         let result = if msg.is_group {
-            ws.send_group_message(msg.client_id, msg.peer_id, &msg.content)
-                .await
+            ws.send_group_message_with_meta(
+                msg.client_id,
+                msg.peer_id,
+                &msg.content,
+                msg.reply_to_message_id,
+                &msg.mentions,
+            )
+            .await
         } else {
-            ws.send_private_message(msg.client_id, msg.peer_id, &msg.content)
-                .await
+            ws.send_private_message_with_reply(
+                msg.client_id,
+                msg.peer_id,
+                &msg.content,
+                msg.reply_to_message_id,
+            )
+            .await
         };
         if let Err(e) = result {
             log::warn!("flush outbox {} failed: {}", msg.client_id, e);
@@ -289,6 +300,45 @@ impl UchatClient {
         self.api.get_group_members_detail(group_id).await
     }
 
+    pub async fn get_group_info(
+        &self,
+        group_id: u32,
+    ) -> anyhow::Result<uchat_model::GroupDetailedInfo> {
+        self.api.get_group_info(group_id).await
+    }
+
+    pub async fn request_join_group(&self, group_id: u32) -> anyhow::Result<()> {
+        self.api.join_group(group_id).await
+    }
+
+    pub async fn list_group_join_requests(
+        &self,
+        group_id: u32,
+    ) -> anyhow::Result<Vec<uchat_model::GroupJoinRequestInfo>> {
+        self.api.get_group_join_requests(group_id).await
+    }
+
+    pub async fn review_group_join_request(
+        &self,
+        group_id: u32,
+        user_id: u32,
+        approve: bool,
+    ) -> anyhow::Result<()> {
+        self.api
+            .review_group_join_request(group_id, user_id, approve)
+            .await
+    }
+
+    pub async fn update_group_announcement(
+        &self,
+        group_id: u32,
+        announcement: &str,
+    ) -> anyhow::Result<()> {
+        self.api
+            .update_group_announcement(group_id, announcement)
+            .await
+    }
+
     pub async fn rename_group(&self, group_id: u32, title: &str) -> anyhow::Result<()> {
         self.api.update_group_name(group_id, title).await?;
         self.refresh_contacts().await
@@ -403,19 +453,55 @@ impl UchatClient {
 
     /// 消息先写入本地 outbox 再尝试发送：断线/失败时自动排队，重连后补发，收到 ACK 后移除。
     pub async fn send_message(&self, receiver: u32, message: &str) -> anyhow::Result<()> {
+        self.send_message_with_reply(receiver, message, None).await
+    }
+
+    pub async fn send_message_with_reply(
+        &self,
+        receiver: u32,
+        message: &str,
+        reply_to_message_id: Option<u64>,
+    ) -> anyhow::Result<()> {
         let client_id = generate_client_id();
         let now = chrono::Utc::now().timestamp_millis();
         self.storage
-            .enqueue_outbox(client_id, receiver, false, message, now)
+            .enqueue_message_outbox(
+                client_id,
+                receiver,
+                false,
+                message,
+                now,
+                reply_to_message_id,
+                &[],
+            )
             .await?;
         self.flush_outbox().await
     }
 
     pub async fn send_group_message(&self, group_id: u32, message: &str) -> anyhow::Result<()> {
+        self.send_group_message_with_meta(group_id, message, None, &[])
+            .await
+    }
+
+    pub async fn send_group_message_with_meta(
+        &self,
+        group_id: u32,
+        message: &str,
+        reply_to_message_id: Option<u64>,
+        mentions: &[u32],
+    ) -> anyhow::Result<()> {
         let client_id = generate_client_id();
         let now = chrono::Utc::now().timestamp_millis();
         self.storage
-            .enqueue_outbox(client_id, group_id, true, message, now)
+            .enqueue_message_outbox(
+                client_id,
+                group_id,
+                true,
+                message,
+                now,
+                reply_to_message_id,
+                mentions,
+            )
             .await?;
         self.flush_outbox().await
     }
@@ -506,6 +592,20 @@ impl UchatClient {
     ) -> anyhow::Result<Vec<SessionMessage>> {
         self.storage
             .query_messages(peer_id, is_group, before_ts, before_id, limit)
+            .await
+    }
+
+    pub async fn search_messages(
+        &self,
+        query: &str,
+        peer_id: Option<u32>,
+        is_group: Option<bool>,
+        before_ts: Option<i64>,
+        before_id: Option<u64>,
+        limit: u32,
+    ) -> anyhow::Result<Vec<storage::MessageSearchHit>> {
+        self.storage
+            .search_messages(query, peer_id, is_group, before_ts, before_id, limit)
             .await
     }
 }

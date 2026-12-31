@@ -13,7 +13,7 @@
 | Rust | edition 2024，始终跟随最新 stable；`rust-toolchain.toml` 固定 `channel = "stable"`，CI 使用 `toolchain: stable`（当前检视为 1.100.0） | 单一根 workspace（含 `flutter/uchat_app/rust`）与单一 `Cargo.lock`；不锁定旧版本 |
 | Flutter / Dart | Flutter stable（当前容器 3.50.3 / Dart 3.14.3，`flutter-rust-env:ubuntu24.04-3.50.3`） | 宿主机当前未安装 `flutter`，使用容器执行；CI 使用 `channel: stable` |
 | Flutter Rust Bridge | 2.13.0（`pubspec.yaml` 与 `Cargo.toml` 均锁定） | 生成代码与版本必须一致；生成器需要 `cargo-expand`；bridge 在根 workspace 中编译 |
-| 数据库 | PostgreSQL 或 MySQL | `bin/server` 通过 feature 选择；PostgreSQL 使用 `.sqlx` 缓存，MySQL 查询已改为运行时 SQL，可离线 `cargo check --features mysql`；PostgreSQL 18.7 与 MySQL 8.4 实库均已验证 |
+| 数据库 | PostgreSQL（主维护；MySQL feature 冻结兼容） | `bin/server` 通过 feature 选择；PostgreSQL 使用 `.sqlx` 缓存与迁移 v7；MySQL 查询已改为运行时 SQL，仅保持可编译 |
 | Redis / MinIO / 本地存储 | 默认启用 Redis 与 MinIO；`[local].enabled=true` 可切换本地文件存储 | `docker-compose.yml` 提供 PostgreSQL/Redis/Silo 本地基础设施 |
 
 **已知环境问题（2026-12-27 检视）：**
@@ -311,6 +311,7 @@ flutter pub get && flutter analyze && flutter test
 - 版本一致性 `python3 tools/check_version.py`
 - `cargo fmt --all -- --check`
 - PostgreSQL workspace `cargo check` / `cargo test` / `cargo clippy -- -D warnings`（`SQLX_OFFLINE=true`、`--locked`）
+- 性能基线：`k6 run tools/loadtest/http.js` / `ws.js`（见 `tools/loadtest/README.md`），配合内部管理监听 `GET /metrics` 观察请求延迟、WS 连接、广播与推送积压
 - MySQL feature `cargo check` 与 `cargo clippy -- -D warnings`（`--locked`）
 - `cargo doc --locked --workspace --no-deps`（`RUSTDOCFLAGS=-D warnings`）
 - `node --check admin/app.js` 与 `tools/admin_browser_e2e.mjs`

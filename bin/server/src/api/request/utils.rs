@@ -14,6 +14,9 @@ pub(crate) const MIN_PASSWORD_LEN: usize = 8;
 pub(crate) const MAX_GROUP_NAME_CHARS: usize = 100;
 pub(crate) const MAX_GROUP_MEMBERS: usize = 500;
 pub(crate) const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_MEDIA_BYTES: usize = 25 * 1024 * 1024;
+pub(crate) const MAX_ANNOUNCEMENT_CHARS: usize = 500;
+pub(crate) const MAX_MENTIONS_PER_MESSAGE: usize = 50;
 
 pub(crate) fn validate_username(username: &str) -> Result<(), &'static str> {
     if username.trim().is_empty() {
@@ -46,6 +49,36 @@ pub(crate) fn validate_message_content(message: &str) -> Result<(), &'static str
         return Err("消息内容超出长度限制");
     }
     Ok(())
+}
+
+/// 仅保留当前群成员，去重并限制数量（按出现顺序）。
+pub(crate) fn sanitize_mentions(mentions: &[u32], member_ids: &[u32]) -> Vec<u32> {
+    let members: std::collections::HashSet<u32> = member_ids.iter().copied().collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut result = Vec::new();
+    for &user_id in mentions {
+        if members.contains(&user_id) && seen.insert(user_id) {
+            result.push(user_id);
+            if result.len() >= MAX_MENTIONS_PER_MESSAGE {
+                break;
+            }
+        }
+    }
+    result
+}
+
+pub(crate) fn validate_announcement(announcement: &str) -> Result<String, &'static str> {
+    let trimmed = announcement.trim();
+    if trimmed.chars().count() > MAX_ANNOUNCEMENT_CHARS {
+        return Err("群公告长度超出限制");
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err("群公告包含非法字符");
+    }
+    Ok(trimmed.to_string())
 }
 
 pub(crate) fn validate_group_name(name: &str) -> Result<(), &'static str> {
@@ -161,6 +194,26 @@ mod tests {
         assert!(validate_password("12345678").is_ok());
         assert!(validate_password("short").is_err());
         assert!(validate_password(&"a".repeat(MAX_PASSWORD_BYTES + 1)).is_err());
+    }
+
+    #[test]
+    fn sanitizes_mentions_to_members_only() {
+        let members = [1, 2, 3];
+        assert_eq!(sanitize_mentions(&[3, 9, 1, 3, 2], &members), vec![3, 1, 2]);
+        assert!(sanitize_mentions(&[], &members).is_empty());
+        let many: Vec<u32> = (0..100).collect();
+        let members: Vec<u32> = (0..100).collect();
+        assert_eq!(
+            sanitize_mentions(&many, &members).len(),
+            MAX_MENTIONS_PER_MESSAGE
+        );
+    }
+
+    #[test]
+    fn validates_announcement_text() {
+        assert!(validate_announcement("  hello\nworld  ").is_ok());
+        assert!(validate_announcement(&"a".repeat(MAX_ANNOUNCEMENT_CHARS + 1)).is_err());
+        assert!(validate_announcement("bad\u{0007}").is_err());
     }
 
     #[test]

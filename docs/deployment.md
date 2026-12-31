@@ -21,7 +21,7 @@
 ### 1.1 前置依赖
 
 - 操作系统：Linux x86_64（amd64），systemd 发行版推荐 Debian 12 / Ubuntu 22.04+。
-- 数据库：PostgreSQL 14+（推荐；发布包默认支持），或自行构建 MySQL feature。
+- 数据库：PostgreSQL 14+（发布包默认支持；当前仅维护 PostgreSQL，MySQL feature 冻结兼容）。
 - Redis 6+：会话、缓存、跨实例事件广播（对应 `[redis.sessions]` / `[redis.events]` / `[redis.cache]`）。
 - 对象存储：S3/MinIO/Silo；单机开发也可设置 `[local].enabled = true` 使用本地磁盘。
 - 反向代理：Nginx/Caddy，用于 HTTPS/WSS 与暴露管理面板（建议仅内网/VPN 访问）。
@@ -215,6 +215,8 @@ curl -fsS http://127.0.0.1:25597/readyz   # 检查 DB/会话/缓存
 - 日志默认 5 MiB 轮转、保留 5 个文件/7 天（可改 `[log]` 或 `UCHAT_LOG_*`）；日志读取工具/客户端诊断会对常见密钥脱敏，但仍不要主动写入密码/token。
 - 服务启动自动执行 `bin/server/migrations/postgres`（或 mysql）迁移并记录 `_uchat_migrations`；升级前先备份数据库。
 - 健康检查 `/readyz` 失败时依次检查数据库连通性、Redis、MinIO/S3、配置路径与权限。
+- 监控指标：内部管理监听（默认 `127.0.0.1:25598`）提供 Prometheus 文本格式 `GET /metrics`（HTTP 计数/延迟、WS 连接/帧、消息/广播、推送积压、媒体上传），仅供内网采集，不挂载到公网端口。
+- 推送队列：PostgreSQL 迁移 v7 为 `push_outbox` 增加租约字段，worker 使用 `FOR UPDATE SKIP LOCKED` 领取任务，多实例部署不会重复消费且过期租约自动回收。
 - 修改配置后：`sudo systemctl restart uchat-server uchat-admin`。
 
 ### 数据目录与备份
@@ -224,7 +226,7 @@ curl -fsS http://127.0.0.1:25597/readyz   # 检查 DB/会话/缓存
 - 日志：`/var/log/uchat/`
 - 备份：数据库 `pg_dump`（或 MySQL dump）+ `/var/lib/uchat/`（若使用本地存储）+ `/etc/uchat/config.toml`（加密保存）。
 
-### MySQL 部署
+### MySQL 部署（冻结兼容，非主维护路径）
 
 发布包默认使用 PostgreSQL。若需 MySQL，从源码构建并替换二进制（或使用自己的打包流程）：
 

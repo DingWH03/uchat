@@ -67,6 +67,7 @@ impl PushDB for PgSqlDB {
         let rows = sqlx::query(
             "SELECT id, user_id, payload, attempts FROM push_outbox
              WHERE next_attempt_at <= $1
+               AND (locked_until IS NULL OR locked_until <= $1)
              ORDER BY next_attempt_at ASC, id ASC
              LIMIT $2",
         )
@@ -83,6 +84,56 @@ impl PushDB for PgSqlDB {
                 attempts: r.get::<i32, _>(3) as u32,
             })
             .collect())
+    }
+
+    async fn claim_due_pushes(
+        &self,
+        worker_id: &str,
+        now: i64,
+        lease_until: i64,
+        limit: u32,
+    ) -> Result<Vec<PushOutboxEntry>, DBError> {
+        // 单条语句原子领取：FOR UPDATE SKIP LOCKED 避免多实例重复消费；
+        // locked_until <= now 的租约视为过期，可被其他实例回收。
+        let rows = sqlx::query(
+            "WITH due AS (
+                 SELECT id FROM push_outbox
+                 WHERE next_attempt_at <= $1
+                   AND (locked_until IS NULL OR locked_until <= $1)
+                 ORDER BY next_attempt_at ASC, id ASC
+                 LIMIT $4
+                 FOR UPDATE SKIP LOCKED
+             )
+             UPDATE push_outbox p
+             SET locked_by = $2, locked_until = $3
+             FROM due
+             WHERE p.id = due.id
+             RETURNING p.id, p.user_id, p.payload, p.attempts",
+        )
+        .bind(now)
+        .bind(worker_id)
+        .bind(lease_until)
+        .bind(limit as i64)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| PushOutboxEntry {
+                id: r.get::<i64, _>(0) as u64,
+                user_id: r.get::<i32, _>(1) as u32,
+                payload: r.get::<String, _>(2),
+                attempts: r.get::<i32, _>(3) as u32,
+            })
+            .collect())
+    }
+
+    async fn count_pending_pushes(&self, now: i64) -> Result<u64, DBError> {
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM push_outbox WHERE next_attempt_at <= $1")
+                .bind(now)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(count.max(0) as u64)
     }
 
     async fn mark_push_delivered(&self, id: u64) -> Result<(), DBError> {
@@ -102,7 +153,8 @@ impl PushDB for PgSqlDB {
     ) -> Result<(), DBError> {
         sqlx::query(
             "UPDATE push_outbox
-             SET attempts = $1, next_attempt_at = $2, last_error = $3
+             SET attempts = $1, next_attempt_at = $2, last_error = $3,
+                 locked_by = NULL, locked_until = NULL
              WHERE id = $4",
         )
         .bind(attempts as i32)

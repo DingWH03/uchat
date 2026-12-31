@@ -69,6 +69,19 @@ pub async fn handle_readyz(Extension(state): Extension<AppState>) -> impl IntoRe
     (status, axum::Json(details))
 }
 
+/// 内部管理监听暴露 Prometheus 文本指标（不挂载到公网路由）。
+pub async fn handle_metrics() -> Response {
+    (
+        StatusCode::OK,
+        [(
+            axum::http::header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )],
+        crate::metrics::METRICS.render_prometheus(),
+    )
+        .into_response()
+}
+
 pub async fn handle_file(
     Extension(state): Extension<AppState>,
     Path(path): Path<String>,

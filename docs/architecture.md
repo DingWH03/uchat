@@ -31,7 +31,7 @@
 │  sync/    增量同步、消息变更补偿、已读上报、并发头像缓存      │
 │  state/   AppState 快照                                       │
 │  secure_store/ AES-256-GCM 加密会话文件（设备密钥 0600）      │
-│  storage/ SQLite user_version v3、媒体 outbox、阻塞隔离/旧导入 │
+│  storage/ SQLite user_version v4、媒体 outbox、本地搜索、旧导入 │
 └───────────────────────────┬──────────────────────────────────┘
                             │ 共享契约
 ┌───────────────────────────▼──────────────────────────────────┐
@@ -46,14 +46,14 @@
 │  api/handler/     HTTP/WS 提取器、鉴权包装与响应转换          │
 │  api/request/     普通业务编排（用户/好友/群组/消息/会话）    │
 │  api/manager/     管理后台业务编排                            │
-│  db/              MySQL / PostgreSQL 双实现（trait 抽象）     │
+│  db/              PostgreSQL 主维护（MySQL 冻结兼容）         │
 │  session/         SessionManager：内存或 Redis                │
 │  cache/           CacheManager：内存或 Redis                  │
 │  storage/         MinIO/S3 或本地文件存储                     │
 │  监听器1：公网 API（25597）；监听器2：内部管理 API（25598）   │
 └───────────────┬───────────────────────┬──────────────────────┘
                 │                       │
-        PostgreSQL / MySQL          Redis / S3(MinIO/Silo)
+        PostgreSQL（主维护）         Redis / S3(MinIO/Silo)
                                         ▲
                                         │ 内部 HTTP API（仅内网/回环）
 ┌───────────────────────────────────────┴──────────────────────┐
@@ -86,7 +86,7 @@ sequenceDiagram
     participant Bridge as FRB Bridge
     participant Client as uchat_client
     participant Server as uchat-server
-    participant DB as PostgreSQL/MySQL
+    participant DB as PostgreSQL
 
     UI->>Bridge: login(userid, password)
     Bridge->>Client: UchatClient::login
@@ -118,7 +118,7 @@ flowchart LR
     Route --> Handler["api/handler/request/**"]
     Handler --> Auth["auth_with_session（读取 Cookie + 查 session）"]
     Auth --> Req["Arc<Request>（无全局业务锁）"]
-    Req --> DB["DB trait（MySQL/PostgreSQL）"]
+    Req --> DB["DB trait（PostgreSQL；MySQL 冻结）"]
     Req --> Cache["CacheManager（内存/Redis）"]
     Req --> Storage["MinIO ObjectStorage"]
     Req --> Resp["RequestResponse<T>"]
@@ -143,17 +143,17 @@ flowchart LR
 
 按 [ADR-0002](adr/0002-websocket-protocol.md) 拍板结果，WebSocket 数据通道统一采用自定义二进制帧，REST 继续使用 JSON：
 
-- 帧头固定 11 字节（当前协议版本 `VERSION=3`；v3 增加消息 ACK、编辑/撤回、输入状态帧，v2 事件载荷加入 `actor_user_id` 并新增媒体帧，旧版本帧会被明确拒绝）：
+- 帧头固定 11 字节（当前协议版本 `VERSION=4`；v4 为私聊/群聊帧增加可选 `reply_to_message_id`，群聊增加 `mentions` 列表；v3 增加消息 ACK、编辑/撤回、输入状态帧，v2 事件载荷加入 `actor_user_id` 并新增媒体帧，旧版本帧会被明确拒绝）：
 
   ```text
-  [ magic(2)="IM" | version(1)=3 | dir(1) | kind(1) | flags(2) | payload_len(4) | payload... ]
+  [ magic(2)="IM" | version(1)=4 | dir(1) | kind(1) | flags(2) | payload_len(4) | payload... ]
   ```
 
 - `ClientMessage`（C2S）、`ServerMessage`（S2C）实现 `FrameCodec`；`ServerMessage` 支持文本/媒体私聊群聊、事件、ACK、消息更新（编辑/撤回）、输入状态与错误回执；`PublicEvent` 在 `ServerMessage::Event` 内使用独立二进制内容编码，并带 `actor_user_id` 可选字段。
 - 编解码边界：`MAX_FRAME_PAYLOAD = 1 MiB`、`MAX_MESSAGE_BYTES = 16 KiB`、事件内容/字符串长度上限；拒绝截断帧、尾随字节、错误方向/kind、非法 UTF-8 与超限声明，长度校验发生在分配前。
-- 服务端 `ws/mod.rs` 只处理 `Message::Binary` 并调用 `ClientMessage::from_frame`；收到 `Message::Text` 时记录告警并关闭连接。服务端私聊/群聊消息与 `event_broadcast` 统一用 `ServerMessage::to_frame()` 生成 `Message::Binary` 广播。
+- 服务端 `ws/mod.rs` 只处理 `Message::Binary` 并调用 `ClientMessage::from_frame`；收到 `Message::Text` 时记录告警并关闭连接。握手认证后的连接上下文携带 `user_id`，消息热路径直接调用 `*_as` 方法，每 30s 定时复验 session；`_assert_response` 兼容旧入口仍保留一次校验。服务端私聊/群聊消息与 `event_broadcast` 统一用 `ServerMessage::to_frame()` 生成 `Message::Binary` 广播。
 - 客户端 `ws/mod.rs` 通过 `connect_async` 支持 `ws://`/`wss://`（rustls native roots，10s 连接超时），发送/接收二进制帧；读/写循环由 watch 取消信号停止。`UchatClient` 监督任务负责连接状态事件、断线指数退避重连（约 0.75s~30s 带抖动）、401/403 认证失败识别，以及重连成功后按游标补偿同步；`logout/reset_client` 中止监督任务并关闭连接。
-- 协议编解码与边界已有单元测试（`crate/uchat_model/tests/protocol.rs`）；真实双客户端端到端测试通过（`UCHAT_LIVE_URL` 门控的 `live_e2e.rs`，覆盖好友申请、私聊/群聊、媒体消息、已读游标、群角色/踢人、事件、毫秒时间戳、keyset 游标、编辑/撤回增量、`client_id` 幂等重放、推送 token 与离线推送队列）。v3 已落地 ACK/错误回执与编辑/撤回/输入状态；剩余可选项为显式能力协商（`ISSUE-001` 保持待验收）。
+- 协议编解码与边界已有单元测试（`crate/uchat_model/tests/protocol.rs`）；真实双客户端端到端测试通过（`UCHAT_LIVE_URL` 门控的 `live_e2e.rs`，覆盖好友申请、私聊/群聊、媒体消息、已读游标、群角色/踢人、事件、毫秒时间戳、keyset 游标、编辑/撤回增量、`client_id` 幂等重放、推送 token 与离线推送队列、回复/提及/入群审批/群公告/本地搜索）。v4 已落地引用回复、@提及、ACK/错误回执、编辑/撤回与输入状态；剩余可选项为显式能力协商（`ISSUE-001` 保持待验收）。
 
 ### 2.5 客户端增量同步与本地缓存
 
@@ -172,7 +172,7 @@ flowchart LR
     FRB --> Riverpod["providers 刷新会话/通讯录"]
 ```
 
-- 本地 SQLite 表：`sync_meta`、`users`、`groups`、`conversations`、`messages`、`outbox`、`sessions`（旧版会话表仅用于迁移）；会话凭据保存在应用数据目录的加密文件（`secure_store.rs`），头像文件保存在 `avatars/`。`messages` 主键为 `(is_group, message_id)`（私聊/群聊各自序列的 message_id 不会互相覆盖），旧单列主键库在启动时自动迁移并保留数据。
+- 本地 SQLite 表：`sync_meta`、`users`、`groups`、`conversations`、`messages`（含 `reply_to_message_id`/`mentions`）、`outbox`、`sessions`（旧版会话表仅用于迁移）；支持本地关键字/会话过滤/keyset 分页搜索；会话凭据保存在应用数据目录的加密文件（`secure_store.rs`），头像文件保存在 `avatars/`。`messages` 主键为 `(is_group, message_id)`（私聊/群聊各自序列的 message_id 不会互相覆盖），旧单列主键库在启动时自动迁移并保留数据。
 - `Storage::new` 使用 `PRAGMA user_version` 顺序迁移（当前 v3）：v1 基线/旧主键兼容，v2 消息可靠性表与 `client_id`/状态列，v3 为 `outbox` 增加 `message_type`/`file_name`/`payload` 支持媒体离线补发；旧 JSON（`contacts.json`、`msg_u_*.json`、`msg_g_*.json`）在单事务内一次性导入并写入 `legacy_json_migrated` 标记，解析失败回滚、保留文件可在下次启动重试。
 - 所有 SQLite 公共读写经 `spawn_blocking` 在阻塞线程池执行，Mutex 中毒自动恢复；头像缓存写入使用临时文件 + rename 原子替换，仅接受 PNG/JPEG/WebP 扩展名并限制总量 64 MiB（淘汰最旧文件）。
 - 时间戳语义统一为**毫秒级 Unix 时间戳**：服务端消息写入使用 `timestamp_millis()`，联系人/群组更新时间戳接口返回毫秒（v3 迁移保证数据库列毫秒精度，资料更新使用 GREATEST 单调推进），模型注释、客户端乐观消息、Flutter 会话时间与消息气泡均按毫秒处理。
@@ -180,9 +180,10 @@ flowchart LR
 - `SyncService::open_conversation` 按本地最新 `(ts, id)` 循环拉取直到不足一页，再标记本地已读并调用 `POST /message/read` 上报服务端单调游标；本地历史分页通过 `before_ts + before_id` 使用 `(timestamp, message_id)` 稳定翻页（FRB `queryLocalMessages` 参数已同步更新）。
 - 服务端 PostgreSQL/MySQL 增量查询与媒体/已读/好友申请/群管理/推送/管理查询均使用运行时 SQL；PostgreSQL 18.7 与 MySQL 8.4 实库均已完成迁移、同毫秒分页、`after_id` 边界、`limit=0` 裁剪、API 与 `live_e2e` 验证。
 - 客户端事件通过 `tokio::sync::broadcast` 广播，FRB 侧 `register_event_listener` 转为 `ClientEventDto` 推给 Dart `StreamProvider`；遇到 `Lagged` 时触发 `sync_all` 补偿同步。`UchatClient` 网络操作不再跨全局锁；同步任务使用独立短锁序列化游标推进。
-- 消息可靠性：文本与媒体发送先写入 SQLite outbox，文本经 WS、媒体经 `/message/media` REST 补发；文本帧携带客户端 `client_id`，服务端通过 `message_idempotency (sender_id, client_id)` 去重，重复提交返回原消息；服务端成功落库返回 `Ack`，客户端收到后移除 outbox 并广播 `MessageAck`；校验失败返回 `Error` 并广播 `MessageFailed`；断线/重连成功及启动连接后自动补发 outbox。发送失败不会无限重试，错误回执会清理对应队列项并提示。
+- 消息可靠性：文本与媒体发送先写入 SQLite outbox，文本经 WS（携带回复/提及元数据）、媒体经 `/message/media` REST 补发；文本帧携带客户端 `client_id`，服务端通过 `message_idempotency (sender_id, client_id)` 去重，重复提交返回原消息；服务端成功落库返回 `Ack`，客户端收到后移除 outbox 并广播 `MessageAck`；校验失败返回 `Error` 并广播 `MessageFailed`；断线/重连成功及启动连接后自动补发 outbox。发送失败不会无限重试，错误回执会清理对应队列项并提示。
+- 消息回复/提及：长按任意消息回复，`@用户名` 自动识别群成员；服务端仅保留群成员提及并校验回复目标属于同一会话；推送对提及用户加“有人@你”标题前缀，Flutter 气泡高亮并前台提示。
 - 消息编辑/撤回通过 WS `EditMessage`/`RecallMessage`，服务端校验发送者身份后更新正文、推进 `updated_at`/`edited_at`/`recalled` 并向会话成员广播 `MessageUpdated`（撤回写入占位文案）；输入状态 `Typing` 仅在会话内临时广播，不落库。客户端同步额外通过 `GET /message/changes?since=<ms>&after_id=&is_group=` 拉取离线期间的编辑/撤回变更，SQLite 保存每类消息的变更游标并在重连补偿中应用。Flutter 聊天页支持长按自己的消息编辑/撤回、正在输入提示及消息更新实时刷新。
-- 推送通知：可选 `[push]` 配置启用的持久化推送；`provider = "webhook"` 走通用 POST JSON 网关（Bearer token），`provider = "jpush"` 走极光统一推送 REST API（Basic auth、`registration_id`、Android/iOS 通知与业务 extras）。`POST/DELETE /push/token` 管理每用户多设备 token（`push_tokens` 表含 `provider`/`platform`，worker 只取当前 provider 的 token）；消息落库后检测无活跃 WebSocket 的接收者并写入 `push_outbox`，后台 worker 定时轮询、注入 token、投递失败按指数退避重试（最多 5 次；无 token 直接丢弃；成功后删除记录），不阻塞消息主链路。
+- 推送通知：可选 `[push]` 配置启用的持久化推送（PostgreSQL worker 使用租约字段 + `FOR UPDATE SKIP LOCKED` 多实例安全领取，任务年龄/积压暴露为指标）；`provider = "webhook"` 走通用 POST JSON 网关（Bearer token），`provider = "jpush"` 走极光统一推送 REST API（Basic auth、`registration_id`、Android/iOS 通知与业务 extras）。`POST/DELETE /push/token` 管理每用户多设备 token（`push_tokens` 表含 `provider`/`platform`，worker 只取当前 provider 的 token）；消息落库后检测无活跃 WebSocket 的接收者并写入 `push_outbox`，后台 worker 定时轮询、注入 token、投递失败按指数退避重试（最多 5 次；无 token 直接丢弃；成功后删除记录），不阻塞消息主链路。
 - 中国环境推送：Android 依赖 Google FCM 不可靠，因此选择极光 JPush 作为统一推送 SDK（单一客户端 SDK，聚合华为/小米/OPPO/vivo/荣耀等厂商通道与 iOS APNs；厂商通道/密钥在极光控制台与各厂商平台配置）。Flutter 端 `services/push_service.dart` 在登录/自动登录后获取 registration_id 并向服务端注册，监听重连刷新 token，退出登录先注销 token 再清会话；结合 `file_selector` 等提供原生能力。Flutter 前台收到非当前会话新消息时仍显示应用内通知。
 - 头像缓存下载限制 10s 超时、2 MiB 大小、Content-Type 与魔数校验，拒绝公网 API 下访问内网/回环 URL（允许同主机本地开发），缓存包含当前用户自己的头像。
 
@@ -190,7 +191,8 @@ flowchart LR
 
 - 用户登录/退出/资料变更时，服务端构造 `Event`（`event_id` 为 Snowflake 风格：42 位毫秒时间戳 + 10 位节点 + 12 位序列，单实例内递增、跨实例通过节点位降低碰撞；`EventKind::LoginIn/LoginOut/UpdateProfile` 独立，时间戳毫秒）并转为 `PublicEvent`（携带 `actor_user_id`）。
 - 在线状态事件仅在用户首个会话登录 / 最后一个会话退出时广播；资料变更（用户名/头像）推进好友与同群成员的联系人更新时间戳，确保离线客户端重连后同步到新资料。
-- `event_broadcast` 按事件类型控制可见范围：登录/登出仅广播给好友，避免向群成员泄露在线状态与 IP 前缀；资料更新广播给好友与同群成员（排除触发者本人）。消息经 `EventBus` 以二进制帧投递：本机直接按目标用户投递，同时发布到 Redis Pub/Sub 频道 `uchat:ws:broadcast`，其他实例订阅后投递本机会话；普通消息私聊/群聊广播也复用该总线。未启用 redis-support 或配置 URL 为空时退化为仅本机投递。
+- 群加入审批与群公告：`/group/join` 仅提交申请，群主/管理员通过 `/group/join/requests` 查看并 `/group/join/review` 同意/拒绝；`PATCH /group/announcement` 修改群公告并广播资料更新事件；
+- `event_broadcast` 按事件类型控制可见范围：登录/登出仅广播给好友，避免向群成员泄露在线状态与 IP 前缀；资料更新广播给好友与同群成员（排除触发者本人）。消息经 `EventBus` 以二进制帧投递：本地 `SenderStore` 维护 `user_id -> session` 索引并按收件人列表批量投递（Redis SessionManager 发送路径不再逐用户 `SMEMBERS`），同时只发布一次到 Redis Pub/Sub 频道 `uchat:ws:broadcast`，其他实例订阅后用本地索引批量投递；普通消息私聊/群聊广播也复用该总线。未启用 redis-support 或配置 URL 为空时退化为仅本机投递。
 - 客户端在每次 `sync_all`（登录、重连补偿）时调用 `GET /friend/listv2` 拉取在线状态快照，与本地已记录的在线状态比较后补发 `OnlineStatusChanged`，缓解 Pub/Sub 丢事件导致的在线状态陈旧。
 - 群改名会向该群全部成员广播 `UpdateProfile` 事件（`profile_info.group_id`），群成员离线重连则通过群组联系人的 `groups_updated_at` 时间戳同步新群名。
 - 设计限制：Redis Pub/Sub 为 fire-and-forget，不提供离线事件重放/至少一次投递；客户端依赖消息 keyset 同步、联系人时间戳、在线状态快照与重连补偿恢复最终一致性，事件 ID 当前不参与客户端去重/断点续传。
@@ -198,12 +200,12 @@ flowchart LR
 
 ### 2.7 数据存储层
 
-- **服务端关系库**：`db::DB` 由 `InitDB + UserDB + FriendDB + GroupDB + MessageDB + ManagerDB + PushDB` 组合而成；MySQL 与 PostgreSQL 各自实现同一 trait，SQL 与结构映射存在重复维护。
-- **版本化迁移**：`bin/server/migrations/{postgres,mysql}` 包含 v1 基线（表/索引/视图/PostgreSQL 触发器）、v2 增量（群成员 `role`、好友申请、群加入申请与已读游标表）、v3 增量（联系人更新时间戳毫秒精度）、v4（消息 `updated_at`/`edited_at`/`recalled`、`message_idempotency` 与变更索引）、v5（`push_tokens`/`push_outbox`）、v6（`push_tokens.provider`，MySQL v7；MySQL v6 清理旧触发器并改由 DB 实现单调推进联系人/群组时间戳）；服务端启动自动按 `_uchat_migrations` 顺序应用，空库与旧库均可升级。`tools/init_*.py` 复用同一批迁移文件与记录表。
+- **服务端关系库**：`db::DB` 由 `InitDB + UserDB + FriendDB + GroupDB + MessageDB + ManagerDB + PushDB` 组合而成；自 2026-12-31 起仅维护 PostgreSQL，MySQL 实现与迁移冻结在 v1.0.2 状态（新增能力通过 trait 默认方法保持编译兼容）。PostgreSQL 消息实现拆分为 `postgresql/message/{mod,history,idempotency,read,changes}.rs`。
+- **版本化迁移**：`bin/server/migrations/{postgres,mysql}` 包含 v1 基线（表/索引/视图/PostgreSQL 触发器）、v2 增量（群成员 `role`、好友申请、群加入申请与已读游标表）、v3 增量（联系人更新时间戳毫秒精度）、v4（消息 `updated_at`/`edited_at`/`recalled`、`message_idempotency` 与变更索引）、v5（`push_tokens`/`push_outbox`）、v6（`push_tokens.provider`，MySQL v7；MySQL v6 清理旧触发器并改由 DB 实现单调推进联系人/群组时间戳）、v7（回复/提及字段、消息变更/会话索引、`push_outbox` 租约字段/索引、群公告字段；仅 PostgreSQL）；服务端启动自动按 `_uchat_migrations` 顺序应用，空库与旧库均可升级。`tools/init_*.py` 复用同一批迁移文件与记录表。
 - **SQLx 离线缓存**：`.sqlx/` 仅含 PostgreSQL 缓存；MySQL 全部查询已改为运行时 `sqlx::query*`，可离线 `cargo check --features mysql`；MySQL 8.4 实库已完成迁移 v1~v7、API 与 `live_e2e` 验证。
 - **Session/Cache**：`session-redis` 与 `cache-redis` 默认启用；关闭 feature 时使用内存实现。配置结构体中 `redis.sessions/events/cache` 三个实例字段始终存在；`config.toml.example` 已与配置模型对齐，并新增 `[server].cookie_secure` 与 `[server].session_expire_secs`（有默认值，兼容旧配置）。
-- **对象存储**：`[local].enabled=true` 使用本地文件存储（`/files/{path}` 公开读取，文件写入临时文件 + rename），否则使用 MinIO/S3 并在启动时校验连接/自动建 bucket 与公共读策略；配置 `[minio].base_url` 决定公开 URL 前缀。
-- **启动与可观测性**：所有初始化错误返回 `anyhow::Result` 并由 `main` 记录后非零退出，不再 panic；启动支持 SIGINT/SIGTERM 优雅关闭；`/healthz`、`/readyz`、请求 ID/耗时日志与管理审计日志已落地。内存 SessionManager 支持过期清理。
+- **对象存储**：`[local].enabled=true` 使用本地文件存储（`/files/{path}` 公开读取，文件写入临时文件 + rename），否则使用 MinIO/S3 并在启动时校验连接/自动建 bucket 与公共读策略；配置 `[minio].base_url` 决定公开 URL 前缀。媒体上传上限 25 MiB，multipart 分块读取并提前拒绝超限，`ObjectStorage::upload` 使用 `bytes::Bytes` 避免 S3 上传前再复制整块数据。
+- **启动与可观测性**：所有初始化错误返回 `anyhow::Result` 并由 `main` 记录后非零退出，不再 panic；启动支持 SIGINT/SIGTERM 优雅关闭；`/healthz`、`/readyz`、请求 ID/耗时日志与管理审计日志已落地；内部管理监听新增 `GET /metrics`（Prometheus 文本格式：HTTP 计数/延迟直方图、WS 连接/帧、消息计数、广播耗时/收件人数、推送队列/成功失败、媒体上传统计），`x-request-id` 支持上游透传并贯穿响应头/日志。内存 SessionManager 支持过期清理。
 
 ## 2.8 日志与诊断
 

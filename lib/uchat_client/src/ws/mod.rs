@@ -199,6 +199,17 @@ impl WsClient {
         receiver: u32,
         message: &str,
     ) -> anyhow::Result<()> {
+        self.send_private_message_with_reply(client_id, receiver, message, None)
+            .await
+    }
+
+    pub async fn send_private_message_with_reply(
+        &self,
+        client_id: u64,
+        receiver: u32,
+        message: &str,
+        reply_to_message_id: Option<u64>,
+    ) -> anyhow::Result<()> {
         if message.len() > MAX_MESSAGE_BYTES {
             anyhow::bail!(
                 "message too long: {} > {}",
@@ -210,6 +221,7 @@ impl WsClient {
             client_id,
             receiver,
             message: message.to_string(),
+            reply_to_message_id,
         };
         self.tx.send(msg).await?;
         Ok(())
@@ -220,6 +232,18 @@ impl WsClient {
         client_id: u64,
         group_id: u32,
         message: &str,
+    ) -> anyhow::Result<()> {
+        self.send_group_message_with_meta(client_id, group_id, message, None, &[])
+            .await
+    }
+
+    pub async fn send_group_message_with_meta(
+        &self,
+        client_id: u64,
+        group_id: u32,
+        message: &str,
+        reply_to_message_id: Option<u64>,
+        mentions: &[u32],
     ) -> anyhow::Result<()> {
         if message.len() > MAX_MESSAGE_BYTES {
             anyhow::bail!(
@@ -232,6 +256,8 @@ impl WsClient {
             client_id,
             group_id,
             message: message.to_string(),
+            reply_to_message_id,
+            mentions: mentions.to_vec(),
         };
         self.tx.send(msg).await?;
         Ok(())

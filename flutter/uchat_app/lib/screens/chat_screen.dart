@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,6 +42,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   bool _loadingMore = false;
   bool _sending = false;
   String? _error;
+  ChatMessageDto? _replyTarget;
+  String? _announcement;
   DateTime? _lastTypingSent;
   final Map<int, Timer> _typingTimers = {};
   final Set<int> _typingUsers = {};
@@ -58,8 +61,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ref.read(activeChatProvider.notifier).state =
-            (peerId: widget.peerId, isGroup: widget.isGroup);
+        ref.read(activeChatProvider.notifier).state = (
+          peerId: widget.peerId,
+          isGroup: widget.isGroup,
+        );
       }
     });
     _loadInitial();
@@ -95,8 +100,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     try {
       final repo = ref.read(chatRepositoryProvider);
       final state = await repo.getStateSnapshot();
-      final messages = await repo.openConversation(widget.peerId, widget.isGroup);
+      final messages = await repo.openConversation(
+        widget.peerId,
+        widget.isGroup,
+      );
       final names = <int, String>{};
+      String? announcement;
       if (widget.isGroup) {
         try {
           final members = await repo.getGroupMembersDetail(widget.peerId);
@@ -106,12 +115,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         } catch (_) {
           // 成员名获取失败时退回显示用户 ID。
         }
+        try {
+          final info = await repo.getGroupInfo(widget.peerId);
+          announcement = info.announcement;
+        } catch (_) {
+          // 群公告获取失败不影响聊天。
+        }
       }
       if (mounted) {
         setState(() {
           _myUserId = state.userId;
           _messages = messages;
           _memberNames = names;
+          _announcement = announcement;
           _loading = false;
         });
         _scrollToBottom();
@@ -131,7 +147,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     setState(() => _loadingMore = true);
     try {
       final oldest = _messages.first;
-      final older = await ref.read(chatRepositoryProvider).queryLocalMessages(
+      final older = await ref
+          .read(chatRepositoryProvider)
+          .queryLocalMessages(
             peerId: widget.peerId,
             isGroup: widget.isGroup,
             beforeTs: oldest.timestamp.toInt(),
@@ -155,19 +173,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (text.isEmpty || _myUserId == null || _sending) return;
 
     _messageController.clear();
+    final replyTarget = _replyTarget;
+    final mentions = _extractMentions(text);
 
     final optimistic = ChatMessageDto(
-      messageId: BigInt.from(
-        DateTime.now().microsecondsSinceEpoch * 1000,
-      ),
+      messageId: BigInt.from(DateTime.now().microsecondsSinceEpoch * 1000),
       senderId: _myUserId!,
       message: text,
       timestamp: DateTime.now().millisecondsSinceEpoch,
       messageType: 'text',
+      replyToMessageId: replyTarget?.messageId,
+      mentions: Uint32List.fromList(mentions),
     );
 
     setState(() {
       _sending = true;
+      _replyTarget = null;
       _messages = [..._messages, optimistic];
     });
     _scrollToBottom();
@@ -175,9 +196,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     try {
       final repo = ref.read(chatRepositoryProvider);
       if (widget.isGroup) {
-        await repo.sendGroupMessage(widget.peerId, text);
+        await repo.sendGroupMessage(
+          widget.peerId,
+          text,
+          replyToMessageId: replyTarget?.messageId,
+          mentions: mentions,
+        );
       } else {
-        await repo.sendMessage(widget.peerId, text);
+        await repo.sendMessage(
+          widget.peerId,
+          text,
+          replyToMessageId: replyTarget?.messageId,
+        );
       }
       // 消息真实落库后会通过 WebSocket 回显替换乐观消息；离线时保留在本地发送队列。
       _scrollToBottom();
@@ -188,6 +218,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               .where((m) => m.messageId != optimistic.messageId)
               .toList();
           _messageController.text = text;
+          _replyTarget = replyTarget;
         });
         AppToast.error(context, context.tr('发送失败'), detail: e.toString());
       }
@@ -210,7 +241,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         fileName: file.name,
         bytes: bytes,
       );
-      final messages = await repo.openConversation(widget.peerId, widget.isGroup);
+      final messages = await repo.openConversation(
+        widget.peerId,
+        widget.isGroup,
+      );
       if (mounted) {
         setState(() => _messages = messages);
         _scrollToBottom();
@@ -248,34 +282,114 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _scrollToBottom();
   }
 
-  Future<void> _showMessageActions(ChatMessageDto msg) async {
-    final canEdit = msg.messageType == 'text' && msg.message != '消息已撤回';
+  List<int> _extractMentions(String text) {
+    if (!widget.isGroup) return const [];
+    final ids = <int>{};
+    final entries = _memberNames.entries.toList()
+      ..sort((a, b) => b.value.length.compareTo(a.value.length));
+    bool isMentionBoundary(String ch) {
+      final code = ch.codeUnitAt(0);
+      final asciiWord =
+          (code >= 48 && code <= 57) ||
+          (code >= 65 && code <= 90) ||
+          (code >= 97 && code <= 122) ||
+          ch == '_';
+      return !asciiWord;
+    }
+
+    for (final entry in entries) {
+      if (entry.key == _myUserId || entry.value.isEmpty) continue;
+      final token = '@${entry.value}';
+      var start = 0;
+      while (true) {
+        final index = text.indexOf(token, start);
+        if (index < 0) break;
+        final end = index + token.length;
+        if (end >= text.length || isMentionBoundary(text[end])) {
+          ids.add(entry.key);
+          break;
+        }
+        start = index + 1;
+      }
+    }
+    return ids.toList();
+  }
+
+  String _senderName(int userId) {
+    if (userId == _myUserId) return context.tr('我');
+    return _memberNames[userId] ??
+        (widget.isGroup ? '用户 $userId' : widget.peerName);
+  }
+
+  String _messagePreview(ChatMessageDto msg) {
+    if (msg.messageType == 'image') return context.tr('收到图片');
+    if (msg.messageType == 'video') return context.tr('视频');
+    if (msg.messageType == 'audio') return context.tr('语音');
+    if (msg.messageType == 'file') return context.tr('文件');
+    return msg.message;
+  }
+
+  Future<void> _showMessageActions(
+    ChatMessageDto msg, {
+    required bool isMine,
+  }) async {
+    final recalled = msg.message == '消息已撤回';
+    final canEdit = isMine && msg.messageType == 'text' && !recalled;
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (context) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (!recalled)
+              ListTile(
+                leading: const Icon(Icons.reply),
+                title: Text(context.tr('回复')),
+                onTap: () => Navigator.pop(context, 'reply'),
+              ),
             if (canEdit)
               ListTile(
                 leading: const Icon(Icons.edit),
                 title: Text(context.tr('编辑')),
                 onTap: () => Navigator.pop(context, 'edit'),
               ),
-            ListTile(
-              leading: const Icon(Icons.undo),
-              title: Text(context.tr('撤回')),
-              onTap: () => Navigator.pop(context, 'recall'),
-            ),
+            if (isMine && !recalled)
+              ListTile(
+                leading: const Icon(Icons.undo),
+                title: Text(context.tr('撤回')),
+                onTap: () => Navigator.pop(context, 'recall'),
+              ),
           ],
         ),
       ),
     );
-    if (action == 'edit') {
+    if (action == 'reply') {
+      if (mounted) {
+        setState(() => _replyTarget = msg);
+      }
+    } else if (action == 'edit') {
       await _editMessage(msg);
     } else if (action == 'recall') {
       await _recallMessage(msg);
     }
+  }
+
+  String? _replyPreviewFor(ChatMessageDto msg) {
+    final replyId = msg.replyToMessageId;
+    if (replyId == null) return null;
+    ChatMessageDto? target;
+    for (final candidate in _messages) {
+      if (candidate.messageId == replyId) {
+        target = candidate;
+        break;
+      }
+    }
+    if (target == null) return '#$replyId';
+    final preview = _messagePreview(target);
+    final clipped = preview.length > 60
+        ? '${preview.substring(0, 60)}…'
+        : preview;
+    return '${_senderName(target.senderId)}: $clipped';
   }
 
   Future<void> _editMessage(ChatMessageDto msg) async {
@@ -339,6 +453,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
+  Future<void> _refreshAnnouncement() async {
+    if (!widget.isGroup) return;
+    try {
+      final info = await ref
+          .read(chatRepositoryProvider)
+          .getGroupInfo(widget.peerId);
+      if (mounted) {
+        setState(() => _announcement = info.announcement);
+      }
+    } catch (_) {
+      // 忽略刷新失败
+    }
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
@@ -357,8 +485,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       next.whenData((event) {
         if (event.kind == 'message_failed') {
           final raw = event.messageJson ?? '';
-          final message = raw.contains('|') ? raw.split('|').skip(1).join('|') : raw;
+          final message = raw.contains('|')
+              ? raw.split('|').skip(1).join('|')
+              : raw;
           AppToast.error(context, context.tr('发送失败'), detail: message);
+          return;
+        }
+        if (event.kind == 'contacts_updated') {
+          if (widget.isGroup) {
+            _refreshAnnouncement();
+          }
           return;
         }
         if (event.peerId != widget.peerId || event.isGroup != widget.isGroup) {
@@ -368,6 +504,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           final msg = ref.read(chatRepositoryProvider).parseEventMessage(event);
           if (msg == null) return;
           _appendOrUpdateMessage(msg);
+          final myId = _myUserId;
+          if (event.kind == 'new_message' &&
+              myId != null &&
+              msg.senderId != myId &&
+              msg.mentions.contains(myId)) {
+            AppToast.info(
+              context,
+              context.tr('有人@你'),
+              detail: _messagePreview(msg),
+            );
+          }
         } else if (event.kind == 'typing') {
           final raw = event.messageJson;
           if (raw == null) return;
@@ -385,12 +532,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           } catch (_) {}
         } else if (event.kind == 'message_failed') {
           final raw = event.messageJson ?? '';
-          final message = raw.contains('|') ? raw.split('|').skip(1).join('|') : raw;
-          AppToast.error(
-            context,
-            context.tr('发送失败'),
-            detail: message,
-          );
+          final message = raw.contains('|')
+              ? raw.split('|').skip(1).join('|')
+              : raw;
+          AppToast.error(context, context.tr('发送失败'), detail: message);
         }
       });
     });
@@ -422,38 +567,63 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ),
       body: Column(
         children: [
-          if (_loadingMore)
-            const LinearProgressIndicator(minHeight: 2),
+          if (widget.isGroup &&
+              _announcement != null &&
+              _announcement!.trim().isNotEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              color: Theme.of(context).colorScheme.secondaryContainer,
+              child: Row(
+                children: [
+                  const Icon(Icons.campaign_outlined, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${context.tr('群公告')}: ${_announcement!.trim()}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (_loadingMore) const LinearProgressIndicator(minHeight: 2),
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
-                    ? Center(child: Text(_error!))
-                    : _messages.isEmpty
-                        ? Center(child: Text(context.tr('暂无消息')))
-                        : ListView.builder(
-                            controller: _scrollController,
-                            padding: const EdgeInsets.all(16),
-                            itemCount: _messages.length,
-                            itemBuilder: (context, index) {
-                              final msg = _messages[index];
-                              final isMine = msg.senderId == _myUserId;
-                              final bubble = MessageBubble(
-                                message: msg,
-                                isMine: isMine,
-                                avatarPath: isMine ? null : widget.avatarPath,
-                                senderName: widget.isGroup && !isMine
-                                    ? (_memberNames[msg.senderId] ??
-                                        '用户 ${msg.senderId}')
-                                    : null,
-                              );
-                              if (!isMine) return bubble;
-                              return GestureDetector(
-                                onLongPress: () => _showMessageActions(msg),
-                                child: bubble,
-                              );
-                            },
-                          ),
+                ? Center(child: Text(_error!))
+                : _messages.isEmpty
+                ? Center(child: Text(context.tr('暂无消息')))
+                : ListView.builder(
+                    controller: _scrollController,
+                    padding: const EdgeInsets.all(16),
+                    itemCount: _messages.length,
+                    itemBuilder: (context, index) {
+                      final msg = _messages[index];
+                      final isMine = msg.senderId == _myUserId;
+                      final bubble = MessageBubble(
+                        message: msg,
+                        isMine: isMine,
+                        avatarPath: isMine ? null : widget.avatarPath,
+                        senderName: widget.isGroup && !isMine
+                            ? (_memberNames[msg.senderId] ??
+                                  '用户 ${msg.senderId}')
+                            : null,
+                        replyPreview: _replyPreviewFor(msg),
+                        mentionedMe:
+                            _myUserId != null &&
+                            msg.mentions.contains(_myUserId),
+                      );
+                      return GestureDetector(
+                        onLongPress: () =>
+                            _showMessageActions(msg, isMine: isMine),
+                        child: bubble,
+                      );
+                    },
+                  ),
           ),
           if (_typingUsers.isNotEmpty)
             Padding(
@@ -482,42 +652,75 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ),
       ),
       child: SafeArea(
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(
-              tooltip: context.tr('发送文件/图片'),
-              onPressed: _sending ? null : _sendMedia,
-              icon: const Icon(Icons.attach_file),
-            ),
-            Expanded(
-              child: TextField(
-                controller: _messageController,
-                decoration: InputDecoration(
-                  hintText: context.tr('输入消息...'),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
+            if (_replyTarget != null)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 4,
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.reply, size: 16),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${context.tr('回复')} ${_senderName(_replyTarget!.senderId)}: '
+                        '${_messagePreview(_replyTarget!)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: context.tr('取消'),
+                      icon: const Icon(Icons.close, size: 18),
+                      onPressed: () => setState(() => _replyTarget = null),
+                    ),
+                  ],
+                ),
+              ),
+            Row(
+              children: [
+                IconButton(
+                  tooltip: context.tr('发送文件/图片'),
+                  onPressed: _sending ? null : _sendMedia,
+                  icon: const Icon(Icons.attach_file),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _messageController,
+                    decoration: InputDecoration(
+                      hintText: context.tr('输入消息...'),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 8,
+                      ),
+                    ),
+                    maxLines: null,
+                    textInputAction: TextInputAction.send,
+                    onChanged: (_) => _notifyTyping(),
+                    onSubmitted: (_) => _sendMessage(),
                   ),
                 ),
-                maxLines: null,
-                textInputAction: TextInputAction.send,
-                onChanged: (_) => _notifyTyping(),
-                onSubmitted: (_) => _sendMessage(),
-              ),
-            ),
-            const SizedBox(width: 8),
-            IconButton.filled(
-              onPressed: _sending ? null : _sendMessage,
-              icon: _sending
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.send),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  onPressed: _sending ? null : _sendMessage,
+                  icon: _sending
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.send),
+                ),
+              ],
             ),
           ],
         ),

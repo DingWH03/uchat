@@ -51,7 +51,7 @@ pub trait ObjectStorage: Send + Sync {
     async fn upload(
         &self,
         object_path: &str,
-        data: &[u8],
+        data: &bytes::Bytes,
         content_type: &str,
     ) -> anyhow::Result<String>;
 

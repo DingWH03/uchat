@@ -95,11 +95,43 @@ class ChatRepository {
     limit: limit,
   );
 
-  Future<void> sendMessage(int receiver, String message) =>
-      rust_api.sendMessage(receiver: receiver, message: message);
+  Future<void> sendMessage(
+    int receiver,
+    String message, {
+    BigInt? replyToMessageId,
+  }) => rust_api.sendMessageWithReply(
+    receiver: receiver,
+    message: message,
+    replyToMessageId: replyToMessageId,
+  );
 
-  Future<void> sendGroupMessage(int groupId, String message) =>
-      rust_api.sendGroupMessage(groupId: groupId, message: message);
+  Future<void> sendGroupMessage(
+    int groupId,
+    String message, {
+    BigInt? replyToMessageId,
+    List<int> mentions = const [],
+  }) => rust_api.sendGroupMessageWithMeta(
+    groupId: groupId,
+    message: message,
+    replyToMessageId: replyToMessageId,
+    mentions: Uint32List.fromList(mentions),
+  );
+
+  Future<List<SearchMessageDto>> searchMessages({
+    required String query,
+    int? peerId,
+    bool? isGroup,
+    int? beforeTs,
+    BigInt? beforeId,
+    int limit = 50,
+  }) => rust_api.searchMessages(
+    query: query,
+    peerId: peerId,
+    isGroup: isGroup,
+    beforeTs: beforeTs,
+    beforeId: beforeId,
+    limit: limit,
+  );
 
   Future<ClientStateDto> getStateSnapshot() => rust_api.getStateSnapshot();
 
@@ -182,15 +214,49 @@ class ChatRepository {
   Future<void> setGroupRole(int groupId, int userId, String role) =>
       rust_api.setGroupRole(groupId: groupId, userId: userId, role: role);
 
+  Future<GroupInfoItem> getGroupInfo(int groupId) async {
+    final raw = await rust_api.getGroupInfoJson(groupId: groupId);
+    return GroupInfoItem.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+  }
+
+  Future<void> joinGroup(int groupId) => rust_api.joinGroup(groupId: groupId);
+
+  Future<List<GroupJoinRequestItem>> getGroupJoinRequests(int groupId) async {
+    final raw = await rust_api.getGroupJoinRequestsJson(groupId: groupId);
+    final list = jsonDecode(raw) as List<dynamic>;
+    return list
+        .map((e) => GroupJoinRequestItem.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<void> reviewGroupJoinRequest(int groupId, int userId, bool approve) =>
+      rust_api.reviewGroupJoinRequest(
+        groupId: groupId,
+        userId: userId,
+        approve: approve,
+      );
+
+  Future<void> updateGroupAnnouncement(int groupId, String announcement) =>
+      rust_api.updateGroupAnnouncement(
+        groupId: groupId,
+        announcement: announcement,
+      );
+
   ChatMessageDto? parseEventMessage(ClientEventDto event) {
     if (event.messageJson == null) return null;
     final json = jsonDecode(event.messageJson!) as Map<String, dynamic>;
+    final replyId = json['reply_to_message_id'];
+    final rawMentions = json['mentions'] as List<dynamic>? ?? const [];
     return ChatMessageDto(
       messageId: BigInt.from(json['message_id'] ?? 0),
       senderId: json['sender_id'] ?? 0,
       message: json['message'] ?? '',
       timestamp: json['timestamp'] ?? 0,
       messageType: json['message_type']?.toString() ?? 'text',
+      replyToMessageId: replyId == null ? null : BigInt.from(replyId),
+      mentions: Uint32List.fromList(
+        rawMentions.map((e) => (e as num).toInt()).toList(),
+      ),
     );
   }
 }

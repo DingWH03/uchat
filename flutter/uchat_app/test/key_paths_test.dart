@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -133,13 +135,22 @@ class _FakeRepository extends ChatRepository {
   }) async => const [];
 
   @override
-  Future<void> sendMessage(int receiver, String message) async {
+  Future<void> sendMessage(
+    int receiver,
+    String message, {
+    BigInt? replyToMessageId,
+  }) async {
     if (sendFails) throw Exception('network down');
     sentMessages.add(message);
   }
 
   @override
-  Future<void> sendGroupMessage(int groupId, String message) async {
+  Future<void> sendGroupMessage(
+    int groupId,
+    String message, {
+    BigInt? replyToMessageId,
+    List<int> mentions = const [],
+  }) async {
     if (sendFails) throw Exception('network down');
     sentMessages.add(message);
   }
@@ -249,6 +260,7 @@ void main() {
           message: 'old message',
           timestamp: DateTime.now().millisecondsSinceEpoch,
           messageType: 'text',
+          mentions: Uint32List(0),
         ),
       ];
     await tester.pumpWidget(
@@ -297,6 +309,7 @@ void main() {
           message: 'original',
           timestamp: DateTime.now().millisecondsSinceEpoch,
           messageType: 'text',
+          mentions: Uint32List(0),
         ),
       ];
     await tester.pumpWidget(
@@ -346,6 +359,7 @@ void main() {
                   messageId: BigInt.one,
                   senderId: 1,
                   message: '消息已撤回',
+                  mentions: Uint32List(0),
                   timestamp: 1700000000000,
                   messageType: 'text',
                 ),
@@ -356,6 +370,7 @@ void main() {
                   messageId: BigInt.two,
                   senderId: 2,
                   message: 'https://example.com/a.pdf',
+                  mentions: Uint32List(0),
                   timestamp: 1700000000000,
                   messageType: 'file',
                 ),

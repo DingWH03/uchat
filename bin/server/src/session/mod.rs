@@ -46,32 +46,64 @@ impl SessionInfo {
 
 #[derive(Clone)]
 pub struct SenderStore {
-    inner: Arc<DashMap<String, UnboundedSender<Message>>>,
+    inner: Arc<DashMap<String, (u32, UnboundedSender<Message>)>>,
+    by_user: Arc<DashMap<u32, dashmap::DashSet<String>>>,
 }
 
 impl SenderStore {
     pub fn new() -> Self {
         Self {
             inner: Arc::new(DashMap::new()),
+            by_user: Arc::new(DashMap::new()),
         }
     }
 
-    pub fn insert(&self, session_id: &str, sender: UnboundedSender<Message>) {
-        self.inner.insert(session_id.to_string(), sender);
+    pub fn insert(&self, user_id: u32, session_id: &str, sender: UnboundedSender<Message>) {
+        self.inner.insert(session_id.to_string(), (user_id, sender));
+        self.by_user
+            .entry(user_id)
+            .or_default()
+            .insert(session_id.to_string());
     }
 
     pub fn remove(&self, session_id: &str) -> Option<UnboundedSender<Message>> {
-        if let Some(sender) = self.inner.get(session_id) {
-            // 尝试发送关闭消息
+        let removed = self.inner.remove(session_id);
+        if let Some((_, (user_id, sender))) = removed {
             let _ = sender.send(Message::Close(None));
+            let empty = if let Some(set) = self.by_user.get(&user_id) {
+                set.remove(session_id);
+                set.is_empty()
+            } else {
+                false
+            };
+            if empty {
+                self.by_user.remove(&user_id);
+            }
+            Some(sender)
+        } else {
+            None
         }
-        // 移除并返回
-        self.inner.remove(session_id).map(|(_, sender)| sender)
     }
 
     pub fn send(&self, session_id: &str, msg: Message) {
-        if let Some(sender) = self.inner.get(session_id) {
-            let _ = sender.send(msg);
+        if let Some(entry) = self.inner.get(session_id) {
+            let _ = entry.1.send(msg);
+        }
+    }
+
+    pub fn send_to_user(&self, user_id: u32, msg: Message) {
+        let Some(sessions) = self.by_user.get(&user_id) else {
+            return;
+        };
+        let ids: Vec<String> = sessions.iter().map(|r| r.key().clone()).collect();
+        drop(sessions);
+        self.broadcast(&ids, msg);
+    }
+
+    /// 向多个用户批量投递（本地索引查找，不触发 Redis 查询）。
+    pub fn send_to_users(&self, user_ids: &[u32], msg: Message) {
+        for user_id in user_ids {
+            self.send_to_user(*user_id, msg.clone());
         }
     }
 
@@ -133,6 +165,12 @@ pub trait SessionManagerTrait: Send + Sync {
     async fn unregister_sender(&self, user_id: u32, session_id: &str);
     async fn delete_session(&self, session_id: &str);
     async fn send_to_user(&self, user_id: u32, msg: Message);
+    /// 向多个用户批量投递消息；默认逐个调用 send_to_user，本地/Redis 实现可覆盖为本地索引批量分发。
+    async fn send_to_users(&self, user_ids: &[u32], msg: Message) {
+        for user_id in user_ids {
+            self.send_to_user(*user_id, msg.clone()).await;
+        }
+    }
     async fn send_to_session(&self, session_id: &str, msg: Message);
     async fn get_all_online_users_tree(&self) -> HashMap<u32, Vec<(String, SessionInfo)>>;
     async fn health_check(&self) -> bool {

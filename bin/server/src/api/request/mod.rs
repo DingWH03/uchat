@@ -1,11 +1,10 @@
 mod friend;
 mod group;
 mod message;
-mod messages;
 mod push;
 mod session;
 mod user;
-mod utils;
+pub(crate) mod utils;
 
 use crate::cache::CacheConfig;
 use crate::cache::CacheManagerTrait;

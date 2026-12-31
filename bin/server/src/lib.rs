@@ -8,6 +8,7 @@ mod cache;
 pub mod config;
 mod db;
 mod event_bus;
+pub mod metrics;
 mod push;
 #[cfg(feature = "redis-support")]
 mod redis;

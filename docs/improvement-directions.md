@@ -8,7 +8,7 @@
 |--------|------|-----------|------|
 | P2 | 数据库策略 | 自 2026-12-31 起仅维护 PostgreSQL；MySQL 代码/迁移冻结在 v1.0.2，新特性只实现 PostgreSQL | 若未来恢复 MySQL 支持，再统一同步迁移与双库测试，不阻塞当前迭代 |
 | P1 | 可观测性 | 已有异步轮转日志/健康检查，缺少指标与追踪 | 增加 Prometheus 指标（请求、WS 连接、Redis/DB 延迟、推送队列积压）、可选 OpenTelemetry/日志采集；请求 ID 贯穿日志与响应头 |
-| P1 | 推送队列可靠性 | `push_outbox` worker 为单实例轮询，多实例可能重复投递 | 为 PostgreSQL/MySQL 增加领取任务锁（`FOR UPDATE SKIP LOCKED` / 乐观锁）、投递幂等键、失败分类与死信/告警 |
+| P2 | 推送队列可靠性 | PostgreSQL worker 已使用租约 + `FOR UPDATE SKIP LOCKED` 多实例安全领取（2026-12-31 完成）；仍可补投递幂等键、失败分类与死信/告警 | 后续按需增强失败分类/告警与死信队列；MySQL 冻结不新增 |
 | P2 | 数据库治理 | 迁移、初始化脚本、备份说明已具备，缺少自动备份/恢复演练 | 增加 `docs/backup-restore.md` 与 `deploy/backup.sh`（pg_dump/MySQL dump + 本地存储归档/保留策略），CI 定期做迁移升级回归 |
 | P2 | 安全与限流 | 已有 bcrypt、Redis 登录限速、Cookie 安全项 | 增加按接口/用户维度的限流、登录失败审计查询、可选 TOTP/2FA、管理员操作二次确认 |
 | P2 | API 演进 | OpenAPI 已生成并有 CI diff | 增加 API 版本策略/废弃策略、错误码枚举与请求校验统一层；媒体上传增加分片/断点续传与配额 |

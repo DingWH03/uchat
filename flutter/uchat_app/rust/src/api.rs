@@ -141,9 +141,47 @@ pub async fn send_message(receiver: u32, message: String) -> anyhow::Result<()> 
     client.send_message(receiver, &message).await
 }
 
+pub async fn send_message_with_reply(
+    receiver: u32,
+    message: String,
+    reply_to_message_id: Option<u64>,
+) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client
+        .send_message_with_reply(receiver, &message, reply_to_message_id)
+        .await
+}
+
 pub async fn send_group_message(group_id: u32, message: String) -> anyhow::Result<()> {
     let client = get_client().await?;
     client.send_group_message(group_id, &message).await
+}
+
+pub async fn send_group_message_with_meta(
+    group_id: u32,
+    message: String,
+    reply_to_message_id: Option<u64>,
+    mentions: Vec<u32>,
+) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client
+        .send_group_message_with_meta(group_id, &message, reply_to_message_id, &mentions)
+        .await
+}
+
+pub async fn search_messages(
+    query: String,
+    peer_id: Option<u32>,
+    is_group: Option<bool>,
+    before_ts: Option<i64>,
+    before_id: Option<u64>,
+    limit: u32,
+) -> anyhow::Result<Vec<SearchMessageDto>> {
+    let client = get_client().await?;
+    let hits = client
+        .search_messages(&query, peer_id, is_group, before_ts, before_id, limit)
+        .await?;
+    Ok(hits.into_iter().map(SearchMessageDto::from).collect())
 }
 
 pub async fn get_contacts_local() -> anyhow::Result<ContactListDto> {
@@ -168,6 +206,41 @@ pub async fn create_group(name: String, members: Vec<u32>) -> anyhow::Result<u32
     let group_id = client.api.create_group(&name, members).await?;
     client.refresh_contacts().await?;
     Ok(group_id)
+}
+
+pub async fn get_group_info_json(group_id: u32) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let info = client.get_group_info(group_id).await?;
+    Ok(serde_json::to_string(&info)?)
+}
+
+pub async fn join_group(group_id: u32) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client.request_join_group(group_id).await
+}
+
+pub async fn get_group_join_requests_json(group_id: u32) -> anyhow::Result<String> {
+    let client = get_client().await?;
+    let list = client.list_group_join_requests(group_id).await?;
+    Ok(serde_json::to_string(&list)?)
+}
+
+pub async fn review_group_join_request(
+    group_id: u32,
+    user_id: u32,
+    approve: bool,
+) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client
+        .review_group_join_request(group_id, user_id, approve)
+        .await
+}
+
+pub async fn update_group_announcement(group_id: u32, announcement: String) -> anyhow::Result<()> {
+    let client = get_client().await?;
+    client
+        .update_group_announcement(group_id, &announcement)
+        .await
 }
 
 pub async fn get_conversations() -> anyhow::Result<Vec<ConversationDto>> {
@@ -374,6 +447,21 @@ pub struct ChatMessageDto {
     pub message: String,
     pub timestamp: i64,
     pub message_type: String,
+    pub reply_to_message_id: Option<u64>,
+    pub mentions: Vec<u32>,
+}
+
+#[derive(Clone, Debug)]
+pub struct SearchMessageDto {
+    pub peer_id: u32,
+    pub is_group: bool,
+    pub message_id: u64,
+    pub sender_id: u32,
+    pub message: String,
+    pub timestamp: i64,
+    pub message_type: String,
+    pub reply_to_message_id: Option<u64>,
+    pub mentions: Vec<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -460,6 +548,24 @@ impl From<SessionMessage> for ChatMessageDto {
             message: value.message,
             timestamp: value.timestamp,
             message_type: value.message_type.to_string(),
+            reply_to_message_id: value.reply_to_message_id,
+            mentions: value.mentions,
+        }
+    }
+}
+
+impl From<uchat_client::storage::MessageSearchHit> for SearchMessageDto {
+    fn from(value: uchat_client::storage::MessageSearchHit) -> Self {
+        Self {
+            peer_id: value.peer_id,
+            is_group: value.is_group,
+            message_id: value.message.message_id,
+            sender_id: value.message.sender_id,
+            message: value.message.message,
+            timestamp: value.message.timestamp,
+            message_type: value.message.message_type.to_string(),
+            reply_to_message_id: value.message.reply_to_message_id,
+            mentions: value.message.mentions,
         }
     }
 }

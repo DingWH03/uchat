@@ -143,11 +143,11 @@ impl SessionManagerTrait for SessionManager {
 
     async fn register_sender(
         &self,
-        _user_id: u32,
+        user_id: u32,
         session_id: &str,
         sender: UnboundedSender<Message>,
     ) {
-        self.senders.insert(session_id, sender);
+        self.senders.insert(user_id, session_id, sender);
     }
 
     async fn unregister_sender(&self, _user_id: u32, session_id: &str) {
@@ -183,10 +183,11 @@ impl SessionManagerTrait for SessionManager {
     }
 
     async fn send_to_user(&self, user_id: u32, msg: Message) {
-        if let Some(set) = self.user_index.get(&user_id) {
-            let ids: Vec<String> = set.iter().map(|r| r.key().clone()).collect();
-            self.senders.broadcast(&ids, msg);
-        }
+        self.senders.send_to_user(user_id, msg);
+    }
+
+    async fn send_to_users(&self, user_ids: &[u32], msg: Message) {
+        self.senders.send_to_users(user_ids, msg);
     }
 
     async fn send_to_session(&self, session_id: &str, msg: Message) {

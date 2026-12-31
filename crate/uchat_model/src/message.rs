@@ -7,6 +7,47 @@ use byteorder::{BigEndian, ReadBytesExt, WriteBytesExt};
 use serde::{Deserialize, Serialize};
 use std::io::{Cursor, Read};
 
+/// 单条消息允许携带的最大 @提及数量。
+pub const MAX_MENTIONS: usize = 512;
+
+fn write_opt_u64(out: &mut Vec<u8>, value: Option<u64>) {
+    match value {
+        Some(v) => {
+            out.write_u8(1).unwrap();
+            out.write_u64::<BigEndian>(v).unwrap();
+        }
+        None => out.write_u8(0).unwrap(),
+    }
+}
+
+fn read_opt_u64(c: &mut Cursor<&[u8]>) -> Result<Option<u64>, FrameError> {
+    match c.read_u8()? {
+        0 => Ok(None),
+        1 => Ok(Some(c.read_u64::<BigEndian>()?)),
+        x => Err(FrameError::InvalidKind(x)),
+    }
+}
+
+fn write_u32_list(out: &mut Vec<u8>, values: &[u32]) {
+    out.write_u32::<BigEndian>(values.len() as u32).unwrap();
+    for value in values {
+        out.write_u32::<BigEndian>(*value).unwrap();
+    }
+}
+
+fn read_u32_list(c: &mut Cursor<&[u8]>) -> Result<Vec<u32>, FrameError> {
+    let count = c.read_u32::<BigEndian>()? as usize;
+    if count > MAX_MENTIONS {
+        return Err(FrameError::PayloadTooLarge(count));
+    }
+    ensure_remaining(c, count.saturating_mul(4))?;
+    let mut values = Vec::with_capacity(count);
+    for _ in 0..count {
+        values.push(c.read_u32::<BigEndian>()?);
+    }
+    Ok(values)
+}
+
 /// 单条聊天消息内容上限（UTF-8 字节数）。
 pub const MAX_MESSAGE_BYTES: usize = 16 * 1024;
 /// 撤回消息在客户端/数据库中展示的占位内容。
@@ -19,11 +60,17 @@ pub enum ClientMessage {
         client_id: u64,
         receiver: UserId,
         message: String,
+        #[serde(default)]
+        reply_to_message_id: Option<MessageId>,
     },
     SendGroupMessage {
         client_id: u64,
         group_id: UserId,
         message: String,
+        #[serde(default)]
+        reply_to_message_id: Option<MessageId>,
+        #[serde(default)]
+        mentions: Vec<UserId>,
     },
     EditMessage {
         message_id: MessageId,
@@ -49,6 +96,8 @@ pub enum ServerMessage {
         receiver: UserId,
         message: String,
         timestamp: Timestamp, // 毫秒级 Unix 时间戳
+        #[serde(default)]
+        reply_to_message_id: Option<MessageId>,
     },
     SendGroupMessage {
         message_id: MessageId, // 消息ID
@@ -56,6 +105,10 @@ pub enum ServerMessage {
         group_id: UserId,
         message: String,
         timestamp: Timestamp, // 毫秒级 Unix 时间戳
+        #[serde(default)]
+        reply_to_message_id: Option<MessageId>,
+        #[serde(default)]
+        mentions: Vec<UserId>,
     },
     MediaMessage {
         message_id: MessageId,
@@ -125,23 +178,29 @@ impl ClientMessage {
                 client_id,
                 receiver,
                 message,
+                reply_to_message_id,
             } => {
                 out.write_u64::<BigEndian>(*client_id).unwrap();
                 out.write_u32::<BigEndian>(*receiver).unwrap();
                 let m = message.as_bytes();
                 out.write_u32::<BigEndian>(m.len() as u32).unwrap();
                 out.extend_from_slice(m);
+                write_opt_u64(out, *reply_to_message_id);
             }
             ClientMessage::SendGroupMessage {
                 client_id,
                 group_id,
                 message,
+                reply_to_message_id,
+                mentions,
             } => {
                 out.write_u64::<BigEndian>(*client_id).unwrap();
                 out.write_u32::<BigEndian>(*group_id).unwrap();
                 let m = message.as_bytes();
                 out.write_u32::<BigEndian>(m.len() as u32).unwrap();
                 out.extend_from_slice(m);
+                write_opt_u64(out, *reply_to_message_id);
+                write_u32_list(out, mentions);
             }
             ClientMessage::EditMessage {
                 message_id,
@@ -191,22 +250,28 @@ impl ClientMessage {
                 let client_id = c.read_u64::<BigEndian>()?;
                 let receiver = c.read_u32::<BigEndian>()?;
                 let message = read_string(&mut c)?;
+                let reply_to_message_id = read_opt_u64(&mut c)?;
                 ensure_consumed(&c)?;
                 Ok(ClientMessage::SendMessage {
                     client_id,
                     receiver,
                     message,
+                    reply_to_message_id,
                 })
             }
             1 => {
                 let client_id = c.read_u64::<BigEndian>()?;
                 let group_id = c.read_u32::<BigEndian>()?;
                 let message = read_string(&mut c)?;
+                let reply_to_message_id = read_opt_u64(&mut c)?;
+                let mentions = read_u32_list(&mut c)?;
                 ensure_consumed(&c)?;
                 Ok(ClientMessage::SendGroupMessage {
                     client_id,
                     group_id,
                     message,
+                    reply_to_message_id,
+                    mentions,
                 })
             }
             2 => {
@@ -283,6 +348,7 @@ impl ServerMessage {
                 receiver,
                 message,
                 timestamp,
+                reply_to_message_id,
             } => {
                 out.write_u64::<BigEndian>(*message_id).unwrap();
                 out.write_u32::<BigEndian>(*sender).unwrap();
@@ -291,6 +357,7 @@ impl ServerMessage {
                 let m = message.as_bytes();
                 out.write_u32::<BigEndian>(m.len() as u32).unwrap();
                 out.extend_from_slice(m);
+                write_opt_u64(out, *reply_to_message_id);
             }
             ServerMessage::SendGroupMessage {
                 message_id,
@@ -298,6 +365,8 @@ impl ServerMessage {
                 group_id,
                 message,
                 timestamp,
+                reply_to_message_id,
+                mentions,
             } => {
                 out.write_u64::<BigEndian>(*message_id).unwrap();
                 out.write_u32::<BigEndian>(*sender).unwrap();
@@ -306,6 +375,8 @@ impl ServerMessage {
                 let m = message.as_bytes();
                 out.write_u32::<BigEndian>(m.len() as u32).unwrap();
                 out.extend_from_slice(m);
+                write_opt_u64(out, *reply_to_message_id);
+                write_u32_list(out, mentions);
             }
             ServerMessage::MediaMessage {
                 message_id,
@@ -412,14 +483,16 @@ impl ServerMessage {
                 ensure_remaining(&c, len)?;
                 let mut buf = vec![0u8; len];
                 c.read_exact(&mut buf)?;
-                ensure_consumed(&c)?;
                 let message = String::from_utf8(buf)?;
+                let reply_to_message_id = read_opt_u64(&mut c)?;
+                ensure_consumed(&c)?;
                 Ok(ServerMessage::SendMessage {
                     message_id,
                     sender,
                     receiver,
                     message,
                     timestamp,
+                    reply_to_message_id,
                 })
             }
             1 => {
@@ -434,14 +507,18 @@ impl ServerMessage {
                 ensure_remaining(&c, len)?;
                 let mut buf = vec![0u8; len];
                 c.read_exact(&mut buf)?;
-                ensure_consumed(&c)?;
                 let message = String::from_utf8(buf)?;
+                let reply_to_message_id = read_opt_u64(&mut c)?;
+                let mentions = read_u32_list(&mut c)?;
+                ensure_consumed(&c)?;
                 Ok(ServerMessage::SendGroupMessage {
                     message_id,
                     sender,
                     group_id,
                     message,
                     timestamp,
+                    reply_to_message_id,
+                    mentions,
                 })
             }
             3 | 4 => {

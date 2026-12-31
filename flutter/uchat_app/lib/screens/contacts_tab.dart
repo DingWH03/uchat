@@ -33,8 +33,9 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
   Future<void> _loadRequests() async {
     setState(() => _loadingRequests = true);
     try {
-      final requests =
-          await ref.read(chatRepositoryProvider).getFriendRequests();
+      final requests = await ref
+          .read(chatRepositoryProvider)
+          .getFriendRequests();
       if (mounted) setState(() => _requests = requests);
     } catch (_) {
       // 离线时保留已有列表；下一次刷新重试。
@@ -61,15 +62,19 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
             Tab(text: context.tr('好友')),
             Tab(text: context.tr('群组')),
             Tab(
-              text: _requests.isEmpty ? context.tr('好友申请') : '好友申请(${_requests.length})',
+              text: _requests.isEmpty
+                  ? context.tr('好友申请')
+                  : '好友申请(${_requests.length})',
             ),
           ],
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _refreshAll,
+            icon: const Icon(Icons.login),
+            tooltip: context.tr('加入群聊'),
+            onPressed: _showJoinGroupDialog,
           ),
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _refreshAll),
         ],
       ),
       floatingActionButton: FloatingActionButton(
@@ -199,8 +204,10 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
     );
   }
 
-  Future<void> _handleRequest(FriendRequestItem request,
-      {required bool accept}) async {
+  Future<void> _handleRequest(
+    FriendRequestItem request, {
+    required bool accept,
+  }) async {
     try {
       final repo = ref.read(chatRepositoryProvider);
       if (accept) {
@@ -253,8 +260,7 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
 
   Future<void> _showFriendInfo(int userId) async {
     try {
-      final info =
-          await ref.read(chatRepositoryProvider).getFriendInfo(userId);
+      final info = await ref.read(chatRepositoryProvider).getFriendInfo(userId);
       if (!mounted) return;
       await showDialog(
         context: context,
@@ -328,7 +334,60 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                 }
               } catch (e) {
                 if (context.mounted) {
-                  AppToast.error(context, context.tr('操作失败'), detail: e.toString());
+                  AppToast.error(
+                    context,
+                    context.tr('操作失败'),
+                    detail: e.toString(),
+                  );
+                }
+              }
+            },
+            child: Text(context.tr('发送申请')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showJoinGroupDialog() {
+    final controller = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.tr('加入群聊')),
+        content: TextField(
+          controller: controller,
+          decoration: InputDecoration(
+            labelText: context.tr('群组 ID'),
+            border: const OutlineInputBorder(),
+          ),
+          keyboardType: TextInputType.number,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.tr('取消')),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final groupId = int.tryParse(controller.text.trim());
+              if (groupId == null) {
+                AppToast.error(context, context.tr('请输入有效的群组 ID'));
+                return;
+              }
+              try {
+                await ref.read(chatRepositoryProvider).joinGroup(groupId);
+                if (context.mounted) {
+                  Navigator.pop(context);
+                  AppToast.success(context, context.tr('申请已提交'));
+                }
+              } catch (e) {
+                if (context.mounted) {
+                  AppToast.error(
+                    context,
+                    context.tr('操作失败'),
+                    detail: e.toString(),
+                  );
                 }
               }
             },
@@ -428,7 +487,11 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                   }
                 } catch (e) {
                   if (context.mounted) {
-                    AppToast.error(context, context.tr('创建失败'), detail: e.toString());
+                    AppToast.error(
+                      context,
+                      context.tr('创建失败'),
+                      detail: e.toString(),
+                    );
                   }
                 }
               },
@@ -453,11 +516,21 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
     }
     final state = await repo.getStateSnapshot();
     final myId = state.userId;
-    final myRole = members
-        .where((m) => m.userId == myId)
-        .map((m) => m.role)
-        .firstOrNull ??
+    final myRole =
+        members.where((m) => m.userId == myId).map((m) => m.role).firstOrNull ??
         'member';
+    final isManager = myRole == 'owner' || myRole == 'admin';
+    String announcement = '';
+    List<GroupJoinRequestItem> requests = [];
+    try {
+      final info = await repo.getGroupInfo(group.groupId);
+      announcement = info.announcement;
+      if (isManager) {
+        requests = await repo.getGroupJoinRequests(group.groupId);
+      }
+    } catch (_) {
+      // 公告/申请加载失败不阻塞群成员管理。
+    }
     if (!mounted) return;
 
     await showDialog(
@@ -466,7 +539,20 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
         builder: (context, setDialogState) {
           Future<void> reload() async {
             final fresh = await repo.getGroupMembersDetail(group.groupId);
-            setDialogState(() => members = fresh);
+            var freshRequests = requests;
+            String freshAnnouncement = announcement;
+            try {
+              final info = await repo.getGroupInfo(group.groupId);
+              freshAnnouncement = info.announcement;
+              if (isManager) {
+                freshRequests = await repo.getGroupJoinRequests(group.groupId);
+              }
+            } catch (_) {}
+            setDialogState(() {
+              members = fresh;
+              requests = freshRequests;
+              announcement = freshAnnouncement;
+            });
             ref.invalidate(contactsProvider);
           }
 
@@ -481,13 +567,67 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                     children: [
                       Text('${context.tr('我的角色')}: $myRole'),
                       const Spacer(),
+                      if (isManager)
+                        TextButton.icon(
+                          icon: const Icon(Icons.campaign_outlined, size: 18),
+                          label: Text(context.tr('公告')),
+                          onPressed: () async {
+                            final controller = TextEditingController(
+                              text: announcement,
+                            );
+                            final newAnnouncement = await showDialog<String>(
+                              context: context,
+                              builder: (context) => AlertDialog(
+                                title: Text(context.tr('修改群公告')),
+                                content: TextField(
+                                  controller: controller,
+                                  maxLines: 4,
+                                  maxLength: 500,
+                                  decoration: InputDecoration(
+                                    hintText: context.tr('输入群公告'),
+                                    border: const OutlineInputBorder(),
+                                  ),
+                                ),
+                                actions: [
+                                  TextButton(
+                                    onPressed: () => Navigator.pop(context),
+                                    child: Text(context.tr('取消')),
+                                  ),
+                                  FilledButton(
+                                    onPressed: () =>
+                                        Navigator.pop(context, controller.text),
+                                    child: Text(context.tr('保存')),
+                                  ),
+                                ],
+                              ),
+                            );
+                            if (newAnnouncement != null) {
+                              try {
+                                await repo.updateGroupAnnouncement(
+                                  group.groupId,
+                                  newAnnouncement.trim(),
+                                );
+                                await reload();
+                              } catch (e) {
+                                if (context.mounted) {
+                                  AppToast.error(
+                                    context,
+                                    context.tr('修改失败'),
+                                    detail: e.toString(),
+                                  );
+                                }
+                              }
+                            }
+                          },
+                        ),
                       if (myRole == 'owner' || myRole == 'admin')
                         TextButton.icon(
                           icon: const Icon(Icons.edit, size: 18),
                           label: Text(context.tr('改名')),
                           onPressed: () async {
-                            final controller =
-                                TextEditingController(text: group.title);
+                            final controller = TextEditingController(
+                              text: group.title,
+                            );
                             final newTitle = await showDialog<String>(
                               context: context,
                               builder: (context) => AlertDialog(
@@ -506,7 +646,8 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                                 ],
                               ),
                             );
-                            if (newTitle != null && newTitle.trim().isNotEmpty) {
+                            if (newTitle != null &&
+                                newTitle.trim().isNotEmpty) {
                               try {
                                 await repo.renameGroup(
                                   group.groupId,
@@ -518,8 +659,11 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                                 ref.invalidate(contactsProvider);
                               } catch (e) {
                                 if (dialogContext.mounted) {
-                                  AppToast.error(context, context.tr('修改失败'),
-                                      detail: e.toString());
+                                  AppToast.error(
+                                    context,
+                                    context.tr('修改失败'),
+                                    detail: e.toString(),
+                                  );
                                 }
                               }
                             }
@@ -527,7 +671,97 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                         ),
                     ],
                   ),
-                  const Divider(),
+                  if (announcement.trim().isNotEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(8),
+                      margin: const EdgeInsets.only(bottom: 6),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        '${context.tr('群公告')}: ${announcement.trim()}',
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
+                  if (isManager && requests.isNotEmpty) ...[
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        '${context.tr('待审批申请')} (${requests.length})',
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    SizedBox(
+                      height: 110,
+                      child: ListView.builder(
+                        itemCount: requests.length,
+                        itemBuilder: (context, index) {
+                          final request = requests[index];
+                          return ListTile(
+                            dense: true,
+                            leading: AvatarWidget(label: request.username),
+                            title: Text(request.username),
+                            subtitle: Text('ID: ${request.userId}'),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: context.tr('拒绝'),
+                                  icon: const Icon(Icons.close),
+                                  onPressed: () async {
+                                    try {
+                                      await repo.reviewGroupJoinRequest(
+                                        group.groupId,
+                                        request.userId,
+                                        false,
+                                      );
+                                      await reload();
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        AppToast.error(
+                                          context,
+                                          context.tr('操作失败'),
+                                          detail: e.toString(),
+                                        );
+                                      }
+                                    }
+                                  },
+                                ),
+                                IconButton(
+                                  tooltip: context.tr('同意'),
+                                  icon: const Icon(Icons.check),
+                                  onPressed: () async {
+                                    try {
+                                      await repo.reviewGroupJoinRequest(
+                                        group.groupId,
+                                        request.userId,
+                                        true,
+                                      );
+                                      await reload();
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        AppToast.error(
+                                          context,
+                                          context.tr('操作失败'),
+                                          detail: e.toString(),
+                                        );
+                                      }
+                                    }
+                                  },
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const Divider(),
+                  ],
                   Expanded(
                     child: members.isEmpty
                         ? Center(child: Text(context.tr('暂无成员')))
@@ -535,7 +769,8 @@ class _ContactsTabState extends ConsumerState<ContactsTab>
                             itemCount: members.length,
                             itemBuilder: (context, index) {
                               final member = members[index];
-                              final canRemove = member.userId != myId &&
+                              final canRemove =
+                                  member.userId != myId &&
                                   member.role != 'owner' &&
                                   (myRole == 'owner' ||
                                       (myRole == 'admin' &&

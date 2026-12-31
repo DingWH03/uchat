@@ -24,6 +24,8 @@ impl MySqlMessageRow {
             timestamp: self.timestamp,
             message_type: self.message_type.parse().unwrap_or(MessageType::Text),
             message: self.message,
+            reply_to_message_id: None,
+            mentions: Vec::new(),
         }
     }
 }
@@ -48,6 +50,8 @@ impl MySqlPeerMessageRow {
                 timestamp: self.timestamp,
                 message_type: self.message_type.parse().unwrap_or(MessageType::Text),
                 message: self.message,
+                reply_to_message_id: None,
+                mentions: Vec::new(),
             },
         }
     }
@@ -855,6 +859,8 @@ impl MessageDB for MysqlDB {
                         message_type: type_str.parse().unwrap_or(MessageType::Text),
                         message: r.get::<String, _>(6),
                         timestamp: r.get::<i64, _>(7),
+                        reply_to_message_id: None,
+                        mentions: Vec::new(),
                     },
                 }
             })

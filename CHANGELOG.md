@@ -12,7 +12,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-_暂无未发布变更。_
+### Performance / Observability (2026-12-31)
+- 新增 Prometheus 指标模块（`bin/server/src/metrics.rs`），内部管理监听提供 `GET /metrics`：HTTP 请求计数/延迟直方图、WS 连接与帧、消息发送/错误、广播耗时与收件人数、推送入队/成功/失败/积压、媒体上传；`x-request-id` 支持上游透传并保留在响应头/请求上下文。
+- WebSocket 热路径优化：握手后连接上下文携带已认证 `user_id`，发送/编辑/撤回/输入状态改用 `*_as` 方法，不再逐条查询 Redis session；连接每 30s 定时复验会话。
+- 广播优化：`SenderStore` 维护本地 `user_id -> session` 索引，Redis SessionManager 发送不再逐用户执行 `SMEMBERS`；`EventBus` 本地批量投递且跨实例只发布一次 Pub/Sub。
+- 媒体上传上限 25 MiB，multipart 分块读取并在超限时提前拒绝；`ObjectStorage::upload` 改用 `bytes::Bytes`，S3 上传避免额外 `Vec` 复制。
+- PostgreSQL 迁移 v7：新增消息变更/会话组合索引、`push_outbox` 租约字段（`locked_by`/`locked_until`）与 `FOR UPDATE SKIP LOCKED` 原子领取，worker 带租约（过期自动回收）并上报队列积压指标。
+- 架构拆分：`api/request/message` 拆分为 `send/edit/read/media/changes`；PostgreSQL 消息存储拆分为 `history/idempotency/read/changes`；保持现有 REST/WS 行为兼容。
+- 新增 `tools/loadtest/` k6 HTTP/WS 压测脚本与基线说明；数据库策略调整为仅维护 PostgreSQL（MySQL 代码/迁移冻结兼容）。
+
+### Features (2026-12-31)
+- 协议升级 v4：新增引用回复与群聊 @提及字段，服务端校验回复目标属于同一会话、提及仅保留当前群成员（去重并限制上限）；`SessionMessage`、PostgreSQL、REST 同步、客户端 SQLite（schema v4）与 Flutter 全链路支持。
+- Flutter 聊天页：长按任意消息回复、引用摘要展示、`@用户名` 自动识别提及并高亮/前台提示；推送对提及用户标题加 `[有人@你]` 前缀。
+- 群加入审批：`POST /group/join` 改为提交申请，新增 `GET /group/join/requests` 与 `POST /group/join/review`（群主/管理员审批，入群后失效成员缓存）；Flutter 群管理支持审批。
+- 群公告：`GroupDetailedInfo.announcement` 与 `PATCH /group/announcement`（群主/管理员），聊天页顶部展示、群管理可编辑。
+- 本地消息搜索：SQLite 关键字/会话过滤/keyset 分页搜索（转义 LIKE 通配符），新增 FRB `searchMessages` 与 Flutter 搜索页，可点击结果进入会话。
+- 文档/OpenAPI：更新架构、开发、部署、迭代计划与 `docs/api/openapi.json`/`openapi.md`。
+
 
 ## [1.0.2] - 2026-12-30
 

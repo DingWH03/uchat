@@ -2,7 +2,8 @@ use axum::{Extension, Json, response::IntoResponse};
 use axum_extra::extract::TypedHeader;
 use headers::Cookie;
 use uchat_model::{
-    GroupMemberRemoval, GroupNameUpdate, GroupRoleUpdate,
+    GroupAnnouncementUpdate, GroupJoinRequestReview, GroupMemberRemoval, GroupNameUpdate,
+    GroupRoleUpdate,
     request::{GroupRequest, RequestResponse},
 };
 
@@ -101,6 +102,79 @@ pub async fn handle_set_group_role(
 ) -> impl IntoResponse {
     auth_with_session(&state, &cookies, move |req, uid| async move {
         req.set_group_role(uid, payload.group_id, payload.user_id, &payload.role)
+            .await
+    })
+    .await
+}
+
+/// 待审批的入群申请（群主/管理员）
+#[utoipa::path(
+    get,
+    path = "/group/join/requests",
+    params(GroupRequest),
+    responses(
+        (status = 200, description = "获取成功", body = RequestResponse<Vec<uchat_model::GroupJoinRequestInfo>>),
+        (status = 401, description = "认证失败", body = RequestResponse<uchat_model::Empty>),
+        (status = 403, description = "权限不足", body = RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/group"
+)]
+pub async fn handle_group_join_requests(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+    axum::extract::Query(payload): axum::extract::Query<GroupRequest>,
+) -> impl IntoResponse {
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_group_join_requests(uid, payload.id).await
+    })
+    .await
+}
+
+/// 审批入群申请（群主/管理员）
+#[utoipa::path(
+    post,
+    path = "/group/join/review",
+    request_body = GroupJoinRequestReview,
+    responses(
+        (status = 200, description = "审批成功", body = RequestResponse<uchat_model::Empty>),
+        (status = 401, description = "认证失败", body = RequestResponse<uchat_model::Empty>),
+        (status = 403, description = "权限不足", body = RequestResponse<uchat_model::Empty>),
+        (status = 404, description = "申请不存在", body = RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/group"
+)]
+pub async fn handle_review_group_join_request(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+    Json(payload): Json<GroupJoinRequestReview>,
+) -> impl IntoResponse {
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.review_group_join_request(uid, payload.group_id, payload.user_id, payload.approve)
+            .await
+    })
+    .await
+}
+
+/// 修改群公告（群主/管理员）
+#[utoipa::path(
+    patch,
+    path = "/group/announcement",
+    request_body = GroupAnnouncementUpdate,
+    responses(
+        (status = 200, description = "修改成功", body = RequestResponse<uchat_model::Empty>),
+        (status = 400, description = "公告非法", body = RequestResponse<uchat_model::Empty>),
+        (status = 401, description = "认证失败", body = RequestResponse<uchat_model::Empty>),
+        (status = 403, description = "权限不足", body = RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/group"
+)]
+pub async fn handle_update_group_announcement(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+    Json(payload): Json<GroupAnnouncementUpdate>,
+) -> impl IntoResponse {
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.update_group_announcement(uid, payload.group_id, &payload.announcement)
             .await
     })
     .await

@@ -18,6 +18,7 @@ impl GroupDB for MysqlDB {
         Ok(row.map(|r| GroupDetailedInfo {
             group_id: r.get::<u32, _>(0),
             title: r.get::<String, _>(1),
+            announcement: String::new(),
         }))
     }
 
