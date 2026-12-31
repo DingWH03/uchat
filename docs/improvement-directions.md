@@ -6,7 +6,7 @@
 
 | 优先级 | 方向 | 现状/问题 | 目标 |
 |--------|------|-----------|------|
-| P1 | 单二进制双数据库发布 | 当前发布包仅含 PostgreSQL feature；PostgreSQL/MySQL 枚举的 `sqlx::Type` 映射不能在同一二进制内同时启用 | 抽象枚举解码/编码，去掉双 feature 冲突，使一个发布二进制同时支持 PostgreSQL/MySQL，并补齐双库 CI 集成 |
+| P2 | 数据库策略 | 自 2026-12-31 起仅维护 PostgreSQL；MySQL 代码/迁移冻结在 v1.0.2，新特性只实现 PostgreSQL | 若未来恢复 MySQL 支持，再统一同步迁移与双库测试，不阻塞当前迭代 |
 | P1 | 可观测性 | 已有异步轮转日志/健康检查，缺少指标与追踪 | 增加 Prometheus 指标（请求、WS 连接、Redis/DB 延迟、推送队列积压）、可选 OpenTelemetry/日志采集；请求 ID 贯穿日志与响应头 |
 | P1 | 推送队列可靠性 | `push_outbox` worker 为单实例轮询，多实例可能重复投递 | 为 PostgreSQL/MySQL 增加领取任务锁（`FOR UPDATE SKIP LOCKED` / 乐观锁）、投递幂等键、失败分类与死信/告警 |
 | P2 | 数据库治理 | 迁移、初始化脚本、备份说明已具备，缺少自动备份/恢复演练 | 增加 `docs/backup-restore.md` 与 `deploy/backup.sh`（pg_dump/MySQL dump + 本地存储归档/保留策略），CI 定期做迁移升级回归 |

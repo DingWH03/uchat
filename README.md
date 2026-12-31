@@ -138,6 +138,7 @@ flutter run -d linux    # 或目标平台
 - 开发规范：[docs/development.md](docs/development.md)
 - 迭代计划与问题：[docs/iteration-plan.md](docs/iteration-plan.md)
 - 后续改进方向：[docs/improvement-directions.md](docs/improvement-directions.md)
+- 当前迭代计划：[docs/next-iteration-plan.md](docs/next-iteration-plan.md)
 - 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
 
 欢迎提 PR、Issue！
