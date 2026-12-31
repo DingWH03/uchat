@@ -7,7 +7,7 @@ build = "build.rs"
 
 [build-dependencies]
 chrono = { version = "0.4.41", features = ["serde"] }
-toml="0.8.23"
+toml="1.2.3"
 
 [dependencies]
 uchat_model = { path="../../crate/uchat_model", default-features = false }
