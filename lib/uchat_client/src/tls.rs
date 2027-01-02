@@ -142,7 +142,7 @@ mod tests {
         // 使用一个占位证书块验证 PEM 解析不会 panic；真实证书校验由集成测试覆盖。
         let cert = rcgen_placeholder_cert();
         fs::write(&ca_path, cert).unwrap();
-        assert!(load_root_store(&[]).len() > 0, "内置 webpki 根证书应存在");
+        assert!(!load_root_store(&[]).is_empty(), "内置 webpki 根证书应存在");
         let config = build_client_config(&[ca_path], &[b"http/1.1"]).unwrap();
         assert_eq!(config.alpn_protocols, vec![b"http/1.1".to_vec()]);
         let _ = fs::remove_dir_all(&dir);

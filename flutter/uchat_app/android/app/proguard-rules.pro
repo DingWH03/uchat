@@ -13,3 +13,4 @@
 -keep class cn.jiguang.** { *; }
 -dontwarn cn.jpush.**
 -dontwarn cn.jiguang.**
+-dontwarn com.google.android.play.core.**
