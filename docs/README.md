@@ -13,7 +13,10 @@
 | 查看活跃问题、优先级与建议执行顺序 | [iteration-plan.md](iteration-plan.md) |
 | 查看产品功能候选与后续路线 | [feature-roadmap.md](feature-roadmap.md) |
 | 理解关键设计决策 | [adr/README.md](adr/README.md) |
-| 部署服务端或安装客户端 | [deployment.md](deployment.md) |
+| 部署服务端或安装客户端（快速版） | [deployment.md](deployment.md) |
+| 生产部署 Wiki（Docker/1Panel/证书/备份/排障） | [wiki/deployment.md](wiki/deployment.md) |
+| 普通用户使用手册 Wiki | [wiki/user-guide.md](wiki/user-guide.md) |
+| Wiki 文档首页 | [wiki/README.md](wiki/README.md) |
 | 维护者发布版本/打包 | [release-process.md](release-process.md) |
 | 了解后续前后端/工程改进方向 | [improvement-directions.md](improvement-directions.md) |
 | 查看下一轮 A（性能）+ B（功能）迭代计划 | [next-iteration-plan.md](next-iteration-plan.md) |
@@ -31,7 +34,10 @@
 
 - [architecture.md](architecture.md)：总体分层、Rust 服务端/客户端核心/共享模型/Flutter 边界、HTTP 与 WebSocket 数据流、本地 SQLite 缓存、当前实现约束与已知差距。
 - [development.md](development.md)：环境与 Docker 工具链、配置与初始化、构建/测试/代码生成命令、Commit 规范与质量门禁。
-- [deployment.md](deployment.md)：服务端 deb/curl 脚本/tarball/Docker 部署、systemd、反向代理、客户端安装与 MySQL 构建说明。
+- [deployment.md](deployment.md)：服务端 deb/curl 脚本/tarball/Docker 快速部署、systemd、反向代理、客户端安装与 MySQL 构建说明。
+- [wiki/README.md](wiki/README.md)：Wiki 文档首页与阅读路径。
+- [wiki/deployment.md](wiki/deployment.md)：极详细生产部署手册（复用已有 PostgreSQL/Redis/RustFS、Docker Compose、GHCR 镜像、OpenResty + 1Panel 证书、HTTPS/WSS、验收、备份恢复、升级、监控、安全与排障）。
+- [wiki/user-guide.md](wiki/user-guide.md)：面向最终用户与群管理员的完整用户手册。
 - [release-process.md](release-process.md)：版本/tag、Release 工作流、secrets、产物校验与发布步骤。
 - [improvement-directions.md](improvement-directions.md)：v1.0.2 之后服务端、客户端与工程发布的优先级改进方向。
 - [next-iteration-plan.md](next-iteration-plan.md)：已完成的下一次性能优化与功能扩展迭代记录（PostgreSQL-only 数据库策略）。

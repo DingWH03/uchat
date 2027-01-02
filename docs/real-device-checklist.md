@@ -11,7 +11,7 @@
 - [ ] `cargo doc -D warnings`、OpenAPI diff、`python3 tools/fix_frb_loader.py`
 - [ ] Flutter `flutter analyze` 与 `flutter test`
 - [ ] `python3 tools/check_version.py v1.0.3`、`python3 tools/extract_changelog.py 1.0.3`
-- [ ] `./tools/upgrade_drill.sh`（v1.0.2 数据库迁移 v1~v6 -> v1.0.3 v1~v8）
+- [ ] `./tools/upgrade_drill.sh`（v1.0.2 数据库迁移 v1~v6 -> 当前 v1~v12）
 - [ ] 备份恢复演练（`deploy/backup.sh` + `deploy/restore.sh`，本地 Docker PostgreSQL）
 - [ ] `bash -n deploy/*.sh packaging/**/*.sh`、`node --check` 管理面板脚本
 
@@ -79,7 +79,7 @@ UCHAT_SKIP_BUILD=1 ./packaging/server/build-deb.sh amd64 x64
 
 ## 8. 真实环境验证记录（2026-12-31）
 
-- 本地 Docker PostgreSQL：`tools/upgrade_drill.sh` 通过（v1.0.2 迁移 v1~v6 -> v1.0.3 v1~v8，旧数据/索引/死信表/新列校验通过）。
+- 本地 Docker PostgreSQL：`tools/upgrade_drill.sh` 通过（v1.0.2 迁移 v1~v6 -> 当前 v1~v12，旧数据/索引/死信表/新列/归档与审计表校验通过）。
 - 本地 Docker PostgreSQL：`deploy/backup.sh` / `deploy/restore.sh` 备份恢复演练通过（DB 用户/消息/死信 + 本地存储文件 + SHA256 校验）。
 - 本地 Docker PostgreSQL + Redis + 本地存储：`cargo test -p uchat_client --test live_e2e` 全部通过（回复/提及/入群审批/公告/搜索/媒体分块上传/进度事件/缩略图/426 协议提示），耗时约 6s。
 - 本地 Docker `flutter-rust-env`：`flutter build linux --release` 成功；`xvfb-run` 无头启动 15s 保持运行（exit 124，无崩溃日志）；打包 `dist/Uchat_1.0.3_linux-x64.tar.gz` 成功。

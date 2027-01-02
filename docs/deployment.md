@@ -1,6 +1,6 @@
 # Uchat 服务端部署与客户端安装手册
 
-本文覆盖 Uchat v1.0.2 的服务端部署、配置、systemd 运维、升级/卸载与客户端安装。发布产物由 GitHub Actions `Release` 工作流在推送 `v*` tag 时生成并校验 SHA256，详见 [release-process.md](release-process.md)。
+本文覆盖 Uchat v1.0.5 的快速服务端部署、配置、systemd 运维、升级/卸载与客户端安装。更完整的生产部署（Docker Compose、复用已有 PostgreSQL/Redis/RustFS、OpenResty + 1Panel 证书、HTTPS/WSS、备份恢复与排障）请阅读 [Wiki 部署手册](wiki/deployment.md)，用户操作说明见 [Wiki 用户手册](wiki/user-guide.md)。发布产物由 GitHub Actions `Release` 工作流在推送 `v*` tag 时生成并校验 SHA256，详见 [release-process.md](release-process.md)。
 
 ## 1. 部署形态
 
@@ -92,7 +92,7 @@ server {
 
 ```bash
 # 下载发布目录的 deb（或通过 CI 产物/Release Assets）
-sudo apt install ./uchat-server_1.0.2-1_amd64.deb
+sudo apt install ./uchat-server_1.0.5-1_amd64.deb
 
 # 1) 编辑凭据
 sudo editor /etc/uchat/config.toml
@@ -130,19 +130,19 @@ sudo systemctl restart uchat-server uchat-admin
 脚本会从 GitHub Release 下载 `uchat-server_<version>_linux-x64.tar.gz`，使用同目录 `SHA256SUMS` 校验，再安装到系统路径与 `/etc/systemd/system` 并创建用户/目录：
 
 ```bash
-# 默认安装 v1.0.2（不带配置时仅安装模板，不自动启动）
-curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.0.2/deploy/install-server.sh | sudo bash
+# 默认安装 v1.0.5（不带配置时仅安装模板，不自动启动）
+curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.0.5/deploy/install-server.sh | sudo bash
 
 # 已有配置并立即启用启动
-curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.0.2/deploy/install-server.sh \
-  | sudo bash -s -- --version 1.0.2 --config /path/to/config.toml --enable
+curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.0.5/deploy/install-server.sh \
+  | sudo bash -s -- --version 1.0.5 --config /path/to/config.toml --enable
 ```
 
 本地离线安装：
 
 ```bash
-tar -xzf uchat-server_1.0.2_linux-x64.tar.gz
-cd uchat-server_1.0.2_linux-x64
+tar -xzf uchat-server_1.0.5_linux-x64.tar.gz
+cd uchat-server_1.0.5_linux-x64
 sudo ./install-server.sh --config /path/to/config.toml --enable
 ```
 
@@ -151,18 +151,18 @@ sudo ./install-server.sh --config /path/to/config.toml --enable
 卸载：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.0.2/deploy/install-server.sh \
+curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.0.5/deploy/install-server.sh \
   | sudo bash -s -- --uninstall          # 保留配置/数据/日志
 # 或彻底清理
-curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.0.2/deploy/install-server.sh \
+curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.0.5/deploy/install-server.sh \
   | sudo bash -s -- --uninstall --purge
 ```
 
 ## 5. 方式 C：便携 tarball 手工部署
 
 ```bash
-tar -xzf uchat-server_1.0.2_linux-x64.tar.gz
-cd uchat-server_1.0.2_linux-x64
+tar -xzf uchat-server_1.0.5_linux-x64.tar.gz
+cd uchat-server_1.0.5_linux-x64
 sudo install -m0755 bin/uchat-server /usr/bin/uchat-server
 sudo install -m0755 bin/uchat-admin /usr/bin/uchat-admin
 sudo install -m0644 systemd/uchat-server.service /etc/systemd/system/
@@ -181,26 +181,15 @@ UCHAT_ADMIN_LISTEN=127.0.0.1:25600 UCHAT_ADMIN_UPSTREAM=http://127.0.0.1:25598 \
   UCHAT_LOG_DIR=/var/log/uchat /usr/bin/uchat-admin
 ```
 
-## 6. 方式 D：Docker（可选）
+## 6. 方式 D：Docker / Compose（生产推荐，详见 Wiki）
 
-仓库提供 `docker/Dockerfile.server` 与 `docker/Dockerfile.admin`，从仓库根构建：
+CI/Release 提供包含 `uchat-server` 与 `uchat-admin` 的镜像 `ghcr.io/dingwh03/uchat-server:<version>`（由 `.github/workflows/docker-image.yml` 构建）。也可从仓库根构建整体镜像：
 
 ```bash
-docker build -f docker/Dockerfile.server -t uchat-server:1.0.2 .
-docker build -f docker/Dockerfile.admin -t uchat-admin:1.0.2 .
-
-docker run -d --name uchat-server --restart unless-stopped \
-  -p 127.0.0.1:25597:25597 -p 127.0.0.1:25598:25598 \
-  -v /etc/uchat/config.toml:/app/config.toml:ro \
-  -v uchat-data:/var/lib/uchat -v uchat-logs:/var/log/uchat \
-  uchat-server:1.0.2
-
-docker run -d --name uchat-admin --restart unless-stopped --network host \
-  -e UCHAT_ADMIN_UPSTREAM=http://127.0.0.1:25598 \
-  uchat-admin:1.0.2
+docker build -f docker/Dockerfile.app -t uchat:1.0.5 .
 ```
 
-容器内默认 `UCHAT_LOG_DIR=/var/log/uchat`；数据库/Redis/MinIO 地址需从容器可访问，可通过 `docker-compose.yml` 启动本地依赖或连接外部服务。生产环境请将配置文件只读挂载并限制管理端口暴露。
+生产部署推荐使用 Docker Compose 连接已有或独立的 PostgreSQL/Redis/RustFS，只把 `25597` 与 `25600` 绑定到 `127.0.0.1`，由 OpenResty/Nginx 提供 HTTPS/WSS 与 S3 入口。完整的 `docker-compose.yml`、`config.toml`、数据库/Redis/S3 准备、1Panel 证书、验证与排障命令见 [Wiki 部署手册](wiki/deployment.md#7-部署-uchat-服务docker-compose)。
 
 ## 7. 运维、日志与排障
 

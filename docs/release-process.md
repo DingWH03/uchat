@@ -82,7 +82,7 @@ UCHAT_SKIP_BUILD=1 ./packaging/server/build-deb.sh amd64 x64
 ## 5. 升级、兼容与发布前检查（v1.0.5）
 
 - 数据库迁移：PostgreSQL v1~v12（v7 回复/提及/公告/推送租约，v8 推送死信表，v9 表情回应/收藏/置顶/群禁言/通知偏好/会话静音）；升级前先按 [backup-restore.md](backup-restore.md) 备份。
-- 升级演练：`./tools/upgrade_drill.sh` 会在本地 Docker PostgreSQL 中模拟 v1.0.2（迁移 v1~v6）并启动当前服务端应用 v7/v8，校验旧数据与索引。
+- 升级演练：`./tools/upgrade_drill.sh` 会在本地 Docker PostgreSQL 中模拟 v1.0.2（迁移 v1~v6）并启动当前服务端应用至最新迁移（当前 v1~v12），校验旧数据、索引与新增表/字段。
 - 协议兼容：协议为 v4；旧版 v3 客户端发送帧时服务端返回 `ServerMessage::Error { code: 426 }` 并关闭连接，需同步发布新版客户端。
 - 真机/打包冒烟：见 [real-device-checklist.md](real-device-checklist.md)。Android 真机 JPush 推送需要 GitHub Secret `JPUSH_APPKEY` 与极光控制台的包名/签名/厂商通道配置；Windows 启动冒烟由 `windows-latest` 流水线执行。
 - 监控：部署前可参考 [operations.md](operations.md) 与 `deploy/monitoring/` 配置 Prometheus 告警（5xx/P99/推送积压/死信）。

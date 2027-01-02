@@ -1,5 +1,7 @@
 # 备份与恢复
 
+> 生产 Docker/复用已有 PostgreSQL/Redis/RustFS 场景的完整备份、恢复与升级流程见 [Wiki 部署手册 §9](wiki/deployment.md#9-备份恢复与升级)。
+
 Uchat 的数据由两部分组成：
 
 1. PostgreSQL 数据库（用户、好友/群组、消息、已读游标、推送队列/死信等）；
@@ -53,7 +55,7 @@ curl -fsS http://127.0.0.1:25597/readyz
 
 本项目已在本地 Docker PostgreSQL 实例完成演练：
 
-1. 新库启动当前服务端完成 v1~v8 迁移并写入用户/消息与本地存储文件；
+1. 新库启动当前服务端完成 v1~v12 迁移并写入用户/消息与本地存储文件；
 2. 执行 `deploy/backup.sh` 生成 dump、storage 压缩包和 SHA256SUMS；
 3. 在第二套空 PostgreSQL 容器执行 `deploy/restore.sh --yes <dump> <storage.tar.gz>`；
 4. 校验用户/消息数据与本地存储文件恢复成功，`sha256sum -c` 通过。

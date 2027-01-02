@@ -1,5 +1,7 @@
 # 运维、监控与故障处理
 
+> 完整生产部署（Docker Compose、复用 PostgreSQL/Redis/RustFS、OpenResty/1Panel 证书、备份升级与排障）见 [Wiki 部署手册](wiki/deployment.md)；用户侧说明见 [Wiki 用户手册](wiki/user-guide.md)。
+
 ## 1. 指标与监控
 
 内部管理监听（默认 `127.0.0.1:25598`，不暴露公网）提供 `GET /metrics`（Prometheus 文本格式），包含：
@@ -58,9 +60,10 @@ LIMIT 20;
 
 ## 4. 升级与协议兼容
 
-- 服务端协议当前为 v4；旧版 v3 客户端发送帧时服务端返回 `ServerMessage::Error { code: 426 }` 提示升级并关闭连接，服务端日志记录版本不匹配；升级服务端前应同步发布新版客户端；
-- 数据库升级前先备份；使用 `tools/upgrade_drill.sh` 可在本地 Docker PostgreSQL 上演练“v1.0.2（v1~v6）→ 当前（v1~v8）”迁移并校验旧数据保留；
-- 推送队列在 v7 增加租约字段，多实例部署无需额外全局锁；v8 死信表随迁移自动创建。
+- 服务端协议当前为 v5；旧版协议客户端发送帧时服务端返回 `ServerMessage::Error { code: 426 }` 提示升级并关闭连接，服务端日志记录版本不匹配；升级服务端前应同步发布新版客户端；
+- 数据库升级前先备份；使用 `tools/upgrade_drill.sh` 可在本地 Docker PostgreSQL 上演练“v1.0.2（v1~v6）→ 当前（v1~v12）”迁移并校验旧数据/索引/新增表保留；
+- 推送队列在 v7 增加租约字段，多实例部署无需额外全局锁；v8 死信表随迁移自动创建；v9~v12 依次增加互动/群禁言/通知偏好/搜索归档/审计表；
+- 生产 Docker 升级、回滚、备份与排障见 [Wiki 部署手册](wiki/deployment.md)。
 
 ## 5. 本地性能基线
 

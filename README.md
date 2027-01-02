@@ -101,9 +101,9 @@ RUST_LOG=info cargo run -p uchat-admin
 
 ### 部署服务端与安装客户端
 
-v1.0.2 提供多种发布方式：
+当前版本提供多种发布方式：
 
-- 服务端：`.deb`（`uchat-server_<version>-1_amd64.deb`）、`curl` 一键安装脚本（`deploy/install-server.sh`，含 systemd 单元、`--uninstall/--purge`）、便携 tarball 与 Dockerfile。完整步骤、配置、反向代理、升级/卸载见 [docs/deployment.md](docs/deployment.md)。
+- 服务端：`.deb`（`uchat-server_<version>-1_amd64.deb`）、`curl` 一键安装脚本（`deploy/install-server.sh`，含 systemd 单元、`--uninstall/--purge`）、便携 tarball、GHCR Docker 镜像（`ghcr.io/dingwh03/uchat-server`）与 Compose 部署。快速步骤见 [docs/deployment.md](docs/deployment.md)，极详细生产部署 Wiki（Docker、复用 PostgreSQL/Redis/RustFS、OpenResty/1Panel 证书、HTTPS/WSS、备份升级与排障）见 [docs/wiki/deployment.md](docs/wiki/deployment.md)。
 - 客户端：Linux AppImage / `.deb` / tarball；Windows portable zip / 单文件 portable exe / Inno Setup 安装版；Android split-per-abi APK。客户端命名、构建与真机/Jpush 配置见 [docs/deployment.md](docs/deployment.md) 与 [flutter/uchat_app/README.md](flutter/uchat_app/README.md)。
 - 维护者发布流程、tag/secrets 与资产校验见 [docs/release-process.md](docs/release-process.md)。
 
@@ -136,6 +136,9 @@ flutter run -d linux    # 或目标平台
 ## 文档与贡献
 
 - 文档总索引：[docs/README.md](docs/README.md)
+- Wiki 首页：[docs/wiki/README.md](docs/wiki/README.md)
+- 详细部署 Wiki：[docs/wiki/deployment.md](docs/wiki/deployment.md)
+- 用户使用手册 Wiki：[docs/wiki/user-guide.md](docs/wiki/user-guide.md)
 - 架构说明：[docs/architecture.md](docs/architecture.md)
 - 开发规范：[docs/development.md](docs/development.md)
 - 迭代计划与问题：[docs/iteration-plan.md](docs/iteration-plan.md)
