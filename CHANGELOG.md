@@ -52,8 +52,14 @@ _暂无未发布变更。_
 - **通知偏好/免打扰/会话静音**：迁移 v9 新增 `user_notification_settings` 与 `conversation_mutes`；新增 `/user/notification-settings` 与 `/message/mute` 接口；推送入队前按全局关闭、免打扰和会话静音过滤（@提及可绕过会话静音），新增 `uchat_push_suppressed_total` 指标；Flutter 个人页可设置推送开关/免打扰，聊天页可设置会话免打扰时长或永久静音。
 - **媒体预签名直传**：新增 `POST /message/media/ticket` 与 `/message/media/commit`，MinIO/S3 返回预签名 PUT URL 与必需请求头，客户端流式直传并带进度/取消，提交时异步生成缩略图；本地存储返回 `direct=false` 自动回退 multipart 上传；live E2E 覆盖直传提交路径。
 
+### Versioning / Release
+- 引入统一发布版本 + 协议版本 + 数据库 Schema + 最低客户端版本四维版本管理：新增公开 `GET /meta/version`，`/healthz` 暴露兼容性元数据；所有客户端 HTTP/WS 请求携带 `X-Uchat-Client-Version` 与 `X-Uchat-Protocol-Version`，缺失/协议不匹配/低于 `min_client_version` 返回 HTTP/WS 426 并附升级地址；客户端启动预检并展示不兼容升级提示。
+- 新增 `tools/version_info.py`、`tools/prune_releases.py` 与 `docs/wiki/versioning.md`；发布工作流自动追加兼容矩阵；旧 GitHub Release 仅保留最新稳定版（保留 git tag）。
+- 修复 Linux 桌面客户端因错误路径触发 Rust backtrace 与 Flutter libunwind 符号冲突导致的启动闪退（Linux 入口禁用 GUI 进程 Rust backtrace 捕获）。
+- 改进客户端服务器地址处理：支持省略协议自动补全并校验 URL；优化网络错误/AnyhowException 提示，避免 Android 注册仅显示模糊的 anyhow exception；补充 An��roid/Linux 注册登录冒烟验证。
+
 ### Docs / Compatibility
-- 协议版本升至 v5（旧版帧返回 426 升级提示）；PostgreSQL 迁移升至 v9；OpenAPI 与架构/发布/升级演练文档同步更新；本地 Docker 全链路 live E2E 3 项与 Flutter analyze/test 通过。
+- 协议版本升至 v5（旧版帧返回 426 升级提示）；PostgreSQL 迁移升至 v12；新增详细部署/用户/版本管理 Wiki（`docs/wiki/`）；OpenAPI 与架构/发布/升级演练文档同步更新；本地 Docker 全链路 live E2E 与 Flutter analyze/test 通过。
 
 ## [1.0.3] - 2026-12-31
 
