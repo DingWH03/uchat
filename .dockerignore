@@ -1,0 +1,10 @@
+.git
+.github
+target
+target-*
+dist
+flutter/uchat_app/build
+flutter/uchat_app/.dart_tool
+**/node_modules
+docs
+tools
