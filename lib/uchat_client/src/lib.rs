@@ -5,6 +5,7 @@ pub mod secure_store;
 pub mod state;
 pub mod storage;
 pub mod sync;
+pub mod tls;
 pub mod ws;
 
 use std::collections::HashMap;
@@ -133,7 +134,8 @@ pub struct UchatClient {
 
 impl UchatClient {
     pub async fn new(server_url: &str, data_dir: &str) -> anyhow::Result<Self> {
-        let api = ApiClient::new(server_url)?;
+        let extra_ca = tls::default_extra_ca_paths(Some(std::path::Path::new(data_dir)));
+        let api = ApiClient::new_with_ca(server_url, &extra_ca)?;
         let storage = Storage::new(data_dir)?;
         let state = AppState::from_storage(&storage).await;
         let secure_store = SecureSessionStore::new(storage.data_dir());

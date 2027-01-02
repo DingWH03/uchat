@@ -53,7 +53,12 @@ fn normalize_server_url(raw: &str) -> anyhow::Result<String> {
 
 impl ApiClient {
     pub fn new(server_url: &str) -> anyhow::Result<Self> {
+        Self::new_with_ca(server_url, &[])
+    }
+
+    pub fn new_with_ca(server_url: &str, extra_ca: &[std::path::PathBuf]) -> anyhow::Result<Self> {
         let base_url = normalize_server_url(server_url)?;
+        let tls_config = crate::tls::build_client_config(extra_ca, &[b"h2", b"http/1.1"])?;
         let jar = Arc::new(Jar::default());
         let user_agent = format!(
             "Uchat/{} ({})",
@@ -70,6 +75,7 @@ impl ApiClient {
             HeaderValue::from_str(&uchat_model::frame::VERSION.to_string())?,
         );
         let client = Client::builder()
+            .use_preconfigured_tls(tls_config)
             .cookie_provider(jar.clone())
             .cookie_store(true)
             .user_agent(user_agent)

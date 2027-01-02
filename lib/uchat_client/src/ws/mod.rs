@@ -9,7 +9,9 @@ use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+use tokio_tungstenite::{
+    Connector, MaybeTlsStream, WebSocketStream, connect_async_tls_with_config,
+};
 
 use uchat_model::frame::FrameCodec;
 use uchat_model::message::{ClientMessage, MAX_MESSAGE_BYTES};
@@ -57,9 +59,19 @@ impl WsClient {
             HeaderValue::from_str(&uchat_model::frame::VERSION.to_string())?,
         );
 
-        let (ws_stream, _) = tokio::time::timeout(CONNECT_TIMEOUT, connect_async(req))
-            .await
-            .map_err(|_| anyhow::anyhow!("websocket connect timeout"))??;
+        let connector = if ws_url.starts_with("wss://") {
+            let extra_ca = crate::tls::default_extra_ca_paths(Some(storage.data_dir()));
+            let tls_config = crate::tls::build_client_config(&extra_ca, &[b"http/1.1"])?;
+            Some(Connector::Rustls(Arc::new(tls_config)))
+        } else {
+            None
+        };
+        let (ws_stream, _) = tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            connect_async_tls_with_config(req, None, false, connector),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("websocket connect timeout"))??;
 
         let my_user_id = state.lock().await.user_id.unwrap_or(0);
 

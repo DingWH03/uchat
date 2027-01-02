@@ -40,26 +40,46 @@ android {
     }
 
     val releaseKeystore = System.getenv("UCHAT_ANDROID_KEYSTORE")?.takeIf { it.isNotBlank() }
+    val releaseStorePassword = System.getenv("UCHAT_ANDROID_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    val releaseKeyAlias = System.getenv("UCHAT_ANDROID_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    val releaseKeyPassword = System.getenv("UCHAT_ANDROID_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    val hasReleaseSigning = releaseKeystore != null &&
+        releaseStorePassword != null &&
+        releaseKeyAlias != null &&
+        releaseKeyPassword != null
+    val wantsReleaseBuild = gradle.startParameter.taskNames.any {
+        Regex(
+            "^(assemble|bundle|package|install|connected).*Release",
+            RegexOption.IGNORE_CASE,
+        ).matches(it)
+    }
+    if (wantsReleaseBuild && !hasReleaseSigning) {
+        throw GradleException(
+            "Android release signing is not configured. Set UCHAT_ANDROID_KEYSTORE, " +
+                "UCHAT_ANDROID_STORE_PASSWORD, UCHAT_ANDROID_KEY_ALIAS and " +
+                "UCHAT_ANDROID_KEY_PASSWORD."
+        )
+    }
     signingConfigs {
-        if (releaseKeystore != null) {
+        if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(releaseKeystore)
-                storePassword = System.getenv("UCHAT_ANDROID_STORE_PASSWORD")
-                keyAlias = System.getenv("UCHAT_ANDROID_KEY_ALIAS")
-                keyPassword = System.getenv("UCHAT_ANDROID_KEY_PASSWORD")
+                storeFile = file(releaseKeystore!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
 
     buildTypes {
-        release {
-            // CI release builds inject UCHAT_ANDROID_KEYSTORE and credentials;
-            // local/PR builds fall back to debug signing when unset.
-            signingConfig = if (releaseKeystore != null) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+        getByName("release") {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
             }
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }
