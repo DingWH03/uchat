@@ -94,7 +94,7 @@ python3 tools/prune_releases.py --keep 1 --apply
 
 - 清理范围：GitHub Release 页面与其构建资产；**保留 git tag** 作为源码审计记录。
 - README、Wiki 页面与 Release 说明必须提示：“仅支持最新 Release；旧版客户端会被服务端 426 拒绝，请升级”。
-- 当前已按策略清理 v1.0.0、v1.0.2、v1.0.3、v1.0.4 的 Release，仅保留 v1.0.5（git tag 保留）。
+- 当前已按策略清理 v1.0.0、v1.0.2、v1.0.3、v1.0.4、v1.0.5 的 Release，仅保留 v1.1.0（git tag 保留）。
 - 若未来需要支持企业私有分发或离线归档，可自行将历史 Release 资产转移到内网归档，不要继续留在公开下载页。
 
 ## 5. 发布检查清单
