@@ -10,7 +10,7 @@
     "license": {
       "name": ""
     },
-    "version": "1.0.5"
+    "version": "1.1.0"
   },
   "paths": {
     "/": {
@@ -738,6 +738,37 @@
         }
       }
     },
+    "/friend/requests/overview": {
+      "get": {
+        "tags": [
+          "request/friend"
+        ],
+        "summary": "获取好友申请完整概览（待处理收到/发出与历史记录）",
+        "operationId": "handle_get_friend_requests_overview",
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_FriendRequestOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "认证失败",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_Empty"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/friend/status": {
       "post": {
         "tags": [
@@ -991,7 +1022,7 @@
         "tags": [
           "request/group"
         ],
-        "summary": "获取群组信息",
+        "summary": "获取群组信息（群成员可见完整信息，非成员仅返回群名称与人数用于加群预览）",
         "operationId": "handle_info_group",
         "parameters": [
           {
@@ -5661,6 +5692,81 @@
           }
         }
       },
+      "FriendRequestOverview": {
+        "type": "object",
+        "description": "好友申请完整概览：待处理收到、待处理发出与历史记录。",
+        "required": [
+          "incoming",
+          "outgoing",
+          "history"
+        ],
+        "properties": {
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FriendRequestRecord"
+            }
+          },
+          "incoming": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FriendRequestRecord"
+            }
+          },
+          "outgoing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FriendRequestRecord"
+            }
+          }
+        }
+      },
+      "FriendRequestRecord": {
+        "type": "object",
+        "description": "好友申请概览中的单条记录（待处理收到/发出或历史记录）。",
+        "required": [
+          "user_id",
+          "username",
+          "avatar_url",
+          "direction",
+          "status"
+        ],
+        "properties": {
+          "avatar_url": {
+            "type": "string"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/i64",
+            "description": "申请创建时间（毫秒时间戳）"
+          },
+          "direction": {
+            "type": "string",
+            "description": "方向：incoming（收到）/ outgoing（发出）"
+          },
+          "handled_at": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/i64",
+                "description": "处理时间（毫秒时间戳，仅历史记录）"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "状态：pending / accepted / rejected"
+          },
+          "user_id": {
+            "$ref": "#/components/schemas/u32",
+            "description": "对方用户 ID（收到的申请为 from_user_id，发出的申请为 to_user_id）。"
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
       "FullGroupMessage": {
         "type": "object",
         "required": [
@@ -5787,6 +5893,12 @@
           },
           "group_id": {
             "$ref": "#/components/schemas/u32"
+          },
+          "member_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "群成员人数（非群成员预览时也会返回）。",
+            "minimum": 0
           },
           "mute_all": {
             "type": "boolean"
@@ -7377,6 +7489,56 @@
           }
         }
       },
+      "RequestResponse_FriendRequestOverview": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "object",
+            "description": "好友申请完整概览：待处理收到、待处理发出与历史记录。",
+            "required": [
+              "incoming",
+              "outgoing",
+              "history"
+            ],
+            "properties": {
+              "history": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FriendRequestRecord"
+                }
+              },
+              "incoming": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FriendRequestRecord"
+                }
+              },
+              "outgoing": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FriendRequestRecord"
+                }
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
       "RequestResponse_GroupDetailedInfo": {
         "type": "object",
         "required": [
@@ -7402,6 +7564,12 @@
               },
               "group_id": {
                 "$ref": "#/components/schemas/u32"
+              },
+              "member_count": {
+                "type": "integer",
+                "format": "int32",
+                "description": "群成员人数（非群成员预览时也会返回）。",
+                "minimum": 0
               },
               "mute_all": {
                 "type": "boolean"

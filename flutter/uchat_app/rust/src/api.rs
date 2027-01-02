@@ -568,8 +568,31 @@ pub fn cancel_media_upload(upload_id: u64) -> anyhow::Result<bool> {
 
 pub async fn get_friend_requests_json() -> anyhow::Result<String> {
     let client = get_client().await?;
-    let list = client.list_friend_requests().await?;
-    Ok(serde_json::to_string(&list)?)
+    match client.friend_requests_overview().await {
+        Ok(overview) => Ok(serde_json::to_string(&overview)?),
+        Err(err) => {
+            log::warn!("好友申请概览接口不可用，回退旧接口: {}", err);
+            let list = client.list_friend_requests().await?;
+            let incoming = list
+                .into_iter()
+                .map(|r| uchat_model::FriendRequestRecord {
+                    user_id: r.from_user_id,
+                    username: r.username,
+                    avatar_url: r.avatar_url,
+                    direction: "incoming".to_string(),
+                    status: "pending".to_string(),
+                    created_at: 0,
+                    handled_at: None,
+                })
+                .collect();
+            let overview = uchat_model::FriendRequestOverview {
+                incoming,
+                outgoing: Vec::new(),
+                history: Vec::new(),
+            };
+            Ok(serde_json::to_string(&overview)?)
+        }
+    }
 }
 
 pub async fn accept_friend_request(from_user_id: u32) -> anyhow::Result<()> {

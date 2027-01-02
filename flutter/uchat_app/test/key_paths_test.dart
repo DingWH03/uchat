@@ -7,10 +7,15 @@ import 'package:uchat_app/l10n/app_strings.dart';
 import 'package:uchat_app/models/social_models.dart';
 import 'package:uchat_app/providers/app_providers.dart';
 import 'package:uchat_app/repositories/chat_repository.dart';
+import 'package:uchat_app/screens/add_friend_screen.dart';
+import 'package:uchat_app/screens/add_group_screen.dart';
 import 'package:uchat_app/screens/chat_screen.dart';
+import 'package:uchat_app/screens/chats_tab.dart';
+import 'package:uchat_app/screens/contacts_tab.dart';
 import 'package:uchat_app/screens/login_screen.dart';
 import 'package:uchat_app/screens/main_shell.dart';
 import 'package:uchat_app/screens/profile_tab.dart';
+import 'package:uchat_app/screens/search_screen.dart';
 import 'package:uchat_app/services/log_service.dart';
 import 'package:uchat_app/services/push_service.dart';
 import 'package:uchat_app/services/settings_service.dart';
@@ -67,7 +72,15 @@ class _FakeRepository extends ChatRepository {
   final List<String> typingCalls = [];
   final List<BigInt> recalledMessages = [];
   final List<String> editedMessages = [];
+  final List<int> addedFriends = [];
+  final List<int> joinedGroups = [];
+  final List<int> acceptedRequests = [];
   List<ChatMessageDto> messages = [];
+  ContactListDto contacts = const ContactListDto(friends: [], groups: []);
+  FriendRequestOverviewItem friendRequests = const FriendRequestOverviewItem();
+  UserDetailItem? friendInfo;
+  GroupInfoItem? groupInfo;
+  List<GlobalSearchHitItem> globalSearchHits = const [];
 
   @override
   Future<void> initClient(String serverUrl) async {}
@@ -97,14 +110,79 @@ class _FakeRepository extends ChatRepository {
   Future<List<ConversationDto>> getConversations() async => [];
 
   @override
-  Future<ContactListDto> getContactsLocal() async =>
-      const ContactListDto(friends: [], groups: []);
+  Future<ContactListDto> getContactsLocal() async => contacts;
 
   @override
   Future<void> refreshContacts() async {}
 
   @override
   Future<List<FriendRequestItem>> getFriendRequests() async => [];
+
+  @override
+  Future<FriendRequestOverviewItem> getFriendRequestOverview() async =>
+      friendRequests;
+
+  @override
+  Future<void> acceptFriendRequest(int fromUserId) async {
+    acceptedRequests.add(fromUserId);
+    friendRequests = FriendRequestOverviewItem(
+      outgoing: friendRequests.outgoing,
+      history: [
+        ...friendRequests.history,
+        FriendRequestRecordItem(
+          userId: fromUserId,
+          username: friendRequests.incoming
+              .firstWhere((r) => r.userId == fromUserId)
+              .username,
+          avatarUrl: '',
+          direction: 'incoming',
+          status: 'accepted',
+          createdAt: DateTime.now().millisecondsSinceEpoch,
+          handledAt: DateTime.now().millisecondsSinceEpoch,
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<void> rejectFriendRequest(int fromUserId) async {}
+
+  @override
+  Future<void> addFriend(int userId) async {
+    addedFriends.add(userId);
+  }
+
+  @override
+  Future<UserDetailItem> getFriendInfo(int userId) async {
+    return friendInfo ??
+        UserDetailItem(userId: userId, username: 'User$userId', role: 'user');
+  }
+
+  @override
+  Future<GroupInfoItem> getGroupInfo(int groupId) async {
+    return groupInfo ??
+        GroupInfoItem(
+          groupId: groupId,
+          title: 'Group$groupId',
+          announcement: '',
+          memberCount: 3,
+        );
+  }
+
+  @override
+  Future<void> joinGroup(int groupId) async {
+    joinedGroups.add(groupId);
+  }
+
+  @override
+  Future<List<GlobalSearchHitItem>> searchGlobalMessages({
+    required String query,
+    int? beforeTs,
+    BigInt? beforeId,
+    bool? beforeGroup,
+    int limit = 50,
+  }) async =>
+      globalSearchHits.where((h) => h.message.message.contains(query)).toList();
 
   @override
   Future<ClientStateDto> getStateSnapshot() async => ClientStateDto(
@@ -384,5 +462,163 @@ void main() {
     );
     expect(find.text('消息已撤回'), findsOneWidget);
     expect(find.textContaining('https://example.com/a.pdf'), findsOneWidget);
+  });
+  testWidgets('chats tab uses search entry and single add menu', (
+    tester,
+  ) async {
+    final repo = _FakeRepository()..loggedIn = true;
+    await tester.pumpWidget(_wrap(const ChatsTab(), repo));
+    await tester.pumpAndSettle();
+    expect(find.text('搜索联系人、群聊、聊天记录'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    expect(find.text('发起群聊'), findsOneWidget);
+    expect(find.text('添加好友'), findsWidgets);
+    expect(find.text('加入群聊'), findsOneWidget);
+  });
+
+  testWidgets('contacts tab shows new friends shortcut with pending badge', (
+    tester,
+  ) async {
+    final repo = _FakeRepository()
+      ..loggedIn = true
+      ..contacts = const ContactListDto(
+        friends: [FriendDto(userId: 2, username: 'Alice', avatarUrl: '')],
+        groups: [GroupDto(groupId: 9, title: 'Dev Team')],
+      )
+      ..friendRequests = FriendRequestOverviewItem(
+        incoming: [
+          FriendRequestRecordItem(
+            userId: 3,
+            username: 'Bob',
+            avatarUrl: '',
+            direction: 'incoming',
+            status: 'pending',
+            createdAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+        ],
+        history: [
+          FriendRequestRecordItem(
+            userId: 4,
+            username: 'Carol',
+            avatarUrl: '',
+            direction: 'outgoing',
+            status: 'accepted',
+            createdAt: DateTime.now().millisecondsSinceEpoch,
+            handledAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+        ],
+      );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          chatRepositoryProvider.overrideWithValue(repo),
+          settingsServiceProvider.overrideWithValue(_FakeSettings()),
+        ],
+        child: MaterialApp(
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('zh'), Locale('en')],
+          localizationsDelegates: [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          home: const ContactsTab(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('新的朋友'), findsOneWidget);
+    expect(find.text('1 条待处理'), findsOneWidget);
+    expect(find.text('Alice'), findsOneWidget);
+    expect(find.text('我的群聊'), findsOneWidget);
+    expect(find.text('1 群聊'), findsOneWidget);
+
+    await tester.tap(find.text('新的朋友'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bob'), findsOneWidget);
+    expect(find.text('Carol'), findsOneWidget);
+    expect(find.text('已同意'), findsOneWidget);
+    await tester.tap(find.byTooltip('同意'));
+    await tester.pumpAndSettle();
+    expect(repo.acceptedRequests, [3]);
+  });
+
+  testWidgets('add friend screen looks up user and sends request', (
+    tester,
+  ) async {
+    final repo = _FakeRepository()
+      ..loggedIn = true
+      ..friendInfo = const UserDetailItem(
+        userId: 2001,
+        username: 'Neo',
+        role: 'user',
+      );
+    await tester.pumpWidget(_wrap(const AddFriendScreen(), repo));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '2001');
+    await tester.tap(find.byTooltip('查找'));
+    await tester.pumpAndSettle();
+    expect(find.text('Neo'), findsOneWidget);
+    await tester.tap(find.text('发送好友申请'));
+    await tester.pumpAndSettle();
+    expect(repo.addedFriends, [2001]);
+    expect(find.text('等待验证'), findsOneWidget);
+  });
+
+  testWidgets('add group screen previews group and submits join request', (
+    tester,
+  ) async {
+    final repo = _FakeRepository()
+      ..loggedIn = true
+      ..groupInfo = const GroupInfoItem(
+        groupId: 88,
+        title: 'Rust Fans',
+        announcement: '',
+        memberCount: 12,
+      );
+    await tester.pumpWidget(_wrap(const AddGroupScreen(), repo));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, '88');
+    await tester.tap(find.byTooltip('查找'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rust Fans'), findsOneWidget);
+    expect(find.textContaining('12'), findsOneWidget);
+    await tester.tap(find.text('申请加入'));
+    await tester.pumpAndSettle();
+    expect(repo.joinedGroups, [88]);
+    expect(find.text('等待管理员审批'), findsOneWidget);
+  });
+
+  testWidgets('chat app bar exposes overflow actions and info entry', (
+    tester,
+  ) async {
+    final repo = _FakeRepository()..loggedIn = true;
+    await tester.pumpWidget(
+      _wrap(const ChatScreen(peerId: 2, peerName: 'Bob', isGroup: false), repo),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    expect(find.text('导出消息'), findsOneWidget);
+    expect(find.text('消息免打扰'), findsOneWidget);
+    expect(find.text('聊天信息'), findsOneWidget);
+  });
+
+  testWidgets('search screen finds local contacts and journeys to add by ID', (
+    tester,
+  ) async {
+    final repo = _FakeRepository()
+      ..loggedIn = true
+      ..contacts = const ContactListDto(
+        friends: [FriendDto(userId: 2, username: 'Alice', avatarUrl: '')],
+        groups: [],
+      );
+    await tester.pumpWidget(_wrap(const SearchScreen(), repo));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Alice');
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    expect(find.text('ID: 2'), findsOneWidget);
+    expect(find.text('联系人'), findsWidgets);
   });
 }

@@ -192,11 +192,22 @@ class ChatRepository {
   Future<bool> cancelMediaUpload(BigInt uploadId) =>
       rust_api.cancelMediaUpload(uploadId: uploadId);
 
-  Future<List<FriendRequestItem>> getFriendRequests() async {
+  Future<FriendRequestOverviewItem> getFriendRequestOverview() async {
     final raw = await rust_api.getFriendRequestsJson();
-    final list = jsonDecode(raw) as List<dynamic>;
-    return list
-        .map((e) => FriendRequestItem.fromJson(e as Map<String, dynamic>))
+    final map = jsonDecode(raw) as Map<String, dynamic>;
+    return FriendRequestOverviewItem.fromJson(map);
+  }
+
+  Future<List<FriendRequestItem>> getFriendRequests() async {
+    final overview = await getFriendRequestOverview();
+    return overview.incoming
+        .map(
+          (e) => FriendRequestItem(
+            fromUserId: e.userId,
+            username: e.username,
+            avatarUrl: e.avatarUrl,
+          ),
+        )
         .toList();
   }
 

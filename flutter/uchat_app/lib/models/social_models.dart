@@ -21,6 +21,72 @@ class FriendRequestItem {
       );
 }
 
+class FriendRequestRecordItem {
+  final int userId;
+  final String username;
+  final String avatarUrl;
+  final String direction;
+  final String status;
+  final int createdAt;
+  final int? handledAt;
+
+  const FriendRequestRecordItem({
+    required this.userId,
+    required this.username,
+    required this.avatarUrl,
+    required this.direction,
+    required this.status,
+    this.createdAt = 0,
+    this.handledAt,
+  });
+
+  bool get isIncoming => direction == 'incoming';
+  bool get isPending => status == 'pending';
+  bool get isAccepted => status == 'accepted';
+  bool get isRejected => status == 'rejected';
+
+  factory FriendRequestRecordItem.fromJson(Map<String, dynamic> json) =>
+      FriendRequestRecordItem(
+        userId: (json['user_id'] ?? 0) as int,
+        username: (json['username'] ?? '').toString(),
+        avatarUrl: (json['avatar_url'] ?? '').toString(),
+        direction: (json['direction'] ?? 'incoming').toString(),
+        status: (json['status'] ?? 'pending').toString(),
+        createdAt: ((json['created_at'] ?? 0) as num).toInt(),
+        handledAt: (json['handled_at'] as num?)?.toInt(),
+      );
+}
+
+class FriendRequestOverviewItem {
+  final List<FriendRequestRecordItem> incoming;
+  final List<FriendRequestRecordItem> outgoing;
+  final List<FriendRequestRecordItem> history;
+
+  const FriendRequestOverviewItem({
+    this.incoming = const [],
+    this.outgoing = const [],
+    this.history = const [],
+  });
+
+  bool get isEmpty => incoming.isEmpty && outgoing.isEmpty && history.isEmpty;
+  int get pendingCount => incoming.length;
+
+  factory FriendRequestOverviewItem.fromJson(Map<String, dynamic> json) {
+    List<FriendRequestRecordItem> parseList(dynamic raw) =>
+        ((raw as List<dynamic>?) ?? const [])
+            .map(
+              (e) =>
+                  FriendRequestRecordItem.fromJson(e as Map<String, dynamic>),
+            )
+            .toList();
+    return FriendRequestOverviewItem(
+      incoming: parseList(json['incoming']),
+      outgoing: parseList(json['outgoing']),
+      history: parseList(json['history']),
+    );
+  }
+}
+
 class GroupMemberItem {
   final int userId;
   final String username;
@@ -75,12 +141,14 @@ class GroupInfoItem {
   final String title;
   final String announcement;
   final bool muteAll;
+  final int memberCount;
 
   const GroupInfoItem({
     required this.groupId,
     required this.title,
     required this.announcement,
     this.muteAll = false,
+    this.memberCount = 0,
   });
 
   factory GroupInfoItem.fromJson(Map<String, dynamic> json) => GroupInfoItem(
@@ -88,6 +156,7 @@ class GroupInfoItem {
     title: (json['title'] ?? '').toString(),
     announcement: (json['announcement'] ?? '').toString(),
     muteAll: json['mute_all'] == true,
+    memberCount: ((json['member_count'] ?? 0) as num).toInt(),
   );
 }
 

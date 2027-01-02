@@ -1,6 +1,7 @@
 use super::ApiClient;
 use uchat_model::{
-    FriendRequestInfo, UserDetailedInfo, UserSimpleInfo, UserSimpleInfoWithStatus, UserStatus,
+    FriendRequestInfo, FriendRequestOverview, UserDetailedInfo, UserSimpleInfo,
+    UserSimpleInfoWithStatus, UserStatus,
     request::{CheckStatusRequest, FriendRequest},
 };
 
@@ -49,6 +50,15 @@ impl ApiClient {
 
     pub async fn list_friend_requests(&self) -> anyhow::Result<Vec<FriendRequestInfo>> {
         let resp = self.client.get(self.url("/friend/requests")).send().await?;
+        self.handle_response(resp).await
+    }
+
+    pub async fn get_friend_requests_overview(&self) -> anyhow::Result<FriendRequestOverview> {
+        let resp = self
+            .client
+            .get(self.url("/friend/requests/overview"))
+            .send()
+            .await?;
         self.handle_response(resp).await
     }
 

@@ -101,6 +101,8 @@ class _MainShellState extends ConsumerState<MainShell> {
           case 'conversation_read':
             ref.invalidate(conversationsProvider);
           case 'contacts_updated':
+            ref.invalidate(contactsProvider);
+            ref.invalidate(friendRequestsProvider);
           case 'online':
           case 'offline':
             ref.invalidate(contactsProvider);

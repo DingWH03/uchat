@@ -31,6 +31,10 @@ pub fn router() -> Router {
             get(handler::request::friend::manage::handle_get_friend_requests),
         )
         .route(
+            "/requests/overview",
+            get(handler::request::friend::manage::handle_get_friend_requests_overview),
+        )
+        .route(
             "/request/accept",
             post(handler::request::friend::manage::handle_accept_friend_request),
         )

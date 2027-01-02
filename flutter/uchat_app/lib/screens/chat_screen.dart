@@ -16,6 +16,9 @@ import '../src/rust/api/api.dart';
 import '../widgets/app_toast.dart';
 import '../widgets/avatar_widget.dart';
 import '../widgets/message_bubble.dart';
+import 'friend_profile_screen.dart';
+import 'group_info_screen.dart';
+import 'pinned_messages_screen.dart';
 import 'server_search_screen.dart';
 
 class ChatScreen extends ConsumerStatefulWidget {
@@ -578,7 +581,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           .read(chatRepositoryProvider)
           .getGroupInfo(widget.peerId);
       if (mounted) {
-        setState(() => _announcement = info.announcement);
+        setState(() {
+          _announcement = info.announcement;
+          _muteAll = info.muteAll;
+        });
       }
     } catch (_) {
       // 忽略刷新失败
@@ -830,11 +836,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       if (!mounted) return;
       final lines = [
         for (final m in list.reversed)
-          '#${m.messageId} ${m.senderId} ${
-              DateTime.fromMillisecondsSinceEpoch(
-                m.timestamp.toInt(),
-              ).toIso8601String()
-            } [${m.messageType}] ${m.message}',
+          '#${m.messageId} ${m.senderId} ${DateTime.fromMillisecondsSinceEpoch(m.timestamp.toInt()).toIso8601String()} [${m.messageType}] ${m.message}',
       ];
       final text = lines.join('\n');
       await showDialog<void>(
@@ -954,63 +956,42 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   }
 
   Future<void> _showPinnedDialog() async {
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.tr('置顶消息')),
-        content: SizedBox(
-          width: 400,
-          height: 360,
-          child: _pinned.isEmpty
-              ? Center(child: Text(context.tr('暂无置顶消息')))
-              : ListView.builder(
-                  itemCount: _pinned.length,
-                  itemBuilder: (context, index) {
-                    final msg = _pinned[index];
-                    return ListTile(
-                      title: Text(
-                        _messagePreview(msg),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      subtitle: Text(_senderName(msg.senderId)),
-                      trailing: IconButton(
-                        tooltip: context.tr('取消置顶'),
-                        icon: const Icon(Icons.push_pin_outlined),
-                        onPressed: () async {
-                          try {
-                            await ref
-                                .read(chatRepositoryProvider)
-                                .setMessagePin(
-                                  msg.messageId,
-                                  widget.isGroup,
-                                  false,
-                                );
-                            await _refreshPinned();
-                            if (context.mounted) Navigator.pop(context);
-                          } catch (e) {
-                            if (context.mounted) {
-                              AppToast.error(
-                                context,
-                                context.tr('操作失败'),
-                                detail: e.toString(),
-                              );
-                            }
-                          }
-                        },
-                      ),
-                    );
-                  },
-                ),
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PinnedMessagesScreen(
+          peerId: widget.peerId,
+          isGroup: widget.isGroup,
+          peerName: widget.peerName,
+          memberNames: _memberNames,
+          myUserId: _myUserId,
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.tr('关闭')),
-          ),
-        ],
       ),
     );
+    if (mounted) await _refreshPinned();
+  }
+
+  Future<void> _openChatInfo() async {
+    if (widget.isGroup) {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => GroupInfoScreen(
+            groupId: widget.peerId,
+            groupName: widget.peerName,
+          ),
+        ),
+      );
+      if (mounted) await _refreshAnnouncement();
+    } else {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => FriendProfileScreen(
+            userId: widget.peerId,
+            initialUsername: widget.peerName,
+            avatarPath: widget.avatarPath,
+          ),
+        ),
+      );
+    }
   }
 
   void _scrollToBottom() {
@@ -1139,32 +1120,41 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               ],
             )
           : AppBar(
-              title: Row(
-                children: [
-                  AvatarWidget(
-                    localPath: widget.avatarPath,
-                    label: widget.peerName,
-                    radius: 18,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(widget.peerName),
-                        Text(
-                          widget.isGroup
-                              ? (context.tr('群聊') +
-                                    (_muteAll
-                                        ? ' · ${context.tr('全员禁言')}'
-                                        : ''))
-                              : context.tr('私聊'),
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
+              title: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: _openChatInfo,
+                child: Row(
+                  children: [
+                    AvatarWidget(
+                      localPath: widget.avatarPath,
+                      label: widget.peerName,
+                      radius: 18,
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(widget.peerName),
+                          Text(
+                            widget.isGroup
+                                ? (context.tr('群聊') +
+                                      (_muteAll
+                                          ? ' · ${context.tr('全员禁言')}'
+                                          : ''))
+                                : context.tr('私聊'),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right,
+                      size: 18,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
               ),
               actions: [
                 IconButton(
@@ -1172,17 +1162,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                   icon: const Icon(Icons.search),
                   onPressed: _openServerSearch,
                 ),
-                IconButton(
-                  tooltip: context.tr('导出消息'),
-                  icon: const Icon(Icons.file_download_outlined),
-                  onPressed: _exportMessages,
-                ),
-                IconButton(
-                  tooltip: context.tr('消息免打扰'),
-                  icon: Icon(
-                    _muted ? Icons.notifications_off : Icons.notifications_none,
-                  ),
-                  onPressed: _showMuteDialog,
+                PopupMenuButton<String>(
+                  tooltip: context.tr('更多'),
+                  onSelected: (value) {
+                    switch (value) {
+                      case 'export':
+                        _exportMessages();
+                      case 'mute':
+                        _showMuteDialog();
+                      case 'info':
+                        _openChatInfo();
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: 'export',
+                      child: Text(context.tr('导出消息')),
+                    ),
+                    PopupMenuItem(
+                      value: 'mute',
+                      child: Text(context.tr(_muted ? '取消免打扰' : '消息免打扰')),
+                    ),
+                    PopupMenuItem(
+                      value: 'info',
+                      child: Text(context.tr('聊天信息')),
+                    ),
+                  ],
                 ),
               ],
             ),

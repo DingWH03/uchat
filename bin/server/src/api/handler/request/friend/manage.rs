@@ -25,6 +25,26 @@ pub async fn handle_get_friend_requests(
     .await
 }
 
+/// 获取好友申请完整概览（待处理收到/发出与历史记录）
+#[utoipa::path(
+    get,
+    path = "/friend/requests/overview",
+    responses(
+        (status = 200, description = "获取成功", body = uchat_model::request::RequestResponse<uchat_model::FriendRequestOverview>),
+        (status = 401, description = "认证失败", body = uchat_model::request::RequestResponse<uchat_model::Empty>)
+    ),
+    tag = "request/friend"
+)]
+pub async fn handle_get_friend_requests_overview(
+    Extension(state): Extension<AppState>,
+    TypedHeader(cookies): TypedHeader<Cookie>,
+) -> impl IntoResponse {
+    auth_with_session(&state, &cookies, move |req, uid| async move {
+        req.get_friend_requests_overview(uid).await
+    })
+    .await
+}
+
 /// 同意好友申请
 #[utoipa::path(
     post,

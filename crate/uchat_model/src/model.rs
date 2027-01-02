@@ -56,6 +56,9 @@ pub struct GroupDetailedInfo {
     pub announcement: String,
     #[serde(default)]
     pub mute_all: bool,
+    /// 群成员人数（非群成员预览时也会返回）。
+    #[serde(default)]
+    pub member_count: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -267,6 +270,33 @@ pub struct FriendRequestInfo {
     pub from_user_id: UserId,
     pub username: String,
     pub avatar_url: String,
+}
+
+/// 好友申请概览中的单条记录（待处理收到/发出或历史记录）。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct FriendRequestRecord {
+    /// 对方用户 ID（收到的申请为 from_user_id，发出的申请为 to_user_id）。
+    pub user_id: UserId,
+    pub username: String,
+    pub avatar_url: String,
+    /// 方向：incoming（收到）/ outgoing（发出）
+    pub direction: String,
+    /// 状态：pending / accepted / rejected
+    pub status: String,
+    /// 申请创建时间（毫秒时间戳）
+    #[serde(default)]
+    pub created_at: Timestamp,
+    /// 处理时间（毫秒时间戳，仅历史记录）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handled_at: Option<Timestamp>,
+}
+
+/// 好友申请完整概览：待处理收到、待处理发出与历史记录。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct FriendRequestOverview {
+    pub incoming: Vec<FriendRequestRecord>,
+    pub outgoing: Vec<FriendRequestRecord>,
+    pub history: Vec<FriendRequestRecord>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

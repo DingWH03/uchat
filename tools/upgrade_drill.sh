@@ -237,11 +237,12 @@ SELECT 'archive_private_table=' || to_regclass('messages_archive')::text;
 SELECT 'archive_group_table=' || to_regclass('ugroup_messages_archive')::text;
 SELECT 'trgm_ext=' || (EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'))::text;
 SELECT 'audit_table=' || to_regclass('audit_logs')::text;
+SELECT 'friend_request_history_table=' || to_regclass('friend_request_history')::text;
 SQL
 )"
 echo "$VERIFY_OUTPUT"
 for expected in \
-  'migrations=1,2,3,4,5,6,7,8,9,10,11,12' \
+  'migrations=1,2,3,4,5,6,7,8,9,10,11,12,13' \
   'users=2' \
   'private_messages=2' \
   'group_messages=1' \
@@ -264,7 +265,8 @@ for expected in \
   'archive_private_table=messages_archive' \
   'archive_group_table=ugroup_messages_archive' \
   'trgm_ext=true' \
-  'audit_table=audit_logs'; do
+  'audit_table=audit_logs' \
+  'friend_request_history_table=friend_request_history'; do
   if ! grep -Fxq "$expected" <<< "$VERIFY_OUTPUT"; then
     echo "error: verification expected line missing: $expected" >&2
     exit 1

@@ -22,11 +22,11 @@ pub struct PushOutboxEntry {
 
 use uchat_model::{
     ConversationMuteInfo, ConversationReadCursor, FavoriteMessage, FriendRequestInfo,
-    FullGroupMessage, FullPrivateMessage, GlobalSearchHit, GroupDetailedInfo, GroupFileInfo,
-    GroupJoinRequestInfo, GroupMemberInfo, GroupSimpleInfo, IdMessagePair, ManagerUserSimpleInfo,
-    MessageChange, MessageMeta, MessageReactionUpdate, MessageType, NotificationSettings,
-    PreviewPrivateMessage, ReactionGroup, RoleType, SessionMessage, UpdateTimestamps,
-    UserDetailedInfo, UserSimpleInfo,
+    FriendRequestRecord, FullGroupMessage, FullPrivateMessage, GlobalSearchHit, GroupDetailedInfo,
+    GroupFileInfo, GroupJoinRequestInfo, GroupMemberInfo, GroupSimpleInfo, IdMessagePair,
+    ManagerUserSimpleInfo, MessageChange, MessageMeta, MessageReactionUpdate, MessageType,
+    NotificationSettings, PreviewPrivateMessage, ReactionGroup, RoleType, SessionMessage,
+    UpdateTimestamps, UserDetailedInfo, UserSimpleInfo,
     request::{PatchUserRequest, UpdateUserRequest},
 };
 
@@ -96,6 +96,39 @@ pub trait FriendDB: Send + Sync {
     ) -> Result<(), DBError>;
     /// 查询收到的好友申请
     async fn get_friend_requests(&self, user_id: u32) -> Result<Vec<FriendRequestInfo>, DBError>;
+    /// 查询收到的待处理好友申请（带时间/方向/状态）。
+    async fn get_incoming_friend_request_records(
+        &self,
+        user_id: u32,
+    ) -> Result<Vec<FriendRequestRecord>, DBError> {
+        let list = self.get_friend_requests(user_id).await?;
+        Ok(list
+            .into_iter()
+            .map(|r| FriendRequestRecord {
+                user_id: r.from_user_id,
+                username: r.username,
+                avatar_url: r.avatar_url,
+                direction: "incoming".to_string(),
+                status: "pending".to_string(),
+                created_at: 0,
+                handled_at: None,
+            })
+            .collect())
+    }
+    /// 查询发出的待处理好友申请。
+    async fn get_outgoing_friend_request_records(
+        &self,
+        _user_id: u32,
+    ) -> Result<Vec<FriendRequestRecord>, DBError> {
+        Ok(Vec::new())
+    }
+    /// 查询好友申请历史记录（已同意/已拒绝）。
+    async fn get_friend_request_history(
+        &self,
+        _user_id: u32,
+    ) -> Result<Vec<FriendRequestRecord>, DBError> {
+        Ok(Vec::new())
+    }
     /// 同意好友申请（to_user_id 同意 from_user_id）
     async fn accept_friend_request(&self, user_id: u32, from_user_id: u32) -> Result<(), DBError>;
     /// 拒绝好友申请

@@ -1,9 +1,42 @@
 use log::error;
-use uchat_model::{UserSimpleInfo, UserSimpleInfoWithStatus, UserStatus, request::RequestResponse};
+use uchat_model::{
+    FriendRequestOverview, UserSimpleInfo, UserSimpleInfoWithStatus, UserStatus,
+    event::{ActorKind, Event, EventContent, EventKind, content::private::ProfileInfo},
+    frame::FrameCodec,
+    message::ServerMessage,
+    request::RequestResponse,
+};
 
 use super::Request;
 
 impl Request {
+    /// 通知指定用户刷新通讯录/好友申请列表（复用 UpdateProfile 事件，仅用于触发客户端刷新）。
+    async fn notify_friend_requests_updated(&self, actor_user_id: u32, targets: &[u32]) {
+        if targets.is_empty() {
+            return;
+        }
+        let event = Event {
+            event_id: Event::next_id(),
+            timestamp: chrono::Utc::now().timestamp_millis(),
+            actor_kind: ActorKind::User,
+            actor_user_id: Some(actor_user_id),
+            actor_group_id: None,
+            event_kind: EventKind::UpdateProfile,
+            content: Some(EventContent::UpdateProfile(ProfileInfo {
+                user_id: Some(actor_user_id),
+                group_id: None,
+            })),
+        };
+        match ServerMessage::Event(event.to_public()).to_frame() {
+            Ok(frame) => {
+                self.event_bus
+                    .broadcast_frame(&self.sessions, targets, frame)
+                    .await;
+            }
+            Err(e) => log::warn!("广播好友申请更新事件失败: {}", e),
+        }
+    }
+
     /// 返回一个用户的好友列表
     pub async fn get_friends(&self, id: u32) -> RequestResponse<Vec<UserSimpleInfo>> {
         match self.db.get_friends(id).await {
@@ -89,6 +122,8 @@ impl Request {
                     Ok(()) => {
                         self.cache.invalidate_friends(user_id).await;
                         self.cache.invalidate_friends(friend_id).await;
+                        self.notify_friend_requests_updated(user_id, &[friend_id])
+                            .await;
                         return RequestResponse::ok("已同意好友申请", ());
                     }
                     Err(e) => {
@@ -104,7 +139,11 @@ impl Request {
             }
         }
         match self.db.create_friend_request(user_id, friend_id).await {
-            Ok(()) => RequestResponse::ok("好友申请已发送", ()),
+            Ok(()) => {
+                self.notify_friend_requests_updated(user_id, &[friend_id])
+                    .await;
+                RequestResponse::ok("好友申请已发送", ())
+            }
             Err(e) => {
                 error!("创建好友申请失败: {}", e);
                 RequestResponse::err("服务器内部错误")
@@ -125,6 +164,42 @@ impl Request {
         }
     }
 
+    /// 好友申请完整概览：待处理收到、待处理发出与历史记录。
+    pub async fn get_friend_requests_overview(
+        &self,
+        user_id: u32,
+    ) -> RequestResponse<FriendRequestOverview> {
+        let incoming = match self.db.get_incoming_friend_request_records(user_id).await {
+            Ok(list) => list,
+            Err(e) => {
+                error!("获取收到的好友申请失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        };
+        let outgoing = match self.db.get_outgoing_friend_request_records(user_id).await {
+            Ok(list) => list,
+            Err(e) => {
+                error!("获取发出的好友申请失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        };
+        let history = match self.db.get_friend_request_history(user_id).await {
+            Ok(list) => list,
+            Err(e) => {
+                error!("获取好友申请历史失败: {}", e);
+                return RequestResponse::err("服务器内部错误");
+            }
+        };
+        RequestResponse::ok(
+            "获取成功",
+            FriendRequestOverview {
+                incoming,
+                outgoing,
+                history,
+            },
+        )
+    }
+
     pub async fn accept_friend_request(
         &self,
         user_id: u32,
@@ -137,6 +212,8 @@ impl Request {
             Ok(()) => {
                 self.cache.invalidate_friends(user_id).await;
                 self.cache.invalidate_friends(from_user_id).await;
+                self.notify_friend_requests_updated(user_id, &[from_user_id])
+                    .await;
                 RequestResponse::ok("已同意好友申请", ())
             }
             Err(crate::db::error::DBError::NotFound) => RequestResponse::not_found(),
@@ -153,7 +230,11 @@ impl Request {
         from_user_id: u32,
     ) -> RequestResponse<()> {
         match self.db.reject_friend_request(user_id, from_user_id).await {
-            Ok(()) => RequestResponse::ok("已拒绝好友申请", ()),
+            Ok(()) => {
+                self.notify_friend_requests_updated(user_id, &[from_user_id])
+                    .await;
+                RequestResponse::ok("已拒绝好友申请", ())
+            }
             Err(e) => {
                 error!("拒绝好友申请失败: {}", e);
                 RequestResponse::err("服务器内部错误")

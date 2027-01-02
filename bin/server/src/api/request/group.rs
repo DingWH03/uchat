@@ -415,11 +415,17 @@ impl Request {
     }
     /// 返回群组的详细信息（仅群成员可见）
     pub async fn get_groupinfo(&self, user_id: u32, id: u32) -> RequestResponse<GroupDetailedInfo> {
-        if !self.is_group_member(id, user_id).await {
-            return RequestResponse::forbidden();
-        }
+        let is_member = self.is_group_member(id, user_id).await;
         match self.db.get_groupinfo(id).await {
-            Ok(Some(info)) => RequestResponse::ok("获取成功", info),
+            Ok(Some(mut info)) => {
+                // 非群成员仅可查看群名称、群号和人数，用于加群前的预览；
+                // 群公告与禁言策略只对群成员可见。
+                if !is_member {
+                    info.announcement.clear();
+                    info.mute_all = false;
+                }
+                RequestResponse::ok("获取成功", info)
+            }
             Ok(None) => {
                 warn!("数据库中无群组: {}的信息", id);
                 RequestResponse::not_found()

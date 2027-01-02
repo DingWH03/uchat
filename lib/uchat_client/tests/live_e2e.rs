@@ -1035,7 +1035,7 @@ async fn live_version_metadata_and_strict_client_compatibility() {
     assert!(data["server_version"].is_string());
     assert!(data["min_client_version"].is_string());
     assert!(data["upgrade_url"].as_str().is_some_and(|v| !v.is_empty()));
-    assert!(data["db_schema_version"].as_u64().unwrap_or(0) >= 12);
+    assert!(data["db_schema_version"].as_u64().unwrap_or(0) >= 13);
 
     let client = reqwest::Client::new();
     // 缺少版本头应被严格拒绝（426 Upgrade Required）

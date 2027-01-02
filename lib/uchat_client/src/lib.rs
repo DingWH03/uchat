@@ -399,6 +399,12 @@ impl UchatClient {
         self.api.list_friend_requests().await
     }
 
+    pub async fn friend_requests_overview(
+        &self,
+    ) -> anyhow::Result<uchat_model::FriendRequestOverview> {
+        self.api.get_friend_requests_overview().await
+    }
+
     pub async fn accept_friend_request(&self, from_user_id: u32) -> anyhow::Result<()> {
         self.api.accept_friend_request(from_user_id).await?;
         self.refresh_contacts().await

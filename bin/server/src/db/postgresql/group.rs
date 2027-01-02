@@ -12,20 +12,23 @@ use async_trait::async_trait;
 impl GroupDB for PgSqlDB {
     /// 根据group_id获取群聊详细信息
     async fn get_groupinfo(&self, group_id: u32) -> Result<Option<GroupDetailedInfo>, DBError> {
-        let row: Option<(i32, String, String, bool)> = sqlx::query_as(
-            "SELECT id, name, COALESCE(announcement, ''), mute_all FROM ugroups WHERE id = $1",
+        let row: Option<(i32, String, String, bool, i64)> = sqlx::query_as(
+            "SELECT g.id, g.name, COALESCE(g.announcement, ''), g.mute_all,
+                    (SELECT COUNT(*) FROM group_members gm WHERE gm.group_id = g.id)::BIGINT
+             FROM ugroups g WHERE g.id = $1",
         )
         .bind(group_id as i32)
         .fetch_optional(&self.pool)
         .await?;
-        Ok(
-            row.map(|(id, title, announcement, mute_all)| GroupDetailedInfo {
+        Ok(row.map(
+            |(id, title, announcement, mute_all, member_count)| GroupDetailedInfo {
                 group_id: id as u32,
                 title,
                 announcement,
                 mute_all,
-            }),
-        )
+                member_count: member_count.max(0) as u32,
+            },
+        ))
     }
 
     /// 根据user_id🔍群组列表，一般是自己查找自己的群组列表

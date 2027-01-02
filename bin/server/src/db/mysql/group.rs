@@ -11,15 +11,20 @@ use sqlx::Row;
 impl GroupDB for MysqlDB {
     /// 根据group_id获取群聊详细信息
     async fn get_groupinfo(&self, group_id: u32) -> Result<Option<GroupDetailedInfo>, DBError> {
-        let row = sqlx::query("SELECT id, name FROM ugroups WHERE id = ?")
-            .bind(group_id)
-            .fetch_optional(&self.pool)
-            .await?;
+        let row = sqlx::query(
+            "SELECT g.id, g.name,
+                    (SELECT COUNT(*) FROM group_members gm WHERE gm.group_id = g.id)
+             FROM ugroups g WHERE g.id = ?",
+        )
+        .bind(group_id)
+        .fetch_optional(&self.pool)
+        .await?;
         Ok(row.map(|r| GroupDetailedInfo {
             group_id: r.get::<u32, _>(0),
             title: r.get::<String, _>(1),
             announcement: String::new(),
             mute_all: false,
+            member_count: r.get::<i64, _>(2).max(0) as u32,
         }))
     }
 

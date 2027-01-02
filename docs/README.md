@@ -23,6 +23,7 @@
 | 查看下一轮 A（性能）+ B（功能）迭代计划 | [next-iteration-plan.md](next-iteration-plan.md) |
 | 查看 v1.0.3 发布硬化与媒体/运维迭代计划 | [v1.0.3-plan.md](v1.0.3-plan.md) |
 | 查看 v1.0.4 消息互动与群/多端增强计划 | [v1.0.4-plan.md](v1.0.4-plan.md) |
+| 查看 v1.1.0 客户端交互重构设计 | [client-ux-redesign.md](client-ux-redesign.md) |
 | 查看 v1.0.5 搜索归档、通知深化与安全基线计划 | [v1.0.5-plan.md](v1.0.5-plan.md) |
 | 运维监控、推送死信与升级说明 | [operations.md](operations.md) |
 | 备份与恢复手册 | [backup-restore.md](backup-restore.md) |

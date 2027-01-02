@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
+import '../models/social_models.dart';
 import '../repositories/chat_repository.dart';
 import '../services/log_service.dart';
 import '../services/push_service.dart';
@@ -75,6 +76,25 @@ class ContactsNotifier extends AsyncNotifier<ContactListDto> {
       await ref.read(chatRepositoryProvider).refreshContacts();
       return ref.read(chatRepositoryProvider).getContactsLocal();
     });
+  }
+}
+
+final friendRequestsProvider =
+    AsyncNotifierProvider<FriendRequestsNotifier, FriendRequestOverviewItem>(
+      FriendRequestsNotifier.new,
+    );
+
+class FriendRequestsNotifier extends AsyncNotifier<FriendRequestOverviewItem> {
+  @override
+  Future<FriendRequestOverviewItem> build() async {
+    return ref.read(chatRepositoryProvider).getFriendRequestOverview();
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(
+      () => ref.read(chatRepositoryProvider).getFriendRequestOverview(),
+    );
   }
 }
 

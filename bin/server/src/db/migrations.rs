@@ -63,6 +63,11 @@ const POSTGRES_MIGRATIONS: &[(i32, &str, &str)] = &[
         "audit_logs",
         include_str!("../../migrations/postgres/0012_audit_logs.sql"),
     ),
+    (
+        13,
+        "friend_request_history",
+        include_str!("../../migrations/postgres/0013_friend_request_history.sql"),
+    ),
 ];
 
 #[cfg_attr(not(feature = "mysql"), allow(dead_code))]

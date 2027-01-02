@@ -1,6 +1,6 @@
 # uchat-server
 
-## 版本: 1.0.5
+## 版本: 1.1.0
 
 ### /
 
@@ -497,6 +497,31 @@
     - `message`: string
     - `status`: boolean
 
+### /friend/requests/overview
+
+- **方法**: GET
+- **标签**: request/friend
+- **摘要**: 获取好友申请完整概览（待处理收到/发出与历史记录）
+- **描述**:
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `history`: array
+    - `incoming`: array
+    - `outgoing`: array
+    - `message`: string
+    - `status`: boolean
+  - **401**: 认证失败
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `message`: string
+    - `status`: boolean
+
 ### /friend/status
 
 - **方法**: POST
@@ -643,7 +668,7 @@
 
 - **方法**: GET
 - **标签**: request/group
-- **摘要**: 获取群组信息
+- **摘要**: 获取群组信息（群成员可见完整信息，非成员仅返回群名称与人数用于加群预览）
 - **描述**:
 - **参数**:
   - **id** (query, integer, required):
@@ -655,6 +680,7 @@
     - `data`: object
     - `announcement`: string
     - `group_id`: object
+    - `member_count`: integer
     - `mute_all`: boolean
     - `title`: string
     - `message`: string

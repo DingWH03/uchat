@@ -38,7 +38,8 @@ use crate::api::handler::request::friend::list_friend::__path_handle_list_friend
 use crate::api::handler::request::friend::list_friend::__path_handle_list_friend_with_status;
 use crate::api::handler::request::friend::manage::{
     __path_handle_accept_friend_request, __path_handle_delete_friend,
-    __path_handle_get_friend_requests, __path_handle_reject_friend_request,
+    __path_handle_get_friend_requests, __path_handle_get_friend_requests_overview,
+    __path_handle_reject_friend_request,
 };
 use crate::api::handler::request::friend::status_friend::__path_handle_get_status_by_userid;
 use crate::api::handler::request::group::creat_group::__path_handle_creat_group;
@@ -109,7 +110,7 @@ use utoipa::OpenApi;
         handle_delete_me, handle_patch_me, handle_put_me, handle_get_me, handle_upload_avatar, handle_get_contact_timestamps, handle_get_contact_list,
         handle_info_friend, handle_add_friend, handle_list_friend, handle_list_friend_with_status, handle_get_status_by_userid,
         handle_creat_group, handle_info_group, handle_join_group, handle_leave_group, handle_list_group, handle_members_group,
-        handle_get_friend_requests, handle_accept_friend_request, handle_reject_friend_request, handle_delete_friend,
+        handle_get_friend_requests, handle_get_friend_requests_overview, handle_accept_friend_request, handle_reject_friend_request, handle_delete_friend,
         handle_group_members_detail, handle_update_group_name, handle_update_group_announcement,
         handle_group_join_requests, handle_review_group_join_request,
         handle_group_files, handle_delete_group_file, handle_set_group_member_mute,
@@ -150,6 +151,8 @@ use utoipa::OpenApi;
             Empty,
             RoleType,
             uchat_model::FriendRequestInfo,
+            uchat_model::FriendRequestRecord,
+            uchat_model::FriendRequestOverview,
             uchat_model::GroupMemberInfo,
             uchat_model::GroupNameUpdate,
             uchat_model::GroupAnnouncementUpdate,

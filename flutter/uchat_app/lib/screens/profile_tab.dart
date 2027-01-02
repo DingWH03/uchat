@@ -1,14 +1,18 @@
-import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
-
-import '../l10n/app_strings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../app_info.dart';
+import '../l10n/app_strings.dart';
 import '../providers/app_providers.dart';
-import '../widgets/app_toast.dart';
-import '../models/social_models.dart';
 import '../widgets/avatar_widget.dart';
+import 'about_screen.dart';
+import 'account_security_screen.dart';
+import 'diagnostics_screen.dart';
+import 'favorites_screen.dart';
 import 'login_screen.dart';
+import 'notification_settings_screen.dart';
+import 'profile_edit_screen.dart';
+import 'server_settings_sheet.dart';
 
 class ProfileTab extends ConsumerStatefulWidget {
   const ProfileTab({super.key});
@@ -36,436 +40,33 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
     }
   }
 
-  Future<void> _editUsername(String current) async {
-    final controller = TextEditingController(text: current);
-    final result = await showDialog<String>(
+  Future<void> _openServerSettings() async {
+    await showModalBottomSheet(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.tr('修改用户名')),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(border: OutlineInputBorder()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.tr('取消')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: Text(context.tr('保存')),
-          ),
-        ],
-      ),
-    );
-    if (result != null && result.isNotEmpty) {
-      try {
-        await ref.read(chatRepositoryProvider).updateProfile(result.trim());
-        ref.invalidate(clientStateProvider);
-        if (mounted) {
-          AppToast.success(context, context.tr('用户名已更新'));
-        }
-      } catch (e) {
-        if (mounted) {
-          AppToast.error(context, context.tr('修改失败'), detail: e.toString());
-        }
-      }
-    }
-  }
-
-  Future<void> _uploadAvatar() async {
-    final file = await openFile(
-      acceptedTypeGroups: const [
-        XTypeGroup(
-          label: 'Images',
-          extensions: ['png', 'jpg', 'jpeg', 'webp'],
-          mimeTypes: ['image/png', 'image/jpeg', 'image/webp'],
-        ),
-      ],
-    );
-    if (file == null) return;
-    try {
-      final repo = ref.read(chatRepositoryProvider);
-      final bytes = await file.readAsBytes();
-      await repo.uploadAvatar(file.name, bytes);
-      await _loadAvatar();
-      ref.invalidate(clientStateProvider);
-      if (mounted) {
-        AppToast.success(context, context.tr('头像已更新'));
-      }
-    } catch (e) {
-      if (mounted) {
-        AppToast.error(context, context.tr('上传头像失败'), detail: e.toString());
-      }
-    }
-  }
-
-  Future<void> _changePassword(int userId) async {
-    final oldController = TextEditingController();
-    final newController = TextEditingController();
-    await showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.tr('修改密码')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: oldController,
-              obscureText: true,
-              decoration: InputDecoration(labelText: context.tr('旧密码')),
-            ),
-            TextField(
-              controller: newController,
-              obscureText: true,
-              decoration: InputDecoration(labelText: context.tr('新密码')),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.tr('取消')),
-          ),
-          FilledButton(
-            onPressed: () async {
-              try {
-                await ref
-                    .read(chatRepositoryProvider)
-                    .changePassword(
-                      userId: userId,
-                      oldPassword: oldController.text,
-                      newPassword: newController.text,
-                    );
-                if (context.mounted) {
-                  Navigator.pop(context);
-                  AppToast.success(context, context.tr('密码已修改'));
-                }
-              } catch (e) {
-                if (context.mounted) {
-                  AppToast.error(
-                    context,
-                    context.tr('修改失败'),
-                    detail: e.toString(),
-                  );
-                }
-              }
-            },
-            child: Text(context.tr('确定')),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showDiagnostics() async {
-    final log = ref.read(logServiceProvider);
-    final path = log.logPath();
-    final tail = log.logTail();
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(dialogContext.tr('诊断日志')),
-        content: SizedBox(
-          width: 640,
-          height: 420,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SelectableText(
-                path ?? dialogContext.tr('日志文件尚未生成'),
-                style: Theme.of(dialogContext).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: Theme.of(
-                      dialogContext,
-                    ).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: SingleChildScrollView(
-                    child: SelectableText(
-                      tail?.isNotEmpty == true
-                          ? tail!
-                          : dialogContext.tr('暂无日志'),
-                      style: const TextStyle(
-                        fontFamily: 'monospace',
-                        fontSize: 12,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(dialogContext.tr('关闭')),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _showDevices() async {
-    final repo = ref.read(chatRepositoryProvider);
-    List<UserSessionItem> sessions;
-    try {
-      sessions = await repo.listSessions();
-    } catch (e) {
-      if (mounted) {
-        AppToast.error(context, context.tr('加载失败'), detail: e.toString());
-      }
-      return;
-    }
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          Future<void> reload() async {
-            try {
-              final fresh = await repo.listSessions();
-              setDialogState(() => sessions = fresh);
-            } catch (_) {}
-          }
-
-          return AlertDialog(
-            title: Text(context.tr('设备管理')),
-            content: SizedBox(
-              width: 440,
-              height: 380,
-              child: sessions.isEmpty
-                  ? Center(child: Text(context.tr('暂无数据')))
-                  : ListView.builder(
-                      itemCount: sessions.length,
-                      itemBuilder: (context, index) {
-                        final s = sessions[index];
-                        final time = DateTime.fromMillisecondsSinceEpoch(
-                          s.createdAt,
-                        ).toString();
-                        return ListTile(
-                          dense: true,
-                          leading: Icon(
-                            s.current
-                                ? Icons.devices
-                                : Icons.phone_android_outlined,
-                          ),
-                          title: Text(
-                            s.device?.isNotEmpty == true
-                                ? s.device!
-                                : 'ID ${s.sessionKey}',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          subtitle: Text(
-                            '${s.current ? context.tr('当前设备') : ''} '
-                            '${s.ip ?? ''} · $time',
-                          ),
-                          trailing: s.current
-                              ? null
-                              : IconButton(
-                                  tooltip: context.tr('下线'),
-                                  icon: const Icon(Icons.logout),
-                                  onPressed: () async {
-                                    try {
-                                      await repo.revokeSession(s.sessionKey);
-                                      await reload();
-                                    } catch (e) {
-                                      if (context.mounted) {
-                                        AppToast.error(
-                                          context,
-                                          context.tr('操作失败'),
-                                          detail: e.toString(),
-                                        );
-                                      }
-                                    }
-                                  },
-                                ),
-                        );
-                      },
-                    ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: Text(context.tr('关闭')),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Future<void> _showNotificationSettings() async {
-    final repo = ref.read(chatRepositoryProvider);
-    NotificationSettingsItem settings;
-    try {
-      settings = await repo.getNotificationSettings();
-    } catch (e) {
-      if (mounted) {
-        AppToast.error(context, context.tr('加载失败'), detail: e.toString());
-      }
-      return;
-    }
-    if (!mounted) return;
-    var pushEnabled = settings.pushEnabled;
-    var notifyPrivate = settings.notifyPrivate;
-    var notifyGroup = settings.notifyGroup;
-    int? quietStart = settings.quietStartMinute;
-    int? quietEnd = settings.quietEndMinute;
-    final timezoneOffset = DateTime.now().timeZoneOffset.inMinutes;
-    var dndHours = 0;
-    final until = settings.dndUntil;
-    if (until != null && until > DateTime.now().millisecondsSinceEpoch) {
-      final remain = until - DateTime.now().millisecondsSinceEpoch;
-      if (remain <= 3600 * 1000) {
-        dndHours = 1;
-      } else if (remain <= 8 * 3600 * 1000) {
-        dndHours = 8;
-      } else {
-        dndHours = 24;
-      }
-    }
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text(context.tr('通知设置')),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.tr('推送通知')),
-                value: pushEnabled,
-                onChanged: (v) => setDialogState(() => pushEnabled = v),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.tr('私聊推送')),
-                value: notifyPrivate,
-                onChanged: (v) => setDialogState(() => notifyPrivate = v),
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.tr('群聊推送')),
-                value: notifyGroup,
-                onChanged: (v) => setDialogState(() => notifyGroup = v),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.tr('静默时段开始')),
-                trailing: Text(
-                  quietStart == null
-                      ? context.tr('未设置')
-                      : '${(quietStart! ~/ 60).toString().padLeft(2, '0')}:${(quietStart! % 60).toString().padLeft(2, '0')}',
-                ),
-                onTap: () async {
-                  final picked = await showTimePicker(
-                    context: context,
-                    initialTime: TimeOfDay(
-                      hour: (quietStart ?? 1320) ~/ 60,
-                      minute: (quietStart ?? 1320) % 60,
-                    ),
-                  );
-                  if (picked != null) {
-                    setDialogState(
-                      () => quietStart = picked.hour * 60 + picked.minute,
-                    );
-                  }
-                },
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(context.tr('静默时段结束')),
-                trailing: Text(
-                  quietEnd == null
-                      ? context.tr('未设置')
-                      : '${(quietEnd! ~/ 60).toString().padLeft(2, '0')}:${(quietEnd! % 60).toString().padLeft(2, '0')}',
-                ),
-                onTap: () async {
-                  final picked = await showTimePicker(
-                    context: context,
-                    initialTime: TimeOfDay(
-                      hour: (quietEnd ?? 420) ~/ 60,
-                      minute: (quietEnd ?? 420) % 60,
-                    ),
-                  );
-                  if (picked != null) {
-                    setDialogState(
-                      () => quietEnd = picked.hour * 60 + picked.minute,
-                    );
-                  }
-                },
-              ),
-              DropdownButtonFormField<int>(
-                initialValue: dndHours,
-                decoration: InputDecoration(
-                  labelText: context.tr('免打扰'),
-                  border: const OutlineInputBorder(),
-                ),
-                items: [
-                  DropdownMenuItem(value: 0, child: Text(context.tr('关闭'))),
-                  DropdownMenuItem(value: 1, child: Text(context.tr('1小时'))),
-                  DropdownMenuItem(value: 8, child: Text(context.tr('8小时'))),
-                  DropdownMenuItem(value: 24, child: Text(context.tr('24小时'))),
-                ],
-                onChanged: (v) => setDialogState(() => dndHours = v ?? 0),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(context.tr('取消')),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final dndUntil = dndHours == 0
-                    ? null
-                    : DateTime.now().millisecondsSinceEpoch +
-                          dndHours * 3600 * 1000;
-                try {
-                  await repo.updateNotificationSettings(
-                    pushEnabled: pushEnabled,
-                    dndUntil: dndUntil,
-                    notifyPrivate: notifyPrivate,
-                    notifyGroup: notifyGroup,
-                    quietStartMinute: quietStart,
-                    quietEndMinute: quietEnd,
-                    timezoneOffsetMinutes: timezoneOffset,
-                  );
-                  if (dialogContext.mounted) {
-                    Navigator.pop(dialogContext);
-                    AppToast.success(context, context.tr('设置已保存'));
-                  }
-                } catch (e) {
-                  if (dialogContext.mounted) {
-                    AppToast.error(
-                      context,
-                      context.tr('操作失败'),
-                      detail: e.toString(),
-                    );
-                  }
-                }
-              },
-              child: Text(context.tr('保存设置')),
-            ),
-          ],
-        ),
-      ),
+      isScrollControlled: true,
+      builder: (_) => const ServerSettingsSheet(),
     );
   }
 
   Future<void> _logout() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(context.tr('退出登录')),
+        content: Text(context.tr('确定退出登录？')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.tr('取消')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(context.tr('退出登录')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
     await ref.read(pushServiceProvider).onLoggedOut();
     await ref.read(chatRepositoryProvider).logout();
     if (mounted) {
@@ -487,72 +88,169 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
         error: (e, _) => Center(child: Text('$e')),
         data: (state) {
           final username = state.username ?? context.tr('用户');
+          final userId = state.userId;
           return ListView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.all(16),
             children: [
-              Center(
-                child: AvatarWidget(
-                  localPath: _avatarPath,
-                  label: username,
-                  radius: 48,
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () async {
+                    await Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const ProfileEditScreen(),
+                      ),
+                    );
+                    if (mounted) {
+                      await _loadAvatar();
+                      ref.invalidate(clientStateProvider);
+                    }
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      children: [
+                        AvatarWidget(
+                          localPath: _avatarPath,
+                          label: username,
+                          radius: 32,
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                username,
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                              const SizedBox(height: 4),
+                              if (userId != null)
+                                Text(
+                                  'ID: $userId',
+                                  style: Theme.of(context).textTheme.bodyMedium,
+                                ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right),
+                      ],
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 16),
+              Text(
+                context.tr('账号与安全'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 8),
+              Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.shield_outlined),
+                      title: Text(context.tr('账号与安全')),
+                      subtitle: Text(
+                        '${context.tr('修改密码')} · ${context.tr('设备管理')}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () {
+                        if (userId == null) return;
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                AccountSecurityScreen(userId: userId),
+                          ),
+                        );
+                      },
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.notifications_active_outlined),
+                      title: Text(context.tr('通知设置')),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const NotificationSettingsScreen(),
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.bookmarks_outlined),
+                      title: Text(context.tr('收藏夹')),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const FavoritesScreen(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                context.tr('更多'),
+                style: Theme.of(context).textTheme.titleSmall,
+              ),
+              const SizedBox(height: 8),
+              Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.dns_outlined),
+                      title: Text(context.tr('服务器与语言')),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: _openServerSettings,
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.bug_report_outlined),
+                      title: Text(context.tr('诊断日志')),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const DiagnosticsScreen(),
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    ListTile(
+                      leading: const Icon(Icons.info_outline),
+                      title: Text(context.tr('关于 Uchat')),
+                      subtitle: Text('v$kAppVersion'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(builder: (_) => const AboutScreen()),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Card(
+                child: ListTile(
+                  leading: Icon(
+                    Icons.logout,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                  title: Text(
+                    context.tr('退出登录'),
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                  onTap: _logout,
+                ),
+              ),
+              const SizedBox(height: 24),
               Center(
                 child: Text(
-                  username,
-                  style: Theme.of(context).textTheme.headlineSmall,
+                  'Uchat v$kAppVersion',
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
-              ),
-              if (state.userId != null)
-                Center(
-                  child: Text(
-                    'ID: ${state.userId}',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                ),
-              const SizedBox(height: 32),
-              ListTile(
-                leading: const Icon(Icons.photo_camera),
-                title: Text(context.tr('更换头像')),
-                onTap: _uploadAvatar,
-              ),
-              ListTile(
-                leading: const Icon(Icons.edit),
-                title: Text(context.tr('修改用户名')),
-                onTap: () => _editUsername(username),
-              ),
-              if (state.userId != null)
-                ListTile(
-                  leading: const Icon(Icons.lock),
-                  title: Text(context.tr('修改密码')),
-                  onTap: () => _changePassword(state.userId!),
-                ),
-              ListTile(
-                leading: const Icon(Icons.devices),
-                title: Text(context.tr('设备管理')),
-                onTap: _showDevices,
-              ),
-              ListTile(
-                leading: const Icon(Icons.notifications_active_outlined),
-                title: Text(context.tr('通知设置')),
-                onTap: _showNotificationSettings,
-              ),
-              ListTile(
-                leading: const Icon(Icons.bug_report_outlined),
-                title: Text(context.tr('诊断日志')),
-                onTap: _showDiagnostics,
-              ),
-              ListTile(
-                leading: Icon(
-                  Icons.logout,
-                  color: Theme.of(context).colorScheme.error,
-                ),
-                title: Text(
-                  context.tr('退出登录'),
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-                onTap: _logout,
               ),
             ],
           );

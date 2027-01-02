@@ -13,6 +13,7 @@
 | [../operations.md](../operations.md) | 运维 | 监控指标、告警、推送死信、媒体清理、协议兼容 |
 | [../backup-restore.md](../backup-restore.md) | 运维 | 备份脚本与恢复演练 |
 | [../real-device-checklist.md](../real-device-checklist.md) | 测试 / 发布 | 真机与跨平台验收清单 |
+| [../client-ux-redesign.md](../client-ux-redesign.md) | 客户端开发 / 产品 | v1.1.0 客户端交互重构调研、信息架构与页面清单 |
 
 ## 推荐阅读顺序
 

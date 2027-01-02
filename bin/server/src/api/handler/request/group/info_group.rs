@@ -9,7 +9,7 @@ use uchat_model::{
     request::{GroupRequest, RequestResponse},
 };
 
-/// 获取群组信息
+/// 获取群组信息（群成员可见完整信息，非成员仅返回群名称与人数用于加群预览）
 #[utoipa::path(
     get,
     path = "/group/info",
