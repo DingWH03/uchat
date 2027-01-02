@@ -27,6 +27,8 @@ cp -a "$BUNDLE/." "$APPDIR/usr/lib/uchat/"
 cat > "$APPDIR/usr/bin/uchat" <<'LAUNCH'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
+export RUST_BACKTRACE=0
+export RUST_LIB_BACKTRACE=0
 export LD_LIBRARY_PATH="$HERE/../lib/uchat/lib:${LD_LIBRARY_PATH:-}"
 export XDG_DATA_DIRS="$HERE/../share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 exec "$HERE/../lib/uchat/uchat_app" "$@"
@@ -36,6 +38,8 @@ chmod 0755 "$APPDIR/usr/bin/uchat"
 cat > "$APPDIR/AppRun" <<'APPRUN'
 #!/bin/sh
 HERE="$(dirname "$(readlink -f "$0")")"
+export RUST_BACKTRACE=0
+export RUST_LIB_BACKTRACE=0
 export LD_LIBRARY_PATH="$HERE/usr/lib/uchat/lib:${LD_LIBRARY_PATH:-}"
 export XDG_DATA_DIRS="$HERE/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 exec "$HERE/usr/lib/uchat/uchat_app" "$@"

@@ -72,8 +72,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   String _summarizeError(Object e) {
-    final text = e.toString();
+    var text = e.toString();
+    final wrapped = RegExp(
+      r'AnyhowException\((.*)\)',
+      dotAll: true,
+    ).firstMatch(text);
+    if (wrapped != null) {
+      text = wrapped.group(1)!.trim();
+      if (text.startsWith('"') && text.endsWith('"') && text.length > 1) {
+        text = text.substring(1, text.length - 1);
+      }
+    }
+    text = text.replaceFirst(RegExp(r'^AnyhowException:\s*'), '');
     final firstLine = text.split('\n').first;
+    if (firstLine.contains('error sending request') ||
+        firstLine.contains('Connection refused') ||
+        firstLine.contains('dns error') ||
+        firstLine.contains('tcp connect')) {
+      return context.tr('无法连接服务器，请检查服务器地址与网络');
+    }
     if (firstLine.length <= 80) return firstLine;
     return '${firstLine.substring(0, 80)}…';
   }
@@ -187,7 +204,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                context.tr('客户端与服务器版本不兼容'),
+                                context.tr(
+                                  (_initError ?? '').contains('不兼容') ||
+                                          (_initError ?? '').contains('最低支持版本')
+                                      ? '客户端与服务器版本不兼容'
+                                      : '初始化客户端失败',
+                                ),
                                 style: TextStyle(
                                   fontWeight: FontWeight.bold,
                                   color: Theme.of(

@@ -22,8 +22,38 @@ pub struct ApiClient {
     jar: Arc<Jar>,
 }
 
+fn normalize_server_url(raw: &str) -> anyhow::Result<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        anyhow::bail!("服务器地址不能为空");
+    }
+    let candidate = if trimmed.contains("://") {
+        trimmed.to_string()
+    } else {
+        let host = trimmed.trim_start_matches('/');
+        if host.starts_with("localhost")
+            || host.starts_with("127.")
+            || host.starts_with("10.")
+            || host.starts_with("192.168.")
+        {
+            format!("http://{host}")
+        } else {
+            format!("https://{host}")
+        }
+    };
+    let parsed = Url::parse(&candidate).map_err(|e| anyhow::anyhow!("服务器地址格式非法: {e}"))?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        anyhow::bail!("服务器地址仅支持 http 或 https");
+    }
+    if parsed.host_str().is_none() {
+        anyhow::bail!("服务器地址缺少主机名");
+    }
+    Ok(candidate.trim_end_matches('/').to_string())
+}
+
 impl ApiClient {
     pub fn new(server_url: &str) -> anyhow::Result<Self> {
+        let base_url = normalize_server_url(server_url)?;
         let jar = Arc::new(Jar::default());
         let user_agent = format!(
             "Uchat/{} ({})",
@@ -47,7 +77,7 @@ impl ApiClient {
             .build()?;
         Ok(Self {
             client,
-            base_url: server_url.trim_end_matches('/').to_string(),
+            base_url,
             jar,
         })
     }
@@ -158,5 +188,28 @@ impl ApiClient {
             anyhow::bail!("API error: {}", parsed.message);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod url_normalize_tests {
+    use super::normalize_server_url;
+
+    #[test]
+    fn normalize_server_url_adds_scheme() {
+        assert_eq!(
+            normalize_server_url("uchat.example.com/").unwrap(),
+            "https://uchat.example.com"
+        );
+        assert_eq!(
+            normalize_server_url("localhost:25597").unwrap(),
+            "http://localhost:25597"
+        );
+        assert_eq!(
+            normalize_server_url("https://uchat.example.com///").unwrap(),
+            "https://uchat.example.com"
+        );
+        assert!(normalize_server_url("").is_err());
+        assert!(normalize_server_url("ftp://example.com").is_err());
     }
 }

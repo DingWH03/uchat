@@ -37,10 +37,40 @@ class _ServerSettingsSheetState extends ConsumerState<ServerSettingsSheet> {
     }
   }
 
+  String? _normalizeServerUrl(String raw) {
+    var url = raw.trim();
+    if (url.isEmpty) {
+      AppToast.error(context, context.tr('服务器地址不能为空'));
+      return null;
+    }
+    if (!url.contains('://')) {
+      final isLocal =
+          url.startsWith('localhost') ||
+          url.startsWith('127.') ||
+          url.startsWith('10.') ||
+          url.startsWith('192.168.');
+      url = '${isLocal ? 'http' : 'https'}://$url';
+    }
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        !(uri.scheme == 'http' || uri.scheme == 'https') ||
+        uri.host.isEmpty) {
+      AppToast.error(context, context.tr('服务器地址格式非法'));
+      return null;
+    }
+    while (url.endsWith('/')) {
+      url = url.substring(0, url.length - 1);
+    }
+    return url;
+  }
+
   Future<void> _save() async {
+    final normalized = _normalizeServerUrl(_controller.text);
+    if (normalized == null) return;
     setState(() => _saving = true);
     try {
-      final url = _controller.text.trim();
+      final url = normalized;
+      _controller.text = url;
       await ref.read(settingsServiceProvider).setServerUrl(url);
       await ref.read(chatRepositoryProvider).resetClient(url);
       ref.invalidate(serverUrlProvider);
