@@ -48,6 +48,14 @@ impl WsClient {
             "Cookie",
             HeaderValue::from_str(&format!("session_id={}", session_id))?,
         );
+        req.headers_mut().insert(
+            "x-uchat-client-version",
+            HeaderValue::from_static(uchat_model::version::RELEASE_VERSION),
+        );
+        req.headers_mut().insert(
+            "x-uchat-protocol-version",
+            HeaderValue::from_str(&uchat_model::frame::VERSION.to_string())?,
+        );
 
         let (ws_stream, _) = tokio::time::timeout(CONNECT_TIMEOUT, connect_async(req))
             .await

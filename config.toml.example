@@ -10,6 +10,10 @@ address = "0.0.0.0:25597"
 cookie_secure = false
 # 会话与 Cookie 默认有效期（秒）
 session_expire_secs = 7200
+# 最低支持的客户端版本；低于此版本或协议不匹配的客户端会被 HTTP/WS 返回 426 拒绝
+min_client_version = "1.0.5"
+# 客户端升级提示地址
+upgrade_url = "https://github.com/DingWH03/uchat/releases/latest"
 
 [admin]
 # 独立管理 API 监听（仅供 bin/admin 内网访问；不要暴露到公网）

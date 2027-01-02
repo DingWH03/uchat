@@ -7,7 +7,11 @@ pub mod user;
 
 use std::sync::Arc;
 
-use reqwest::{Client, cookie::Jar};
+use reqwest::{
+    Client,
+    cookie::Jar,
+    header::{HeaderMap, HeaderName, HeaderValue},
+};
 use uchat_model::request::RequestResponse;
 use url::Url;
 
@@ -26,10 +30,20 @@ impl ApiClient {
             env!("CARGO_PKG_VERSION"),
             std::env::consts::OS
         );
+        let mut default_headers = HeaderMap::new();
+        default_headers.insert(
+            HeaderName::from_static("x-uchat-client-version"),
+            HeaderValue::from_static(uchat_model::version::RELEASE_VERSION),
+        );
+        default_headers.insert(
+            HeaderName::from_static("x-uchat-protocol-version"),
+            HeaderValue::from_str(&uchat_model::frame::VERSION.to_string())?,
+        );
         let client = Client::builder()
             .cookie_provider(jar.clone())
             .cookie_store(true)
             .user_agent(user_agent)
+            .default_headers(default_headers)
             .build()?;
         Ok(Self {
             client,
@@ -88,12 +102,39 @@ impl ApiClient {
         format!("{}{}", self.base_url, path)
     }
 
+    /// 获取服务端版本与客户端兼容性元数据（公开接口）。
+    pub async fn get_version_info(&self) -> anyhow::Result<uchat_model::VersionInfo> {
+        let resp = self.client.get(self.url("/meta/version")).send().await?;
+        self.handle_response(resp).await
+    }
+
     async fn handle_response<T: serde::de::DeserializeOwned>(
         &self,
         resp: reqwest::Response,
     ) -> anyhow::Result<T> {
         let status = resp.status();
         let text = resp.text().await?;
+        if status == reqwest::StatusCode::UPGRADE_REQUIRED
+            && let Ok(parsed) =
+                serde_json::from_str::<RequestResponse<uchat_model::VersionInfo>>(&text)
+        {
+            let info = parsed.data;
+            let upgrade = info
+                .as_ref()
+                .map(|v| v.upgrade_url.as_str())
+                .filter(|v| !v.is_empty())
+                .unwrap_or(uchat_model::version::UPGRADE_URL);
+            let min = info
+                .as_ref()
+                .map(|v| v.min_client_version.as_str())
+                .unwrap_or("未知");
+            anyhow::bail!(
+                "客户端版本不兼容：{}（最低客户端版本 {}，升级地址 {}）",
+                parsed.message,
+                min,
+                upgrade
+            );
+        }
         if !status.is_success() {
             anyhow::bail!("HTTP {}: {}", status, text);
         }

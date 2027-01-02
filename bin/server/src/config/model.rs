@@ -160,6 +160,20 @@ pub struct ServerConfig {
     pub cookie_secure: bool,
     #[serde(default = "default_session_expire_secs")]
     pub session_expire_secs: i64,
+    /// 最低支持的客户端版本；低于此版本或协议不匹配时返回 426。
+    #[serde(default = "default_min_client_version")]
+    pub min_client_version: String,
+    /// 客户端升级提示地址。
+    #[serde(default = "default_upgrade_url")]
+    pub upgrade_url: String,
+}
+
+fn default_min_client_version() -> String {
+    uchat_model::version::RELEASE_VERSION.to_string()
+}
+
+fn default_upgrade_url() -> String {
+    uchat_model::version::UPGRADE_URL.to_string()
 }
 
 #[derive(Deserialize, Clone)]
@@ -281,6 +295,11 @@ mod tests {
         assert_eq!(cfg.server.address, "0.0.0.0:25597");
         assert!(!cfg.server.cookie_secure);
         assert_eq!(cfg.server.session_expire_secs, 7200);
+        assert_eq!(cfg.server.min_client_version, "1.0.5");
+        assert_eq!(
+            cfg.server.upgrade_url,
+            "https://github.com/DingWH03/uchat/releases/latest"
+        );
         assert!(cfg.admin.enabled);
         assert_eq!(cfg.admin.address, "127.0.0.1:25598");
         assert_eq!(cfg.database.db_type, "postgres");

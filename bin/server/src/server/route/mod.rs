@@ -21,7 +21,7 @@ use axum::{
 use log::info;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
-use uchat_model::ManagerResponse;
+use uchat_model::{ManagerResponse, request::RequestResponse};
 
 static REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -69,6 +69,79 @@ async fn request_context(mut req: Request, next: Next) -> Response {
     response
 }
 
+/// 校验客户端版本/协议头；health/ready/meta/files 与文档路由不要求版本头。
+fn client_version_guard_path_bypass(path: &str) -> bool {
+    matches!(
+        path,
+        "/" | "/ping" | "/healthz" | "/readyz" | "/meta/version"
+    ) || path == "/files"
+        || path.starts_with("/files/")
+        || path.starts_with("/swagger")
+        || path.starts_with("/api-docs")
+}
+
+pub(crate) fn check_client_compat(
+    client_version: Option<&str>,
+    protocol_version: Option<&str>,
+    min_client_version: &str,
+) -> Result<(), String> {
+    let current_protocol = uchat_model::frame::VERSION;
+    let Some(client_version) = client_version.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Err("缺少客户端版本信息，请升级客户端".to_string());
+    };
+    let Some(protocol_version) = protocol_version.map(str::trim).filter(|v| !v.is_empty()) else {
+        return Err("缺少客户端协议版本信息，请升级客户端".to_string());
+    };
+    let protocol: u8 = protocol_version
+        .parse()
+        .map_err(|_| "客户端协议版本非法，请升级客户端".to_string())?;
+    if protocol != current_protocol {
+        return Err(format!(
+            "客户端协议版本 v{protocol} 不受支持（当前需要 v{current_protocol}），请升级客户端"
+        ));
+    }
+    if !uchat_model::version::client_version_supported(client_version, min_client_version) {
+        return Err(format!(
+            "客户端版本 {client_version} 低于最低支持版本 {min_client_version}，请升级客户端"
+        ));
+    }
+    Ok(())
+}
+
+async fn client_version_guard(req: Request, next: Next) -> Response {
+    if client_version_guard_path_bypass(req.uri().path()) {
+        return next.run(req).await;
+    }
+    let cfg = &crate::config::get_config().server;
+    let client_version = req
+        .headers()
+        .get("x-uchat-client-version")
+        .and_then(|v| v.to_str().ok());
+    let protocol_version = req
+        .headers()
+        .get("x-uchat-protocol-version")
+        .and_then(|v| v.to_str().ok());
+    if let Err(message) =
+        check_client_compat(client_version, protocol_version, &cfg.min_client_version)
+    {
+        info!(
+            target: "request",
+            "reject incompatible client path={} client_version={:?} protocol={:?} min_client={} reason={}",
+            req.uri().path(),
+            client_version,
+            protocol_version,
+            cfg.min_client_version,
+            message
+        );
+        return RequestResponse::<uchat_model::VersionInfo>::upgrade_required(
+            message,
+            handler::current_version_info(),
+        )
+        .into_response();
+    }
+    next.run(req).await
+}
+
 async fn require_admin(
     Extension(state): Extension<AppState>,
     req: Request,
@@ -109,6 +182,7 @@ pub fn public_router() -> Router {
         .route("/ping", get(handler::ping))
         .route("/healthz", get(handler::handle_healthz))
         .route("/readyz", get(handler::handle_readyz))
+        .route("/meta/version", get(handler::handle_version))
         .route("/files/{*path}", get(handler::handle_file))
         .nest("/auth", authentication::router())
         .nest("/friend", friend::router())
@@ -117,6 +191,7 @@ pub fn public_router() -> Router {
         .nest("/push", push::router())
         .nest("/user", user::router())
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES))
+        .layer(middleware::from_fn(client_version_guard))
         .layer(middleware::from_fn(request_context))
 }
 
@@ -140,4 +215,26 @@ pub fn admin_router() -> Router {
         .merge(protected)
         .layer(DefaultBodyLimit::max(MAX_REQUEST_BODY_BYTES))
         .layer(middleware::from_fn(request_context))
+}
+
+#[cfg(test)]
+mod version_guard_tests {
+    use super::check_client_compat;
+
+    #[test]
+    fn client_compat_accepts_current_headers() {
+        let protocol = uchat_model::frame::VERSION.to_string();
+        assert!(check_client_compat(Some("1.0.5"), Some(&protocol), "1.0.5").is_ok());
+        assert!(check_client_compat(Some("1.2.0+7"), Some(&protocol), "1.0.5").is_ok());
+    }
+
+    #[test]
+    fn client_compat_rejects_missing_or_old_or_wrong_protocol() {
+        let protocol = uchat_model::frame::VERSION.to_string();
+        assert!(check_client_compat(None, Some(&protocol), "1.0.5").is_err());
+        assert!(check_client_compat(Some("1.0.5"), None, "1.0.5").is_err());
+        assert!(check_client_compat(Some("1.0.4"), Some(&protocol), "1.0.5").is_err());
+        let old_protocol = (uchat_model::frame::VERSION - 1).to_string();
+        assert!(check_client_compat(Some("1.0.5"), Some(&old_protocol), "1.0.5").is_err());
+    }
 }

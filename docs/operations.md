@@ -63,6 +63,7 @@ LIMIT 20;
 - 服务端协议当前为 v5；旧版协议客户端发送帧时服务端返回 `ServerMessage::Error { code: 426 }` 提示升级并关闭连接，服务端日志记录版本不匹配；升级服务端前应同步发布新版客户端；
 - 数据库升级前先备份；使用 `tools/upgrade_drill.sh` 可在本地 Docker PostgreSQL 上演练“v1.0.2（v1~v6）→ 当前（v1~v12）”迁移并校验旧数据/索引/新增表保留；
 - 推送队列在 v7 增加租约字段，多实例部署无需额外全局锁；v8 死信表随迁移自动创建；v9~v12 依次增加互动/群禁言/通知偏好/搜索归档/审计表；
+- 版本兼容、最低客户端版本与旧 Release 清理见 [Wiki 版本策略](wiki/versioning.md)；`/meta/version` 与 `/healthz` 返回当前协议/数据库 schema/最低客户端版本，缺失版本头或低于最低版本返回 426。
 - 生产 Docker 升级、回滚、备份与排障见 [Wiki 部署手册](wiki/deployment.md)。
 
 ## 5. 本地性能基线

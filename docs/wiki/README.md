@@ -7,6 +7,7 @@
 | 文档 | 适用对象 | 内容 |
 |------|----------|------|
 | [deployment.md](deployment.md) | 部署 / 运维 / 值班人员 | 从零到上线的完整部署手册：架构、依赖、数据库、Redis、RustFS/S3、Docker Compose、OpenResty、1Panel 证书、HTTPS/WSS、客户端安装、备份恢复、升级、监控、安全与排障 |
+| [versioning.md](versioning.md) | 发布 / 开发 / 运维 | 版本管理策略：统一发布版本、协议 vN、数据库 Schema、最低客户端版本、426 强制升级、旧 Release 清理流程 |
 | [user-guide.md](user-guide.md) | 普通用户 / 管理员 | 客户端安装、登录注册、私聊/群聊、消息转发/回应/收藏/置顶/搜索、群管理、设备管理、通知设置、常见问题 |
 | [../deployment.md](../deployment.md) | 快速查阅 | 原有部署快速手册（保留 deb/curl/systemd 方式） |
 | [../operations.md](../operations.md) | 运维 | 监控指标、告警、推送死信、媒体清理、协议兼容 |
@@ -19,7 +20,8 @@
 2. 按“部署前检查 → 准备依赖 → 配置服务 → 启动验证”执行：[deployment.md §2](deployment.md#2-部署前检查清单) 到 [§7](deployment.md#7-启动与验收)
 3. 配置反向代理和 HTTPS：[deployment.md §6](deployment.md#6-反向代理https-与证书)
 4. 配置备份和监控：[deployment.md §9](deployment.md#9-备份恢复与升级)
-5. 发给最终用户：[user-guide.md](user-guide.md)
+5. 了解版本兼容与旧版本清理：[versioning.md](versioning.md)
+6. 发给最终用户：[user-guide.md](user-guide.md)
 
 ## 约定
 

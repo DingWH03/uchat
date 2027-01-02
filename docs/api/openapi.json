@@ -4859,6 +4859,25 @@
         }
       }
     },
+    "/meta/version": {
+      "get": {
+        "tags": [],
+        "summary": "版本与客户端兼容性元数据（公开接口，不要求客户端版本头）。",
+        "operationId": "handle_version",
+        "responses": {
+          "200": {
+            "description": "获取成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestResponse_VersionInfo"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/ping": {
       "get": {
         "tags": [
@@ -8660,6 +8679,65 @@
           }
         }
       },
+      "RequestResponse_VersionInfo": {
+        "type": "object",
+        "required": [
+          "status",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "data": {
+            "type": "object",
+            "description": "服务端版本与客户端兼容性信息（公开接口 `/meta/version`）。",
+            "required": [
+              "server_version",
+              "protocol_version",
+              "min_protocol_version",
+              "min_client_version",
+              "db_schema_version",
+              "upgrade_url"
+            ],
+            "properties": {
+              "db_schema_version": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "min_client_version": {
+                "type": "string"
+              },
+              "min_protocol_version": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "protocol_version": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "server_version": {
+                "type": "string"
+              },
+              "upgrade_url": {
+                "type": "string"
+              }
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "status": {
+            "type": "boolean"
+          }
+        }
+      },
       "RequestResponse_u32": {
         "type": "object",
         "required": [
@@ -8953,6 +9031,44 @@
           },
           "user_id": {
             "$ref": "#/components/schemas/u32"
+          }
+        }
+      },
+      "VersionInfo": {
+        "type": "object",
+        "description": "服务端版本与客户端兼容性信息（公开接口 `/meta/version`）。",
+        "required": [
+          "server_version",
+          "protocol_version",
+          "min_protocol_version",
+          "min_client_version",
+          "db_schema_version",
+          "upgrade_url"
+        ],
+        "properties": {
+          "db_schema_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "min_client_version": {
+            "type": "string"
+          },
+          "min_protocol_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "protocol_version": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "server_version": {
+            "type": "string"
+          },
+          "upgrade_url": {
+            "type": "string"
           }
         }
       },

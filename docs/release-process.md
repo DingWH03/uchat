@@ -1,14 +1,18 @@
 # 发布流程（v1.0.5 及后续版本）
 
+## 版本兼容与旧 Release 清理
+
+发布前后执行 `python3 tools/version_info.py --markdown` 生成兼容矩阵（Release 工作流自动追加到 release notes）；正式发布新版本并验证后执行 `python3 tools/prune_releases.py --keep 1 --apply` 清理旧 Release（保留 git tag）。完整策略见 [wiki/versioning.md](wiki/versioning.md)。
+
 ## 1. 版本与 tag
 
-- 唯一版本来源为根 `VERSION`（当前 `1.0.4`）；`tools/check_version.py` 同时校验所有 Cargo package、Flutter `pubspec.yaml` 与 `flutter/uchat_app/rust`。
+- 唯一版本来源为根 `VERSION`（当前 `1.0.5`）；`tools/check_version.py` 同时校验所有 Cargo package、Flutter `pubspec.yaml` 与 `flutter/uchat_app/rust`。
 - 发布 tag 格式：`vMAJOR.MINOR.PATCH`（例如 `v1.0.5`）；推送 `v*` tag 会触发 `.github/workflows/release.yml`。
-- `CHANGELOG.md` 必须有对应 `## [1.0.4]` 段落，发布 job 会用 `tools/extract_changelog.py` 生成 Release notes。
+- `CHANGELOG.md` 必须有对应发布版本段落（当前 `## [1.0.5]`），发布 job 会用 `tools/extract_changelog.py` 生成 Release notes。
 
 ```bash
 python3 tools/check_version.py v1.0.5
-python3 tools/extract_changelog.py 1.0.4
+python3 tools/extract_changelog.py 1.0.5
 ```
 
 ## 2. 发布流水线

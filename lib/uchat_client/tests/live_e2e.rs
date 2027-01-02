@@ -346,6 +346,14 @@ async fn live_private_group_ws_events_and_cursor() {
             "Cookie",
             format!("session_id={session_id}").parse().unwrap(),
         );
+        req.headers_mut().insert(
+            "x-uchat-client-version",
+            uchat_model::version::RELEASE_VERSION.parse().unwrap(),
+        );
+        req.headers_mut().insert(
+            "x-uchat-protocol-version",
+            uchat_model::frame::VERSION.to_string().parse().unwrap(),
+        );
         let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
         let client_id = 987_654_321_u64;
         let frame = ClientMessage::SendMessage {
@@ -1010,4 +1018,87 @@ async fn live_interactions_group_controls_notifications_sessions_and_direct_uplo
     c3.shutdown().await;
     c4.shutdown().await;
     other.shutdown().await;
+}
+
+#[tokio::test]
+async fn live_version_metadata_and_strict_client_compatibility() {
+    let Ok(base_url) = std::env::var("UCHAT_LIVE_URL") else {
+        eprintln!("skip live e2e: UCHAT_LIVE_URL not set");
+        return;
+    };
+    let endpoint = format!("{}/meta/version", base_url.trim_end_matches('/'));
+    let meta: serde_json::Value = reqwest::get(&endpoint).await.unwrap().json().await.unwrap();
+    assert_eq!(meta["code"], 200);
+    let data = &meta["data"];
+    assert_eq!(data["protocol_version"], uchat_model::frame::VERSION);
+    assert_eq!(data["min_protocol_version"], uchat_model::frame::VERSION);
+    assert!(data["server_version"].is_string());
+    assert!(data["min_client_version"].is_string());
+    assert!(data["upgrade_url"].as_str().is_some_and(|v| !v.is_empty()));
+    assert!(data["db_schema_version"].as_u64().unwrap_or(0) >= 12);
+
+    let client = reqwest::Client::new();
+    // 缺少版本头应被严格拒绝（426 Upgrade Required）
+    let resp = client
+        .get(format!(
+            "{}/auth/check_session",
+            base_url.trim_end_matches('/')
+        ))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 426);
+    let body: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(body["code"], 426);
+    assert!(
+        body["data"]["upgrade_url"]
+            .as_str()
+            .is_some_and(|v| !v.is_empty())
+    );
+
+    // 旧协议版本应被拒绝，并携带最低客户端版本
+    let resp = client
+        .get(format!(
+            "{}/auth/check_session",
+            base_url.trim_end_matches('/')
+        ))
+        .header(
+            "x-uchat-client-version",
+            uchat_model::version::RELEASE_VERSION,
+        )
+        .header(
+            "x-uchat-protocol-version",
+            (uchat_model::frame::VERSION - 1).to_string(),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 426);
+
+    // 合法版本头应进入正常鉴权流程（未登录返回 401）
+    let resp = client
+        .get(format!(
+            "{}/auth/check_session",
+            base_url.trim_end_matches('/')
+        ))
+        .header(
+            "x-uchat-client-version",
+            uchat_model::version::RELEASE_VERSION,
+        )
+        .header(
+            "x-uchat-protocol-version",
+            uchat_model::frame::VERSION.to_string(),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 401);
+
+    let dir = temp_dir("compat");
+    let c = UchatClient::new(&base_url, &dir.to_string_lossy())
+        .await
+        .unwrap();
+    let info = c.check_server_compatibility().await.unwrap();
+    assert_eq!(info.protocol_version, uchat_model::frame::VERSION);
+    c.shutdown().await;
 }

@@ -428,6 +428,8 @@ url = "postgresql://uchat:<DB_PASSWORD>@pg-uchat:5432/uchat"
 address = "0.0.0.0:25597"        # 容器内监听；宿主机只映射 127.0.0.1:25597
 cookie_secure = true            # HTTPS 反代下必须 true
 session_expire_secs = 7200
+min_client_version = "1.0.5"     # 低于此版本的客户端返回 HTTP/WS 426
+upgrade_url = "https://github.com/DingWH03/uchat/releases/latest"
 
 [admin]
 enabled = true
@@ -592,6 +594,22 @@ ss -ltnp | grep -E ':(25597|25598|25600)\b'
 docker compose ps
 # 宿主机防火墙/安全组只放行 80/443（以及 SSH）
 ```
+
+### 8.2.1 版本兼容检查
+
+```bash
+# 公开版本元数据（不要求版本头）
+curl -fsS https://chat.example.com/meta/version
+# 缺少客户端版本头应返回 426
+curl -sS -o /dev/null -w '%{http_code}\n' https://chat.example.com/auth/check_session
+# 带合规版本头应返回 401（未登录）而不是 426
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  -H 'X-Uchat-Client-Version: 1.0.5' \
+  -H 'X-Uchat-Protocol-Version: 5' \
+  https://chat.example.com/auth/check_session
+```
+
+版本策略与升级流程详见 [versioning.md](versioning.md)。
 
 ### 8.3 端到端功能验收
 

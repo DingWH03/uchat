@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../l10n/app_strings.dart';
@@ -23,6 +25,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _loading = false;
   bool _initialized = false;
   bool _isLoginMode = true;
+  String? _initError;
 
   @override
   void initState() {
@@ -36,7 +39,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       await ref.read(chatRepositoryProvider).initClient(url);
       ref.read(logServiceProvider).info('uchat.ui.login', '客户端初始化完成');
       if (!mounted) return;
-      setState(() => _initialized = true);
+      setState(() {
+        _initialized = true;
+        _initError = null;
+      });
       final state = await ref.read(chatRepositoryProvider).getStateSnapshot();
       if (state.loggedIn && mounted) {
         unawaited(ref.read(pushServiceProvider).onLoggedIn());
@@ -47,7 +53,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _initialized = true);
+        setState(() {
+          _initialized = true;
+          _initError = e.toString();
+        });
         AppToast.error(context, context.tr('初始化客户端失败'), detail: e.toString());
       }
     }
@@ -70,6 +79,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _login() async {
+    if (_initError != null) {
+      AppToast.error(context, context.tr('客户端与服务器版本不兼容'));
+      return;
+    }
     if (!_initialized) {
       AppToast.info(context, context.tr('客户端尚未就绪，请稍候或检查服务器设置'));
       return;
@@ -103,6 +116,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _register() async {
+    if (_initError != null) {
+      AppToast.error(context, context.tr('客户端与服务器版本不兼容'));
+      return;
+    }
     if (!_initialized) {
       AppToast.info(context, context.tr('客户端尚未就绪，请稍候或检查服务器设置'));
       return;
@@ -158,6 +175,63 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         style: Theme.of(context).textTheme.headlineMedium,
                       ),
                       const SizedBox(height: 32),
+                      if (_initError != null) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.errorContainer,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                context.tr('客户端与服务器版本不兼容'),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onErrorContainer,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              SelectableText(
+                                _initError!,
+                                style: TextStyle(
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.onErrorContainer,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  TextButton(
+                                    onPressed: () async {
+                                      await Clipboard.setData(
+                                        ClipboardData(text: _initError!),
+                                      );
+                                      if (context.mounted) {
+                                        AppToast.success(
+                                          context,
+                                          context.tr('已复制到剪贴板'),
+                                        );
+                                      }
+                                    },
+                                    child: Text(context.tr('复制')),
+                                  ),
+                                  TextButton(
+                                    onPressed: _initClient,
+                                    child: Text(context.tr('重试')),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                       TextField(
                         controller: _useridController,
                         decoration: InputDecoration(

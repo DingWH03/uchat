@@ -555,3 +555,14 @@ pub struct AuditLogQuery {
     #[serde(default)]
     pub action: Option<String>,
 }
+
+/// 服务端版本与客户端兼容性信息（公开接口 `/meta/version`）。
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct VersionInfo {
+    pub server_version: String,
+    pub protocol_version: u8,
+    pub min_protocol_version: u8,
+    pub min_client_version: String,
+    pub db_schema_version: u32,
+    pub upgrade_url: String,
+}

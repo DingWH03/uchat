@@ -194,6 +194,25 @@ impl UchatClient {
         }
     }
 
+    /// 检查服务端协议与最低客户端版本；不兼容时返回带升级地址的错误。
+    pub async fn check_server_compatibility(&self) -> anyhow::Result<uchat_model::VersionInfo> {
+        let info = self.api.get_version_info().await?;
+        let upgrade = if info.upgrade_url.trim().is_empty() {
+            uchat_model::version::UPGRADE_URL
+        } else {
+            info.upgrade_url.as_str()
+        };
+        if let Some(message) = uchat_model::version::compatibility_error(
+            uchat_model::version::RELEASE_VERSION,
+            uchat_model::frame::VERSION,
+            info.protocol_version,
+            &info.min_client_version,
+        ) {
+            anyhow::bail!("{message}（升级地址：{upgrade}）");
+        }
+        Ok(info)
+    }
+
     pub async fn login(&self, userid: u32, password: &str) -> anyhow::Result<String> {
         let session_id = self.api.login(userid, password).await?;
         let user_info = self.api.get_me().await?;

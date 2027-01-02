@@ -139,6 +139,7 @@ flutter run -d linux    # 或目标平台
 - Wiki 首页：[docs/wiki/README.md](docs/wiki/README.md)
 - 详细部署 Wiki：[docs/wiki/deployment.md](docs/wiki/deployment.md)
 - 用户使用手册 Wiki：[docs/wiki/user-guide.md](docs/wiki/user-guide.md)
+- 版本管理与兼容策略：[docs/wiki/versioning.md](docs/wiki/versioning.md)
 - 架构说明：[docs/architecture.md](docs/architecture.md)
 - 开发规范：[docs/development.md](docs/development.md)
 - 迭代计划与问题：[docs/iteration-plan.md](docs/iteration-plan.md)

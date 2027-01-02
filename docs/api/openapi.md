@@ -2900,6 +2900,27 @@
     - `message`: string
     - `status`: boolean
 
+### /meta/version
+
+- **方法**: GET
+- **标签**:
+- **摘要**: 版本与客户端兼容性元数据（公开接口，不要求客户端版本头）。
+- **描述**:
+- **响应**:
+  - **200**: 获取成功
+    - **返回类型**: `application/json`
+    - **返回结构**:
+    - `code`: integer
+    - `data`: object
+    - `db_schema_version`: integer
+    - `min_client_version`: string
+    - `min_protocol_version`: integer
+    - `protocol_version`: integer
+    - `server_version`: string
+    - `upgrade_url`: string
+    - `message`: string
+    - `status`: boolean
+
 ### /ping
 
 - **方法**: GET

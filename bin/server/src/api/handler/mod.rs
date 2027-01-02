@@ -8,7 +8,7 @@ use axum::Extension;
 use axum::response::IntoResponse;
 use axum::{extract::Path, http::StatusCode, response::Response};
 use log::debug;
-use uchat_model::{Empty, request::RequestResponse};
+use uchat_model::{Empty, VersionInfo, request::RequestResponse};
 
 #[utoipa::path(
     get,
@@ -39,6 +39,31 @@ pub async fn ping(Extension(state): Extension<AppState>) -> impl IntoResponse {
     request.ping().await.into_response()
 }
 
+/// 构造版本与兼容性信息（读取已初始化的服务端配置）。
+pub(crate) fn current_version_info() -> VersionInfo {
+    let cfg = crate::config::get_config();
+    VersionInfo {
+        server_version: crate::utils::build_info::VERSION.to_string(),
+        protocol_version: uchat_model::frame::VERSION,
+        min_protocol_version: uchat_model::frame::VERSION,
+        min_client_version: cfg.server.min_client_version.clone(),
+        db_schema_version: crate::db::migrations::latest_version(),
+        upgrade_url: cfg.server.upgrade_url.clone(),
+    }
+}
+
+/// 版本与客户端兼容性元数据（公开接口，不要求客户端版本头）。
+#[utoipa::path(
+    get,
+    path = "/meta/version",
+    responses(
+        (status = 200, description = "获取成功", body = RequestResponse<VersionInfo>)
+    )
+)]
+pub async fn handle_version() -> impl IntoResponse {
+    RequestResponse::ok("获取成功", current_version_info())
+}
+
 /// 进程存活检查
 #[utoipa::path(
     get,
@@ -46,7 +71,20 @@ pub async fn ping(Extension(state): Extension<AppState>) -> impl IntoResponse {
     responses((status = 200, description = "进程存活"))
 )]
 pub async fn handle_healthz() -> impl IntoResponse {
-    let resp = crate::api::request::Request::liveness();
+    let info = current_version_info();
+    let resp = RequestResponse::ok(
+        "ok",
+        serde_json::json!({
+            "status": "ok",
+            "version": info.server_version,
+            "server_version": info.server_version,
+            "protocol_version": info.protocol_version,
+            "min_protocol_version": info.min_protocol_version,
+            "min_client_version": info.min_client_version,
+            "db_schema_version": info.db_schema_version,
+            "upgrade_url": info.upgrade_url,
+        }),
+    );
     (StatusCode::OK, axum::Json(resp))
 }
 

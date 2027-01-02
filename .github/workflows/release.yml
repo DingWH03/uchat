@@ -314,6 +314,7 @@ jobs:
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           python3 tools/extract_changelog.py "$version" > release-notes.md
+          python3 tools/version_info.py --markdown >> release-notes.md
           cat release-notes.md
       - uses: softprops/action-gh-release@v3
         with:

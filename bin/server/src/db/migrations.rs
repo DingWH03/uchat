@@ -104,6 +104,26 @@ const MYSQL_MIGRATIONS: &[(i32, &str, &str)] = &[
     ),
 ];
 
+/// 当前二进制支持的最新数据库 schema 版本。
+pub fn latest_version() -> u32 {
+    #[cfg(feature = "postgres")]
+    {
+        return POSTGRES_MIGRATIONS
+            .last()
+            .map(|(version, _, _)| *version as u32)
+            .unwrap_or(0);
+    }
+    #[cfg(all(not(feature = "postgres"), feature = "mysql"))]
+    {
+        return MYSQL_MIGRATIONS
+            .last()
+            .map(|(version, _, _)| *version as u32)
+            .unwrap_or(0);
+    }
+    #[allow(unreachable_code)]
+    0
+}
+
 #[cfg(feature = "postgres")]
 pub async fn run_postgres(pool: &sqlx::PgPool) -> Result<()> {
     sqlx::raw_sql(

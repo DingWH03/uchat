@@ -93,7 +93,7 @@ use crate::api::handler::request::user::me::__path_handle_delete_me;
 use crate::api::handler::request::user::me::__path_handle_get_me;
 use crate::api::handler::request::user::me::__path_handle_patch_me;
 use crate::api::handler::request::user::me::__path_handle_put_me;
-use crate::api::handler::{__path_handle_healthz, __path_handle_readyz};
+use crate::api::handler::{__path_handle_healthz, __path_handle_readyz, __path_handle_version};
 use uchat_model::Empty;
 use uchat_model::RoleType;
 use uchat_model::UserDetailedInfo;
@@ -118,7 +118,7 @@ use utoipa::OpenApi;
         handle_list_sessions, handle_revoke_session,
         handle_get_notification_settings, handle_update_notification_settings,
         handle_get_conversation_mute, handle_set_conversation_mute,
-        handle_send_media, handle_media_ticket, handle_media_commit, handle_mark_read, handle_get_read, handle_get_message_changes, handle_register_push_token, handle_unregister_push_token, handle_healthz, handle_readyz,
+        handle_send_media, handle_media_ticket, handle_media_commit, handle_mark_read, handle_get_read, handle_get_message_changes, handle_register_push_token, handle_unregister_push_token, handle_healthz, handle_readyz, handle_version,
         handle_set_reaction, handle_get_reactions, handle_list_conversation_reactions,
         handle_set_favorite, handle_list_favorites, handle_set_pin, handle_list_pins,
         handle_forward_messages, handle_search_conversation, handle_search_global_messages,
@@ -169,6 +169,7 @@ use utoipa::OpenApi;
             uchat_model::GlobalSearchHit,
             uchat_model::PushDeadLetterInfo,
             uchat_model::AuditLogEntry,
+            uchat_model::VersionInfo,
             uchat_model::UserSessionInfo,
             uchat_model::NotificationSettings,
             uchat_model::ConversationMuteInfo,

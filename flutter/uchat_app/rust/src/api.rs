@@ -72,6 +72,24 @@ async fn replace_client(server_url: String, data_dir: String) -> anyhow::Result<
     init_logging(&data_dir);
     log::info!(target: "uchat::client", "初始化客户端连接");
     let client = Arc::new(UchatClient::new(&server_url, &data_dir).await?);
+    match client.check_server_compatibility().await {
+        Ok(info) => {
+            log::info!(
+                target: "uchat::client",
+                "服务器版本 {} 协议 v{}，最低客户端版本 {}",
+                info.server_version,
+                info.protocol_version,
+                info.min_client_version
+            );
+        }
+        Err(e) => {
+            let msg = e.to_string();
+            if msg.contains("不兼容") || msg.contains("最低支持版本") {
+                return Err(anyhow::anyhow!(msg));
+            }
+            log::warn!("获取服务器版本信息失败，跳过兼容性预检: {}", e);
+        }
+    }
     let old = {
         let mut guard = CLIENT.lock().await;
         guard.replace(client.clone())

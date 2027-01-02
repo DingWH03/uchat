@@ -65,6 +65,16 @@ impl<T> RequestResponse<T> {
         }
     }
 
+    /// 版本不兼容（HTTP 426 Upgrade Required），可附带兼容性信息。
+    pub fn upgrade_required(message: impl Into<String>, data: T) -> Self {
+        Self {
+            status: false,
+            code: 426,
+            message: message.into(),
+            data: Some(data),
+        }
+    }
+
     pub fn too_many_requests() -> Self {
         Self {
             status: false,
