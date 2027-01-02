@@ -55,7 +55,7 @@ curl -fsS http://127.0.0.1:25597/readyz
 
 本项目已在本地 Docker PostgreSQL 实例完成演练：
 
-1. 新库启动当前服务端完成 v1~v12 迁移并写入用户/消息与本地存储文件；
+1. 新库启动当前服务端完成 v1~v13 迁移并写入用户/消息与本地存储文件；
 2. 执行 `deploy/backup.sh` 生成 dump、storage 压缩包和 SHA256SUMS；
 3. 在第二套空 PostgreSQL 容器执行 `deploy/restore.sh --yes <dump> <storage.tar.gz>`；
 4. 校验用户/消息数据与本地存储文件恢复成功，`sha256sum -c` 通过。

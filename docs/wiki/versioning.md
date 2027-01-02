@@ -8,11 +8,11 @@ Uchat 处于快速迭代期，**不维护服务端与客户端两套独立 SemVe
 
 | 维度 | 来源 | 示例 | 变更规则 |
 |------|------|------|----------|
-| 发布版本 Release Version | 根 `VERSION`（同步到 Cargo workspace、Flutter `pubspec.yaml`、Windows 安装器、`CHANGELOG.md`） | `1.0.5` | `MAJOR.MINOR.PATCH`；服务端、管理服务、Flutter 客户端与所有安装包共用同一发布版本 |
+| 发布版本 Release Version | 根 `VERSION`（同步到 Cargo workspace、Flutter `pubspec.yaml`、Windows 安装器、`CHANGELOG.md`） | `1.1.0` | `MAJOR.MINOR.PATCH`；服务端、管理服务、Flutter 客户端与所有安装包共用同一发布版本 |
 | 协议版本 Protocol Version | `crate/uchat_model/src/frame.rs` 的 `VERSION`（并通过 `uchat_model::frame::VERSION` 暴露） | `v5` | WebSocket 二进制帧/握手协议出现不兼容变更时 +1，与发布版本无关 |
-| 数据库 Schema 版本 | `bin/server/src/db/migrations.rs` 的 `POSTGRES_MIGRATIONS` 最大版本 | `v12` | 每次新增 PostgreSQL 迁移 +1；启动自动迁移，只向前迁移 |
+| 数据库 Schema 版本 | `bin/server/src/db/migrations.rs` 的 `POSTGRES_MIGRATIONS` 最大版本 | `v13` | 每次新增 PostgreSQL 迁移 +1；启动自动迁移，只向前迁移 |
 | 最低客户端版本 | `config.toml.example` 的 `min_client_version`（运行时可由 `config.toml` 覆盖） | `1.0.5` | 低于该版本的客户端被服务端拒绝；默认等于发布版本，向后兼容时可保持较低值 |
-| 客户端构建号 | Flutter `pubspec.yaml` 的 `+build` | `1.0.5+4` | 仅用于应用安装包升级判断，不参与兼容性判断 |
+| 客户端构建号 | Flutter `pubspec.yaml` 的 `+build` | `1.1.0+5` | 仅用于应用安装包升级判断，不参与兼容性判断 |
 
 `tools/check_version.py` 在 CI 强制校验：`VERSION`、所有 Cargo 包、Flutter 版本、`CHANGELOG` 发布说明与 Release tag 一致，且 `min_client_version` 格式合法、不得高于当前发布版本。`tools/version_info.py` 汇总并校验各来源（支持 `--json`/`--markdown`）。
 
@@ -23,9 +23,9 @@ Uchat 处于快速迭代期，**不维护服务端与客户端两套独立 SemVe
 所有客户端 HTTP 请求与 WebSocket 握手必须携带：
 
 ```http
-X-Uchat-Client-Version: 1.0.5
+X-Uchat-Client-Version: 1.1.0
 X-Uchat-Protocol-Version: 5
-User-Agent: Uchat/1.0.5 (linux)
+User-Agent: Uchat/1.1.0 (linux)
 ```
 
 - `uchat_model::version::RELEASE_VERSION` = 发布版本（`CARGO_PKG_VERSION`）。
@@ -38,11 +38,11 @@ User-Agent: Uchat/1.0.5 (linux)
   "code": 426,
   "message": "客户端版本 x 低于最低支持版本 y，请升级客户端",
   "data": {
-    "server_version": "1.0.5",
+    "server_version": "1.1.0",
     "protocol_version": 5,
     "min_protocol_version": 5,
     "min_client_version": "1.0.5",
-    "db_schema_version": 12,
+    "db_schema_version": 13,
     "upgrade_url": "https://github.com/DingWH03/uchat/releases/latest"
   }
 }
@@ -74,7 +74,8 @@ User-Agent: Uchat/1.0.5 (linux)
 
 | 发布版本 | 协议版本 | 数据库 Schema | 最低客户端版本 | 支持说明 |
 |----------|----------|---------------|----------------|----------|
-| 1.0.5 | v5 | v12 | 1.0.5 | 当前稳定版；严格校验客户端版本与协议 |
+| 1.1.0 | v5 | v13 | 1.0.5 | 当前稳定版；新增客户端交互重构、好友申请历史与群资料预览；向后兼容 1.0.5 客户端 |
+| 1.0.5 | v5 | v12 | 1.0.5 | 上一稳定版；协议与客户端校验兼容 |
 
 > 每次发布的兼容矩阵由 `python3 tools/version_info.py --markdown` 生成并写入 Release Notes（发布工作流自动追加）；手工发布时也必须确认。
 

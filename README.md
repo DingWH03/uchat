@@ -13,10 +13,10 @@ Uchat 是一个实时通讯项目：服务端使用 Rust + axum，客户端核�
 - 消息可靠性：ACK/Error 回执、`(sender_id, client_id)` 服务端幂等、SQLite 文本与媒体离线 outbox 队列（重连自动补发）、消息编辑/撤回与 `/message/changes` 离线增量补偿、输入状态、持久化离线推送队列（设备 token + 指数退避重试，支持通用 Webhook 与极光 JPush 统一推送）与前台提醒
 - 服务端已读游标（`/message/read`）与跨实例事件/消息广播（Redis Pub/Sub）；在线状态区分登录会话与活跃 WebSocket 连接（`ws_online:*`）
 - WebSocket 统一二进制帧、rustls `ws/wss`、客户端自动重连与增量补偿；事件带 `actor_user_id` 并驱动在线状态
-- 数据层支持 PostgreSQL 或 MySQL（Cargo feature 选择）；启动自动执行版本化迁移（PostgreSQL v1~v12 / MySQL 冻结在 v1~v7，含消息幂等/变更、推送 outbox/多实例租约、回复/提及/群公告字段），当前仅维护 PostgreSQL 并已验证；历史 MySQL 8.4 验证保留
+- 数据层支持 PostgreSQL 或 MySQL（Cargo feature 选择）；启动自动执行版本化迁移（PostgreSQL v1~v13 / MySQL 冻结在 v1~v7，含消息幂等/变更、推送 outbox/多实例租约、回复/提及/群公告字段），当前仅维护 PostgreSQL 并已验证；历史 MySQL 8.4 验证保留
 - 会话与缓存支持 Redis 或内存实现；登录失败限速支持 Redis 共享计数（多实例）或内存降级；对象存储支持 MinIO/S3 或本地文件存储
 - Rust 客户端核心：启动自动登录、HTTP/WS、AES-256-GCM 加密会话文件（旧 SQLite 明文会话自动迁移）、SQLite `user_version` 迁移（v5：媒体 outbox、消息变更游标、回复/提及元数据、本地表情回应）、消息编辑/撤回离线补偿、异步阻塞隔离、头像安全缓存
-- Flutter 应用（`material_ui` + 中英文 i18n）：登录/注册、自动登录、会话、通讯录（好友/群组/好友申请/群管理）、聊天（文本/媒体/编辑撤回/输入状态/错误提示/群成员名/原生文件选择器）、个人页（头像/资料/改密）、重连状态横幅、服务器设置与语言切换；关键路径 widget 测试覆盖登录、聊天发送/输入状态与消息气泡
+- Flutter 应用（`material_ui` + 中英文 i18n）：登录/注册、自动登录、会话（统一搜索与 `+` 聚合菜单）、通讯录（新的朋友/添加好友/我的群聊/加入群聊/好友列表搜索分组）、独立好友资料与群资料/群成员/群文件/入群审批页面、聊天（文本/媒体/编辑撤回/输入状态/错误提示/群成员名/原生文件选择器/更多菜单）、统一搜索页、个人页分组设置（资料编辑/账号安全/设备管理/通知设置/收藏/诊断/关于）、重连状态横幅、服务器设置与语言切换；关键路径 widget 测试覆盖登录、聊天、好友申请、加好友/加群、搜索与更多菜单
 - 独立 Web 管理面板（`admin/` + `bin/admin` Rust 服务，内网 `/admin/` 访问）：管理员鉴权中间件、在线会话、用户/好友/私聊/群聊消息管理；管理 API 独立内部监听
 - 工程与可观测性：共享 `crate/uchat_logging` 异步轮转日志（服务端 `[log]` 配置 + 管理服务 + Flutter Rust bridge）、panic hook、`UCHAT_LOG_*`/`RUST_LOG` 覆盖、脱敏日志尾诊断；Flutter 个人页“诊断日志”查看路径与脱敏尾部
 - 运维基础：主服务 `/healthz`、`/readyz`、内部管理监听 `/metrics`（Prometheus）、请求/管理审计日志、优雅关闭、推送死信表、`deploy/backup.sh`/`restore.sh` 备份恢复、Prometheus 告警/Grafana 仪表盘、Docker 升级与备份演练脚本；管理服务与主服务 Dockerfile；统一根 workspace（含 Flutter bridge，单 `Cargo.lock`）与 CI 文档/OpenAPI/锁文件校验

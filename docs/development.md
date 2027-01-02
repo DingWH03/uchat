@@ -312,7 +312,7 @@ flutter pub get && flutter analyze && flutter test
 - `cargo fmt --all -- --check`
 - PostgreSQL workspace `cargo check` / `cargo test` / `cargo clippy -- -D warnings`（`SQLX_OFFLINE=true`、`--locked`）
 - 性能基线：`k6 run tools/loadtest/http.js` / `ws.js`（见 `tools/loadtest/README.md`），配合内部管理监听 `GET /metrics` 观察请求延迟、WS 连接、广播与推送积压
-- 升级与备份演练：`./tools/upgrade_drill.sh`（Docker PostgreSQL v1.0.2 -> v1.0.5 升级）；`deploy/backup.sh` + `deploy/restore.sh` 见 `docs/backup-restore.md`
+- 升级与备份演练：`./tools/upgrade_drill.sh`（Docker PostgreSQL v1.0.2 -> v1.1.0 升级，迁移 v1~v13）；`deploy/backup.sh` + `deploy/restore.sh` 见 `docs/backup-restore.md`
 - MySQL feature `cargo check` 与 `cargo clippy -- -D warnings`（`--locked`）
 - `cargo doc --locked --workspace --no-deps`（`RUSTDOCFLAGS=-D warnings`）
 - `node --check admin/app.js` 与 `tools/admin_browser_e2e.mjs`

@@ -14,6 +14,27 @@ All notable changes to this project will be documented in this file.
 
 _暂无未发布变更。_
 
+## [1.1.0] - 2027-01-03
+
+### Client UX Redesign
+- **会话页重构**：移除右上角 4 个同级图标，改为顶部搜索条 + 右上角单个 `+` 聚合菜单（发起群聊/添加好友/加入群聊）；收藏夹移至“我的”，会话同步由下拉刷新与事件驱动。
+- **通讯录重构**：顶部快捷区提供“新的朋友”（待处理角标）、“添加好友”、“我的群聊”、“加入群聊”；好友列表支持搜索与首字符分组，点击好友进入独立资料页。
+- **新增独立页面**：`FriendRequestsScreen`（待处理/我发出的/历史记录筛选）、`AddFriendScreen`（我的 ID、查找预览、关系状态与申请）、`GroupsScreen`、`AddGroupScreen`（群预览与申请）、`CreateGroupScreen`、`FriendProfileScreen`、`GroupInfoScreen`、`GroupMembersScreen`、`GroupFilesScreen`、`GroupJoinRequestsScreen`、`PinnedMessagesScreen`、`ProfileEditScreen`、`AccountSecurityScreen`、`ChangePasswordScreen`、`DevicesScreen`、`NotificationSettingsScreen`、`DiagnosticsScreen`、`AboutScreen`。
+- **聊天页调整**：标题区域可点击进入好友/群资料；右上角仅保留搜索与“更多”菜单（导出消息/消息免打扰/聊天信息）；群公告、置顶消息与群管理集中管理，置顶消息改为独立页面。
+- **统一搜索页**：搜索框 + 全部/联系人/群聊/消息记录筛选；服务端全局搜索失败时回退本地消息搜索；数字查询提供按用户 ID 加好友、按群号加群入口。
+- **我的页重构**：个人资料卡片进入资料编辑；账号与安全、通知设置、收藏夹、服务器与语言、诊断日志、关于与退出登录分组展示，复杂设置不再使用 Dialog。
+- 保留 Flutter Material 3 原生样式；新增中英文文案与页面导航/好友申请/加好友/加群/搜索/聊天更多菜单 widget 测试。
+
+### Server / Data
+- **好友申请历史**：PostgreSQL 迁移 v13 新增 `friend_request_history`；同意/拒绝申请时保留历史记录（状态、申请时间、处理时间）。
+- **好友申请概览**：新增 `GET /friend/requests/overview` 返回待处理收到、待处理发出与历史记录；原 `/friend/requests` 接口保持兼容；客户端 Rust 核心与 FRB 桥接复用原函数并提供旧服务端回退。
+- **好友申请刷新事件**：发送、自动同意、同意、拒绝好友申请时向相关用户广播联系人刷新事件。
+- **群资料预览**：`/group/info` 允许非群成员查看群名称、群号与成员人数（隐藏公告与禁言策略）；`GroupDetailedInfo` 新增 `member_count`（向后兼容默认值）。
+- 协议版本保持 v5；数据库 schema 升至 v13；最低客户端版本保持 1.0.5；OpenAPI 文档与设计说明 `docs/client-ux-redesign.md` 同步更新。
+
+### Tests / Docs
+- Rust workspace 检查/测试/clippy、MySQL feature 检查、OpenAPI diff、Flutter analyze/test（20 项）通过；升级演练覆盖 v1~v13 与 `friend_request_history` 表。
+
 ## [1.0.5] - 2026-12-31
 
 ### Search & Archive (Priority A)

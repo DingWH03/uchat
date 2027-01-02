@@ -1,6 +1,6 @@
 # Uchat 服务端部署与客户端安装手册
 
-本文覆盖 Uchat v1.0.5 的快速服务端部署、配置、systemd 运维、升级/卸载与客户端安装。更完整的生产部署（Docker Compose、复用已有 PostgreSQL/Redis/RustFS、OpenResty + 1Panel 证书、HTTPS/WSS、备份恢复与排障）请阅读 [Wiki 部署手册](wiki/deployment.md)，用户操作说明见 [Wiki 用户手册](wiki/user-guide.md)。发布产物由 GitHub Actions `Release` 工作流在推送 `v*` tag 时生成并校验 SHA256，详见 [release-process.md](release-process.md)。
+本文覆盖 Uchat v1.1.0 的快速服务端部署、配置、systemd 运维、升级/卸载与客户端安装。更完整的生产部署（Docker Compose、复用已有 PostgreSQL/Redis/RustFS、OpenResty + 1Panel 证书、HTTPS/WSS、备份恢复与排障）请阅读 [Wiki 部署手册](wiki/deployment.md)，用户操作说明见 [Wiki 用户手册](wiki/user-guide.md)。发布产物由 GitHub Actions `Release` 工作流在推送 `v*` tag 时生成并校验 SHA256，详见 [release-process.md](release-process.md)。
 
 ## 1. 部署形态
 
@@ -92,7 +92,7 @@ server {
 
 ```bash
 # 下载发布目录的 deb（或通过 CI 产物/Release Assets）
-sudo apt install ./uchat-server_1.0.5-1_amd64.deb
+sudo apt install ./uchat-server_1.1.0-1_amd64.deb
 
 # 1) 编辑凭据
 sudo editor /etc/uchat/config.toml
@@ -130,19 +130,19 @@ sudo systemctl restart uchat-server uchat-admin
 脚本会从 GitHub Release 下载 `uchat-server_<version>_linux-x64.tar.gz`，使用同目录 `SHA256SUMS` 校验，再安装到系统路径与 `/etc/systemd/system` 并创建用户/目录：
 
 ```bash
-# 默认安装 v1.0.5（不带配置时仅安装模板，不自动启动）
-curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.0.5/deploy/install-server.sh | sudo bash
+# 默认安装 v1.1.0（不带配置时仅安装模板，不自动启动）
+curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.1.0/deploy/install-server.sh | sudo bash
 
 # 已有配置并立即启用启动
-curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.0.5/deploy/install-server.sh \
-  | sudo bash -s -- --version 1.0.5 --config /path/to/config.toml --enable
+curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.1.0/deploy/install-server.sh \
+  | sudo bash -s -- --version 1.1.0 --config /path/to/config.toml --enable
 ```
 
 本地离线安装：
 
 ```bash
-tar -xzf uchat-server_1.0.5_linux-x64.tar.gz
-cd uchat-server_1.0.5_linux-x64
+tar -xzf uchat-server_1.1.0_linux-x64.tar.gz
+cd uchat-server_1.1.0_linux-x64
 sudo ./install-server.sh --config /path/to/config.toml --enable
 ```
 
@@ -151,18 +151,18 @@ sudo ./install-server.sh --config /path/to/config.toml --enable
 卸载：
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.0.5/deploy/install-server.sh \
+curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.1.0/deploy/install-server.sh \
   | sudo bash -s -- --uninstall          # 保留配置/数据/日志
 # 或彻底清理
-curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.0.5/deploy/install-server.sh \
+curl -fsSL https://raw.githubusercontent.com/DingWH03/uchat/v1.1.0/deploy/install-server.sh \
   | sudo bash -s -- --uninstall --purge
 ```
 
 ## 5. 方式 C：便携 tarball 手工部署
 
 ```bash
-tar -xzf uchat-server_1.0.5_linux-x64.tar.gz
-cd uchat-server_1.0.5_linux-x64
+tar -xzf uchat-server_1.1.0_linux-x64.tar.gz
+cd uchat-server_1.1.0_linux-x64
 sudo install -m0755 bin/uchat-server /usr/bin/uchat-server
 sudo install -m0755 bin/uchat-admin /usr/bin/uchat-admin
 sudo install -m0644 systemd/uchat-server.service /etc/systemd/system/
@@ -186,7 +186,7 @@ UCHAT_ADMIN_LISTEN=127.0.0.1:25600 UCHAT_ADMIN_UPSTREAM=http://127.0.0.1:25598 \
 CI/Release 提供包含 `uchat-server` 与 `uchat-admin` 的镜像 `ghcr.io/dingwh03/uchat-server:<version>`（由 `.github/workflows/docker-image.yml` 构建）。也可从仓库根构建整体镜像：
 
 ```bash
-docker build -f docker/Dockerfile.app -t uchat:1.0.5 .
+docker build -f docker/Dockerfile.app -t uchat:1.1.0 .
 ```
 
 生产部署推荐使用 Docker Compose 连接已有或独立的 PostgreSQL/Redis/RustFS，只把 `25597` 与 `25600` 绑定到 `127.0.0.1`，由 OpenResty/Nginx 提供 HTTPS/WSS 与 S3 入口。完整的 `docker-compose.yml`、`config.toml`、数据库/Redis/S3 准备、1Panel 证书、验证与排障命令见 [Wiki 部署手册](wiki/deployment.md#7-部署-uchat-服务docker-compose)。

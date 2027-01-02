@@ -11,7 +11,7 @@
 - [ ] `cargo doc -D warnings`、OpenAPI diff、`python3 tools/fix_frb_loader.py`
 - [ ] Flutter `flutter analyze` 与 `flutter test`
 - [ ] `python3 tools/check_version.py v1.0.3`、`python3 tools/extract_changelog.py 1.0.3`
-- [ ] `./tools/upgrade_drill.sh`（v1.0.2 数据库迁移 v1~v6 -> 当前 v1~v12）
+- [ ] `./tools/upgrade_drill.sh`（v1.0.2 数据库迁移 v1~v6 -> 当前 v1~v13）
 - [ ] 备份恢复演练（`deploy/backup.sh` + `deploy/restore.sh`，本地 Docker PostgreSQL）
 - [ ] `bash -n deploy/*.sh packaging/**/*.sh`、`node --check` 管理面板脚本
 
@@ -79,7 +79,7 @@ UCHAT_SKIP_BUILD=1 ./packaging/server/build-deb.sh amd64 x64
 
 ## 8. 真实环境验证记录（2026-12-31）
 
-- 本地 Docker PostgreSQL：`tools/upgrade_drill.sh` 通过（v1.0.2 迁移 v1~v6 -> 当前 v1~v12，旧数据/索引/死信表/新列/归档与审计表校验通过）。
+- 本地 Docker PostgreSQL：`tools/upgrade_drill.sh` 通过（v1.0.2 迁移 v1~v6 -> 当前 v1~v13，旧数据/索引/死信表/新列/归档与审计表校验通过）。
 - 本地 Docker PostgreSQL：`deploy/backup.sh` / `deploy/restore.sh` 备份恢复演练通过（DB 用户/消息/死信 + 本地存储文件 + SHA256 校验）。
 - 本地 Docker PostgreSQL + Redis + 本地存储：`cargo test -p uchat_client --test live_e2e` 全部通过（回复/提及/入群审批/公告/搜索/媒体分块上传/进度事件/缩略图/426 协议提示），耗时约 6s。
 - 本地 Docker `flutter-rust-env`：`flutter build linux --release` 成功；`xvfb-run` 无头启动 15s 保持运行（exit 124，无崩溃日志）；打包 `dist/Uchat_1.0.3_linux-x64.tar.gz` 成功。
@@ -87,3 +87,17 @@ UCHAT_SKIP_BUILD=1 ./packaging/server/build-deb.sh amd64 x64
 - 本地 `uchat-server`：`/healthz`、内部管理 `/metrics`（请求/WS/消息/广播/媒体指标）、OpenAPI 版本 1.0.3 实测通过。
 - Android：本地 Docker 已准备 Flutter/Rust/Android 工具链并尝试构建 APK；因容器内 Gradle 依赖缓存不完整/网络受限，APK 构建与 `apksigner` 校验交由 GitHub Actions `client-android` job（已加入 `apksigner verify`）。真实 JPush 推送仍缺 `JPUSH_APPKEY` 与厂商通道凭据，需在配置 secret 后真机验证。
 - Windows：需由 `windows-latest` 发布流水线或 Windows 机器执行启动冒烟（当前 Linux 环境无法运行 Windows GUI）。
+
+## 8. v1.1.0 客户端交互冒烟
+
+- [ ] 会话页顶部显示搜索条，右上角仅一个 `+` 菜单；菜单包含“发起群聊 / 添加好友 / 加入群聊”；
+- [ ] 通讯录顶部显示“新的朋友 / 添加好友 / 我的群聊 / 加入群聊”快捷入口，待处理申请显示角标；
+- [ ] “新的朋友”页面可切换全部/待处理/我发出的/历史记录，同意/拒绝后待处理消失、历史记录出现状态与时间；
+- [ ] “添加好友”页面展示可复制的我的用户 ID；输入 ID 可预览资料并发送申请；已是好友/等待验证/对方已申请等状态提示正确；
+- [ ] “加入群聊”页面输入群号可预览群名称与成员人数，提交申请后显示等待审批；已在群内显示进入群聊；
+- [ ] “我的群聊”可搜索、进入群资料与群聊；“创建群聊”支持搜索好友、勾选成员并进入新群；
+- [ ] 聊天页点击标题进入好友资料/群资料；右上角“更多”菜单包含导出消息、消息免打扰、聊天信息；置顶条进入独立置顶消息页；
+- [ ] 群资料页可查看/编辑公告（管理员）、成员预览、全员禁言开关、群文件、入群审批；群成员页支持搜索、禁言、角色、移出；
+- [ ] 统一搜索页按全部/联系人/群聊/消息记录筛选，数字查询可跳转加好友/加群；断网时提示仅本地结果；
+- [ ] 我的页分组入口均可进入对应子页面：资料编辑、账号与安全（修改密码/设备管理）、通知设置、收藏夹、服务器与语言、诊断日志、关于；
+- [ ] Linux/Android/Windows 至少各完成一轮登录、会话、通讯录、搜索、群资料与设置页面冒烟。

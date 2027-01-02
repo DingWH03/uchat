@@ -1,6 +1,6 @@
 # Uchat 详细部署 Wiki
 
-本文是 Uchat 服务端与客户端的完整部署手册，覆盖宿主机/容器环境、已有 PostgreSQL/Redis/RustFS 复用、Docker Compose、OpenResty 反向代理、1Panel 证书、HTTPS/WSS、客户端安装、备份恢复、升级回滚、监控告警与排障。适用于 Uchat `v1.0.5` 及之后版本；示例中的域名、IP、账号、密码、容器名均为占位符。
+本文是 Uchat 服务端与客户端的完整部署手册，覆盖宿主机/容器环境、已有 PostgreSQL/Redis/RustFS 复用、Docker Compose、OpenResty 反向代理、1Panel 证书、HTTPS/WSS、客户端安装、备份恢复、升级回滚、监控告警与排障。适用于 Uchat `v1.1.0` 及之后版本；示例中的域名、IP、账号、密码、容器名均为占位符。
 
 > 快速版（deb/systemd/一键脚本）见 [../deployment.md](../deployment.md)。用户操作说明见 [user-guide.md](user-guide.md)。指标与告警见 [../operations.md](../operations.md)，备份恢复原理见 [../backup-restore.md](../backup-restore.md)。
 
@@ -92,9 +92,9 @@ SELECT extname, pg_get_userbyid(extowner) FROM pg_extension WHERE extname = 'pg_
 
 说明：
 
-- Uchat v1.0.5 需要 `pg_trgm` 扩展（迁移 v10 创建 GIN 三元组索引）。如果数据库账号无权限执行 `CREATE EXTENSION`，请由超级用户预先创建并确保扩展归属 `uchat` 或具备使用权限。
+- Uchat v1.1.0 需要 `pg_trgm` 扩展（迁移 v10 创建 GIN 三元组索引）。如果数据库账号无权限执行 `CREATE EXTENSION`，请由超级用户预先创建并确保扩展归属 `uchat` 或具备使用权限。
 - 角色 `uchat` 不需要超级用户权限；不要用 `postgres`/超级用户作为应用连接账号。
-- 应用启动时会自动执行迁移 v1..v12，并写入 `_uchat_migrations`；可通过以下命令确认：
+- 应用启动时会自动执行迁移 v1..v13，并写入 `_uchat_migrations`；可通过以下命令确认：
 
 ```bash
 docker exec -it pg-uchat psql -U uchat -d uchat -c \
@@ -401,12 +401,12 @@ fi
 推荐使用 Release/CI 发布的 GHCR 镜像：
 
 ```bash
-docker pull ghcr.io/dingwh03/uchat-server:1.0.5
+docker pull ghcr.io/dingwh03/uchat-server:1.1.0
 ```
 
 - 如果包为私有，需要先 `docker login ghcr.io -u <github-user>`（使用具备 `read:packages` 的 token）。
 - 国内网络拉取慢时可在 Docker daemon 配置代理（systemd drop-in 设置 `HTTP_PROXY/HTTPS_PROXY`），或本地 `docker save` 后传输到目标机 `docker load`。
-- 也可以从源码构建：`docker build -f docker/Dockerfile.app -t uchat:1.0.5 .`（多阶段构建，仅依赖 Docker 网络拉取基础镜像与 crates）。
+- 也可以从源码构建：`docker build -f docker/Dockerfile.app -t uchat:1.1.0 .`（多阶段构建，仅依赖 Docker 网络拉取基础镜像与 crates）。
 
 ### 7.2 目录与配置文件
 
@@ -492,7 +492,7 @@ retention_days = 0              # >0 时启用每日消息归档，例如 30
 ```yaml
 services:
   uchat-server:
-    image: ghcr.io/dingwh03/uchat-server:1.0.5
+    image: ghcr.io/dingwh03/uchat-server:1.1.0
     container_name: uchat-server
     restart: unless-stopped
     command: ["uchat-server"]
@@ -518,7 +518,7 @@ services:
       start_period: 10s
 
   uchat-admin:
-    image: ghcr.io/dingwh03/uchat-server:1.0.5
+    image: ghcr.io/dingwh03/uchat-server:1.1.0
     container_name: uchat-admin
     restart: unless-stopped
     command: ["uchat-admin"]
@@ -566,7 +566,7 @@ sudo docker logs -f --tail 50 uchat-admin
 
 首次启动日志应看到：
 
-- `应用数据库迁移 N-...` 直到当前最新迁移（v1.0.5 为 12）
+- `应用数据库迁移 N-...` 直到当前最新迁移（v1.1.0 为 13）
 - `[Session] Redis连接成功`、`[Cache] Redis连接成功`
 - `MinIO连接成功` / `Bucket 'uchat' 已存在且策略正确`
 - 监听 `0.0.0.0:25597`、管理 API `0.0.0.0:25598`
@@ -584,7 +584,7 @@ curl -fsS https://chat.example.com/healthz
 curl -fsS https://chat.example.com/readyz
 ```
 
-预期 `{"status":true,"code":200,...,"version":"1.0.5"}`。`/readyz` 失败时按 §11 检查 DB/Redis/S3。
+预期 `{"status":true,"code":200,...,"version":"1.1.0"}`。`/readyz` 失败时按 §11 检查 DB/Redis/S3。
 
 ### 8.2 端口暴露检查
 
@@ -604,7 +604,7 @@ curl -fsS https://chat.example.com/meta/version
 curl -sS -o /dev/null -w '%{http_code}\n' https://chat.example.com/auth/check_session
 # 带合规版本头应返回 401（未登录）而不是 426
 curl -sS -o /dev/null -w '%{http_code}\n' \
-  -H 'X-Uchat-Client-Version: 1.0.5' \
+  -H 'X-Uchat-Client-Version: 1.1.0' \
   -H 'X-Uchat-Protocol-Version: 5' \
   https://chat.example.com/auth/check_session
 ```
