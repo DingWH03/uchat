@@ -27,3 +27,7 @@ once_cell = "1.21"
 rusqlite = { version = "0.32.1", features = ["bundled"] }
 aes-gcm = "0.11.1"
 rand = "0.8.5"
+
+[lints.rust]
+# Rust 1.101 adds linker_messages warnings for Cargokit linker wrapper output.
+linker_messages = "allow"
